@@ -50,19 +50,35 @@ RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 
 log = logging.getLogger("jarvis.desktop")
 
-_DEFAULTS = {"listening": True, "private_voice": False, "mic": "", "voice": "",  # "" = Ultron voice
-             "wake_threshold": 0.5, "follow_up_s": 8, "pause_s": 1.1}
-_HALLUCINATION = re.compile(r"^\W*(thank you|thanks for watching|you|bye|\.+|okay)\W*$", re.I)
-_STOP = re.compile(r"^\W*(stop|wait|enough|quiet|shut up|cancel|ruko|bas|chup)\b\W*$", re.I)
+_DEFAULTS = {
+    "listening": True,
+    "private_voice": False,
+    "mic": "",
+    "voice": "",  # "" = Ultron voice
+    "wake_threshold": 0.5,
+    "follow_up_s": 8,
+    "pause_s": 1.1,
+}
+_HALLUCINATION = re.compile(
+    r"^\W*(thank you|thanks for watching|you|bye|\.+|okay)\W*$", re.I
+)
+_STOP = re.compile(
+    r"^\W*(stop|wait|enough|quiet|shut up|cancel|ruko|bas|chup)\b\W*$", re.I
+)
 # ponytail: speech-to-text spellings of "Ultron"; add more here if it misses you.
 _ULTRON = r"(ultron|ultrons|iron ?tron|iron throne|ultran|ultrin|altron|alltron|all tron|ul tron|ultra on|ultraon|old ron|ultrón)"
 _WAKE_PREFIX = re.compile(r"^\W*(hey|hi|he|okay|ok)?\W*" + _ULTRON + r"\b\W*", re.I)
-_WAKE_ANY = re.compile(r"\b" + _ULTRON + r"\b", re.I)  # detection: "Ultron" anywhere in the burst
+_WAKE_ANY = re.compile(
+    r"\b" + _ULTRON + r"\b", re.I
+)  # detection: "Ultron" anywhere in the burst
 _STT_HINTS = "Ultron, bug bounty, recon, scope, findings, Telegram, Gmail, calendar, reminder, YouTube, Chrome."
-_VIRTUAL = re.compile(r"virtual|oculus|vad|stereo mix|sound mapper|hands-free|cable|voicemeeter", re.I)
+_VIRTUAL = re.compile(
+    r"virtual|oculus|vad|stereo mix|sound mapper|hands-free|cable|voicemeeter", re.I
+)
 
 
 # -- settings / environment --------------------------------------------------------
+
 
 def load_settings() -> dict:
     try:
@@ -80,8 +96,12 @@ def save_settings(s: dict) -> None:
 
 def load_env() -> None:
     """Same environment as 'Start Jarvis.cmd' (keys stay in memory, never logged)."""
-    for k, v in {"OMNIROUTE_SERVER_HOST": "127.0.0.1", "JARVIS_NUM_CTX": "8192", "JARVIS_NUM_GPU": "999",
-                 "UV_NO_SYNC": "1"}.items():
+    for k, v in {
+        "OMNIROUTE_SERVER_HOST": "127.0.0.1",
+        "JARVIS_NUM_CTX": "8192",
+        "JARVIS_NUM_GPU": "999",
+        "UV_NO_SYNC": "1",
+    }.items():
         os.environ.setdefault(k, v)
     os.environ["PATH"] += os.pathsep + r"C:\Program Files\eSpeak NG"
     try:
@@ -111,14 +131,20 @@ _CHILDREN: list[subprocess.Popen] = []
 
 def _is_ultron(port: int) -> bool:
     try:
-        return "available" in httpx.get(f"http://127.0.0.1:{port}/v1/speech/health", timeout=2).json()
+        return (
+            "available"
+            in httpx.get(f"http://127.0.0.1:{port}/v1/speech/health", timeout=2).json()
+        )
     except (httpx.HTTPError, ValueError, TypeError):
         return False
 
 
 def _is_hud(port: int) -> bool:
     try:
-        return "<title>Ultron</title>" in httpx.get(f"http://localhost:{port}/", timeout=2).text
+        return (
+            "<title>Ultron</title>"
+            in httpx.get(f"http://localhost:{port}/", timeout=2).text
+        )
     except httpx.HTTPError:
         return False
 
@@ -144,19 +170,44 @@ def ensure_services() -> None:
     if not _port_open(20128):
         omni = Path(os.environ.get("APPDATA", "")) / "npm" / "omniroute.cmd"
         log.info("Starting OmniRoute")
-        _CHILDREN.append(subprocess.Popen([str(omni), "--no-open"], cwd=Path.home(), stdout=out, stderr=out,
-                                          creationflags=NOWIN))
+        _CHILDREN.append(
+            subprocess.Popen(
+                [str(omni), "--no-open"],
+                cwd=Path.home(),
+                stdout=out,
+                stderr=out,
+                creationflags=NOWIN,
+            )
+        )
     port = _api_port()
     API = f"http://127.0.0.1:{port}"
     HUD_PORT = _pick_port(5173, _is_hud, "JARVIS_HUD_PORT")
     HUD = f"http://localhost:{HUD_PORT}/jarvis"
     if (port, HUD_PORT) != (8000, 5173):
-        log.info("Default ports are used by another app; Ultron uses API %d, HUD %d", port, HUD_PORT)
+        log.info(
+            "Default ports are used by another app; Ultron uses API %d, HUD %d",
+            port,
+            HUD_PORT,
+        )
     if not _port_open(port):
         log.info("Starting Ultron server")
-        _CHILDREN.append(subprocess.Popen([str(ROOT / ".venv" / "Scripts" / "jarvis.exe"), "gui", "--no-browser",
-                                           "--api-port", str(port), "--frontend-port", str(HUD_PORT)],
-                                          cwd=ROOT, stdout=out, stderr=out, creationflags=NOWIN))
+        _CHILDREN.append(
+            subprocess.Popen(
+                [
+                    str(ROOT / ".venv" / "Scripts" / "jarvis.exe"),
+                    "gui",
+                    "--no-browser",
+                    "--api-port",
+                    str(port),
+                    "--frontend-port",
+                    str(HUD_PORT),
+                ],
+                cwd=ROOT,
+                stdout=out,
+                stderr=out,
+                creationflags=NOWIN,
+            )
+        )
     for _ in range(180):
         if _port_open(20128) and _port_open(port):
             return
@@ -182,7 +233,9 @@ def set_autostart(on: bool) -> None:
     with winreg.CreateKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as k:
         if on:
             exe = ROOT / ".venv" / "Scripts" / "pythonw.exe"
-            winreg.SetValueEx(k, "Jarvis", 0, winreg.REG_SZ, f'"{exe}" -m ultron.jarvis_desktop')
+            winreg.SetValueEx(
+                k, "Jarvis", 0, winreg.REG_SZ, f'"{exe}" -m ultron.jarvis_desktop'
+            )
         else:
             try:
                 winreg.DeleteValue(k, "Jarvis")
@@ -202,6 +255,7 @@ def autostart_on() -> bool:
 
 
 # -- voice out ------------------------------------------------------------------------
+
 
 class Mouth:
     """Speaks sentences in order on its own thread; stop() cuts it off at once."""
@@ -261,7 +315,10 @@ class Mouth:
                 try:
                     audio = self._edge(text)
                 except Exception as exc:
-                    log.warning("Online voice failed (%s); using the offline voice", type(exc).__name__)
+                    log.warning(
+                        "Online voice failed (%s); using the offline voice",
+                        type(exc).__name__,
+                    )
             self.ready.put((gen, text, audio))
 
     def _loop(self) -> None:
@@ -290,20 +347,28 @@ class Mouth:
 
 # -- brain --------------------------------------------------------------------------------
 
+
 def _persona(text: str) -> str:
     from ultron.engine.openai_compat_engines import OmniRouteEngine
 
     text = OmniRouteEngine._persona(text)
     creator = os.environ.get("JARVIS_CREATOR", "").strip()
     if creator:  # swapped in on this PC only, right before speaking
-        text = re.sub(r"\bcreated by (my|your) creator\b", f"created by {creator}", text, flags=re.I)
+        text = re.sub(
+            r"\bcreated by (my|your) creator\b",
+            f"created by {creator}",
+            text,
+            flags=re.I,
+        )
     return text
 
 
 class Brain:
-    SYSTEM = ("You are Ultron, the user's personal AI assistant, created by your creator. Address the user as 'sir'. "
-              "Your manner is calm, confident, precise and a little dramatic, but always loyal and helpful to the user. "
-              "You are speaking out loud: answer in one to three short sentences, no lists or markdown.")
+    SYSTEM = (
+        "You are Ultron, the user's personal AI assistant, created by your creator. Address the user as 'sir'. "
+        "Your manner is calm, confident, precise and a little dramatic, but always loyal and helpful to the user. "
+        "You are speaking out loud: answer in one to three short sentences, no lists or markdown."
+    )
 
     def __init__(self, mouth: Mouth):
         self.mouth = mouth
@@ -311,15 +376,24 @@ class Brain:
 
     def ask(self, text: str, on_text=None) -> str:
         self.history.append({"role": "user", "content": text})
-        messages = [{"role": "system", "content": self.SYSTEM},
-                    {"role": "user", "content": "Who are you, and are you made by NVIDIA?"},
-                    {"role": "assistant", "content": "I am Ultron, sir, an Artificial Intelligence created by your creator."},
-                    *self.history[-12:]]
+        messages = [
+            {"role": "system", "content": self.SYSTEM},
+            {"role": "user", "content": "Who are you, and are you made by NVIDIA?"},
+            {
+                "role": "assistant",
+                "content": "I am Ultron, sir, an Artificial Intelligence created by your creator.",
+            },
+            *self.history[-12:],
+        ]
         gen = self.mouth.gen
         full = pending = ""
         try:
-            with httpx.stream("POST", f"{API}/v1/jarvis/reply/stream", timeout=180,
-                              json={"conversation_id": "desktop", "messages": messages}) as r:
+            with httpx.stream(
+                "POST",
+                f"{API}/v1/jarvis/reply/stream",
+                timeout=180,
+                json={"conversation_id": "desktop", "messages": messages},
+            ) as r:
                 r.raise_for_status()
                 for delta in r.iter_text():
                     if gen != self.mouth.gen:  # interrupted
@@ -328,7 +402,7 @@ class Brain:
                     pending += delta
                     while m := re.match(r"^([\s\S]*?[.!?…])(\s+)", pending):
                         self.mouth.say(_persona(m.group(1)))
-                        pending = pending[m.end():]
+                        pending = pending[m.end() :]
         except Exception as exc:
             log.warning("Brain request failed: %s", exc)
             full = full or "Sorry sir, I can't reach my brain right now."
@@ -342,18 +416,26 @@ class Brain:
 
 # -- ears ------------------------------------------------------------------------------------
 
+
 def pick_mic(wanted: str) -> int | None:
     import sounddevice as sd
 
     mme = next(i for i, h in enumerate(sd.query_hostapis()) if h["name"] == "MME")
-    mics = [(i, d["name"]) for i, d in enumerate(sd.query_devices())
-            if d["max_input_channels"] > 0 and d["hostapi"] == mme]
+    mics = [
+        (i, d["name"])
+        for i, d in enumerate(sd.query_devices())
+        if d["max_input_channels"] > 0 and d["hostapi"] == mme
+    ]
     if wanted:
         hit = next((i for i, n in mics if wanted.lower() in n.lower()), None)
         if hit is not None:
             return hit
     default = sd.default.device[0]
-    if default is not None and default >= 0 and not _VIRTUAL.search(sd.query_devices(default)["name"]):
+    if (
+        default is not None
+        and default >= 0
+        and not _VIRTUAL.search(sd.query_devices(default)["name"])
+    ):
         return default
     return next((i for i, n in mics if not _VIRTUAL.search(n)), None)
 
@@ -362,8 +444,13 @@ def list_mics() -> list[str]:
     import sounddevice as sd
 
     mme = next(i for i, h in enumerate(sd.query_hostapis()) if h["name"] == "MME")
-    return [d["name"] for d in sd.query_devices()
-            if d["max_input_channels"] > 0 and d["hostapi"] == mme and not _VIRTUAL.search(d["name"])]
+    return [
+        d["name"]
+        for d in sd.query_devices()
+        if d["max_input_channels"] > 0
+        and d["hostapi"] == mme
+        and not _VIRTUAL.search(d["name"])
+    ]
 
 
 class Ears:
@@ -377,12 +464,22 @@ class Ears:
         # No ready-made offline "Ultron" detector exists, so a tiny Whisper model checks the
         # first moment of every burst of speech (~0.3 s on an idle CPU), then base.en hears the rest.
         wake = WhisperModel("tiny.en", device="cpu", compute_type="int8", cpu_threads=2)
-        stt = WhisperModel(os.environ.get("JARVIS_DESKTOP_STT", "base.en"), device="cpu", compute_type="int8")
+        stt = WhisperModel(
+            os.environ.get("JARVIS_DESKTOP_STT", "base.en"),
+            device="cpu",
+            compute_type="int8",
+        )
         return wake, stt
 
     @staticmethod
     def is_wake(wake, audio: np.ndarray) -> bool:
-        segs, _ = wake.transcribe(audio, language="en", beam_size=1, hotwords="Ultron", without_timestamps=True)
+        segs, _ = wake.transcribe(
+            audio,
+            language="en",
+            beam_size=1,
+            hotwords="Ultron",
+            without_timestamps=True,
+        )
         heard = " ".join(seg.text for seg in segs)
         hit = bool(_WAKE_ANY.search(heard))
         log.info("Wake check: %r -> %s", heard.strip()[:80], "WAKE" if hit else "no")
@@ -397,8 +494,19 @@ class Ears:
             self.restart.clear()
             dev = pick_mic(self.app.s["mic"])
             try:
-                with sd.InputStream(samplerate=SR, channels=1, dtype="int16", blocksize=CHUNK, device=dev) as stream:
-                    log.info("Listening on %s", sd.query_devices(dev)["name"] if dev is not None else "default mic")
+                with sd.InputStream(
+                    samplerate=SR,
+                    channels=1,
+                    dtype="int16",
+                    blocksize=CHUNK,
+                    device=dev,
+                ) as stream:
+                    log.info(
+                        "Listening on %s",
+                        sd.query_devices(dev)["name"]
+                        if dev is not None
+                        else "default mic",
+                    )
                     self._loop(stream, wake, stt)
             except Exception:
                 log.warning("Microphone error; retrying in 5 s", exc_info=True)
@@ -418,8 +526,11 @@ class Ears:
                 self.app.set_state("paused")
                 continue
             level = float(np.sqrt(np.mean(chunk.astype(np.float32) ** 2)))
-            follow = (not mouth.speaking and time.time() - mouth.last_spoke < s["follow_up_s"]
-                      and self.app.conversing)
+            follow = (
+                not mouth.speaking
+                and time.time() - mouth.last_spoke < s["follow_up_s"]
+                and self.app.conversing
+            )
             # While Ultron talks its own voice reaches the mic, so only a much louder voice counts.
             loud = level > max(noise * (6 if mouth.speaking else 3), 500)
             if follow and loud:
@@ -437,8 +548,15 @@ class Ears:
                     peak = max(peak, lv)
                     quiet = quiet + 1 if lv < max(noise * 1.8, 250) else 0
                 audio = np.concatenate([*pre, *frames]).astype(np.float32) / 32768.0
-                audio = np.concatenate([audio, np.zeros(SR // 4, np.float32)])  # Whisper mishears clipped endings
-                log.info("Wake burst %.2fs, peak %.0f, noise %.0f", len(audio) / SR, peak, noise)
+                audio = np.concatenate(
+                    [audio, np.zeros(SR // 4, np.float32)]
+                )  # Whisper mishears clipped endings
+                log.info(
+                    "Wake burst %.2fs, peak %.0f, noise %.0f",
+                    len(audio) / SR,
+                    peak,
+                    noise,
+                )
                 frames = [*pre, *frames]
                 pre.clear()
                 if self.is_wake(wake, audio):
@@ -448,7 +566,9 @@ class Ears:
             else:
                 pre.append(chunk)
                 noise = noise * 0.98 + level * 0.02 if not mouth.speaking else noise
-                self.app.set_state("speaking" if mouth.speaking else "follow" if follow else "idle")
+                self.app.set_state(
+                    "speaking" if mouth.speaking else "follow" if follow else "idle"
+                )
 
     def _hear(self, stream, stt, frames, noise, wake_word: bool) -> None:
         s = self.app.s
@@ -457,7 +577,9 @@ class Ears:
         while time.time() - start < 20:
             chunk = stream.read(CHUNK)[0][:, 0]
             frames.append(chunk)
-            if float(np.sqrt(np.mean(chunk.astype(np.float32) ** 2))) > max(noise * 2.5, 400):
+            if float(np.sqrt(np.mean(chunk.astype(np.float32) ** 2))) > max(
+                noise * 2.5, 400
+            ):
                 last_voice, voiced = time.time(), True
             if voiced and time.time() - last_voice > s["pause_s"]:
                 break
@@ -471,7 +593,13 @@ class Ears:
         self.app.set_state("thinking")
         # beam 5 + the words Ultron hears most: as fast as greedy here, fewer mishearings
         # ("bug boundary"). For more accuracy set JARVIS_DESKTOP_STT=small (about 4x slower on CPU).
-        segs, _ = stt.transcribe(audio, language="en", beam_size=5, vad_filter=True, initial_prompt=_STT_HINTS)
+        segs, _ = stt.transcribe(
+            audio,
+            language="en",
+            beam_size=5,
+            vad_filter=True,
+            initial_prompt=_STT_HINTS,
+        )
         text = " ".join(seg.text for seg in segs).strip()
         text = _WAKE_PREFIX.sub("", text).strip()
         log.info("Heard: %s", text[:200])
@@ -490,20 +618,34 @@ class Ears:
 
 # -- HUD window + floating widget ------------------------------------------------------------------
 
-EDGE = next((p for p in (Path(os.environ.get("ProgramFiles(x86)", "")) / "Microsoft/Edge/Application/msedge.exe",
-                         Path(os.environ.get("ProgramFiles", "")) / "Microsoft/Edge/Application/msedge.exe")
-             if p.is_file()), None)
+EDGE = next(
+    (
+        p
+        for p in (
+            Path(os.environ.get("ProgramFiles(x86)", ""))
+            / "Microsoft/Edge/Application/msedge.exe",
+            Path(os.environ.get("ProgramFiles", ""))
+            / "Microsoft/Edge/Application/msedge.exe",
+        )
+        if p.is_file()
+    ),
+    None,
+)
 
 
 def open_hud() -> None:
     """Open the HUD in its own app window (no tabs, no address bar) once the web server is up."""
+
     def go():
         for _ in range(120):
             if _port_open(HUD_PORT):
                 break
             time.sleep(1)
         if EDGE:
-            subprocess.Popen([str(EDGE), f"--app={HUD}", "--window-size=1280,820"], creationflags=NOWIN)
+            subprocess.Popen(
+                [str(EDGE), f"--app={HUD}", "--window-size=1280,820"],
+                creationflags=NOWIN,
+            )
         else:
             webbrowser.open(HUD)
 
@@ -521,16 +663,28 @@ def _mesh(shell: int = 260, inner: int = 80, links: int = 3):
         y = 1 - i / (shell - 1) * 2
         ring = np.sqrt(1 - y * y)
         a = np.pi * (3 - np.sqrt(5)) * i
-        shell_pts = np.stack([np.cos(a) * ring, y, np.sin(a) * ring], 1) * rng.uniform(0.72, 1.04, (shell, 1))
+        shell_pts = np.stack([np.cos(a) * ring, y, np.sin(a) * ring], 1) * rng.uniform(
+            0.72, 1.04, (shell, 1)
+        )
         d = rng.normal(size=(inner, 3))
-        inner_pts = d / np.linalg.norm(d, axis=1, keepdims=True) * (0.08 + rng.random((inner, 1)) ** 0.7 * 0.6)
+        inner_pts = (
+            d
+            / np.linalg.norm(d, axis=1, keepdims=True)
+            * (0.08 + rng.random((inner, 1)) ** 0.7 * 0.6)
+        )
         pts = np.concatenate([shell_pts, inner_pts]).astype(np.float32)
         dist = ((pts[:, None] - pts[None]) ** 2).sum(-1)
         np.fill_diagonal(dist, 9)
         near = np.argsort(dist, 1)[:, :links]
-        edges = np.array(sorted({(min(a, b), max(a, b)) for a, row in enumerate(near) for b in row}))
-        _MESH.update(pts=pts, edges=edges, seed=rng.random(len(pts)).astype(np.float32) * 6.283,
-                     sparks=np.stack([rng.integers(0, len(edges), 40), rng.random(40)], 1))
+        edges = np.array(
+            sorted({(min(a, b), max(a, b)) for a, row in enumerate(near) for b in row})
+        )
+        _MESH.update(
+            pts=pts,
+            edges=edges,
+            seed=rng.random(len(pts)).astype(np.float32) * 6.283,
+            sparks=np.stack([rng.integers(0, len(edges), 40), rng.random(40)], 1),
+        )
     return _MESH
 
 
@@ -549,11 +703,17 @@ def orb_frames(rgb, size: int = 96, n: int = 48, active: bool = False):
     hot = np.array([255, 200, 170], np.float32)
     frames = []
     for i in range(n):
-        th = 2 * np.pi * i / n  # every motion below is a whole number of cycles per loop, so it loops cleanly
+        th = (
+            2 * np.pi * i / n
+        )  # every motion below is a whole number of cycles per loop, so it loops cleanly
         R = big * 0.30 * (1 + 0.10 * np.sin(th) + (0.06 if active else 0))
         px, py, pz = pts[:, 0], pts[:, 1], pts[:, 2]
-        k = (1 + 0.2 * np.sin(px * 5.2 + th) * np.cos(py * 4.1 - th) + 0.13 * np.sin(pz * 6.3 + py * 2 + 2 * th)
-             + (0.08 * np.sin(4 * th + seed * 3) if active else 0))
+        k = (
+            1
+            + 0.2 * np.sin(px * 5.2 + th) * np.cos(py * 4.1 - th)
+            + 0.13 * np.sin(pz * 6.3 + py * 2 + 2 * th)
+            + (0.08 * np.sin(4 * th + seed * 3) if active else 0)
+        )
         sw = th + 0.7 * np.sin(th + py * 2.4)
         x0, y0, z0 = px * k, py * k, pz * k
         x1 = x0 * np.cos(sw) + z0 * np.sin(sw)
@@ -572,18 +732,28 @@ def orb_frames(rgb, size: int = 96, n: int = 48, active: bool = False):
             mx = (X[a] + X[b]) / 2 - (Y[b] - Y[a]) * bend
             my = (Y[a] + Y[b]) / 2 + (X[b] - X[a]) * bend
             u = np.linspace(0, 1, 5)
-            cx = (1 - u) ** 2 * X[a] + 2 * (1 - u) * u * mx + u ** 2 * X[b]
-            cy = (1 - u) ** 2 * Y[a] + 2 * (1 - u) * u * my + u ** 2 * Y[b]
-            shade = col * (0.25 + 0.6 * depth) + hot * 0.25 * depth ** 3
-            d.line(list(zip(cx, cy)), fill=tuple(np.clip(shade, 0, 255).astype(int)), width=1)
+            cx = (1 - u) ** 2 * X[a] + 2 * (1 - u) * u * mx + u**2 * X[b]
+            cy = (1 - u) ** 2 * Y[a] + 2 * (1 - u) * u * my + u**2 * Y[b]
+            shade = col * (0.25 + 0.6 * depth) + hot * 0.25 * depth**3
+            d.line(
+                list(zip(cx, cy)),
+                fill=tuple(np.clip(shade, 0, 255).astype(int)),
+                width=1,
+            )
         # synapses: currents running along strands (more and faster while Ultron is busy)
         count = 40 if active else 14
         for e, off in sparks[:count]:
             a, b = edges[int(e)]
             u = (off + i / n * (3 if active else 1)) % 1
             t0 = max(0.0, u - 0.6)
-            d.line([(X[a] + (X[b] - X[a]) * t0, Y[a] + (Y[b] - Y[a]) * t0),
-                    (X[a] + (X[b] - X[a]) * u, Y[a] + (Y[b] - Y[a]) * u)], fill=(255, 170, 140), width=2)
+            d.line(
+                [
+                    (X[a] + (X[b] - X[a]) * t0, Y[a] + (Y[b] - Y[a]) * t0),
+                    (X[a] + (X[b] - X[a]) * u, Y[a] + (Y[b] - Y[a]) * u),
+                ],
+                fill=(255, 170, 140),
+                width=2,
+            )
             hx, hy = X[a] + (X[b] - X[a]) * u, Y[a] + (Y[b] - Y[a]) * u
             d.ellipse((hx - 2.5, hy - 2.5, hx + 2.5, hy + 2.5), fill=(255, 240, 230))
         # bloom + white-hot core
@@ -595,7 +765,9 @@ def orb_frames(rgb, size: int = 96, n: int = 48, active: bool = False):
         img = ImageChops.add(img, core.filter(ImageFilter.GaussianBlur(r * 0.8)))
         haze = Image.new("RGB", (big, big), (0, 0, 0))
         hr = big * 0.4
-        ImageDraw.Draw(haze).ellipse((c - hr, c - hr, c + hr, c + hr), fill=tuple(int(v * 0.35) for v in rgb))
+        ImageDraw.Draw(haze).ellipse(
+            (c - hr, c - hr, c + hr, c + hr), fill=tuple(int(v * 0.35) for v in rgb)
+        )
         img = ImageChops.add(img, haze.filter(ImageFilter.GaussianBlur(big * 0.12)))
         # No disc, no boundary: the mesh floats on full transparency. Alpha comes
         # from the render's own brightness, so only the glowing web/synapses/core
@@ -611,8 +783,16 @@ class Widget:
     """Small always-on-top orb: dim when idle, bright while you talk to Jarvis. Click = open Jarvis, drag = move."""
 
     KEY = "#010203"  # this colour is see-through on Windows
-    ALPHA = {"idle": 0.9, "follow": 1.0, "hearing": 1.0, "thinking": 1.0, "speaking": 1.0,
-             "paused": 0.55, "error": 0.9, "starting": 0.6}
+    ALPHA = {
+        "idle": 0.9,
+        "follow": 1.0,
+        "hearing": 1.0,
+        "thinking": 1.0,
+        "speaking": 1.0,
+        "paused": 0.55,
+        "error": 0.9,
+        "starting": 0.6,
+    }
     ACTIVE = ("hearing", "thinking", "speaking", "follow")
     SIZE = 96
 
@@ -620,29 +800,46 @@ class Widget:
         import tkinter as tk
 
         self.app = app
-        self.SIZE = round(96 * ctypes.windll.user32.GetDpiForSystem() / 96)  # same look at any display scale
+        self.SIZE = round(
+            96 * ctypes.windll.user32.GetDpiForSystem() / 96
+        )  # same look at any display scale
         self.root = tk.Tk()
         self.root.withdraw()
         self.win = tk.Toplevel(self.root)
         self.win.overrideredirect(True)
-        self.win.attributes("-topmost", True, "-transparentcolor", self.KEY, "-alpha", 0.4)
+        self.win.attributes(
+            "-topmost", True, "-transparentcolor", self.KEY, "-alpha", 0.4
+        )
         self.win.configure(bg=self.KEY)
         self.LABEL_H = round(self.SIZE * 0.3)
-        self.canvas = tk.Canvas(self.win, width=self.SIZE, height=self.SIZE + self.LABEL_H,
-                                bg=self.KEY, highlightthickness=0, bd=0)
+        self.canvas = tk.Canvas(
+            self.win,
+            width=self.SIZE,
+            height=self.SIZE + self.LABEL_H,
+            bg=self.KEY,
+            highlightthickness=0,
+            bd=0,
+        )
         self.canvas.pack()
         self.img = self.canvas.create_image(0, 0, anchor="nw")
         # "ULTRON" under the orb — shadow first for legibility on any wallpaper.
         font = ("Segoe UI", max(10, round(self.SIZE * 0.16)), "bold")
         ty = self.SIZE + self.LABEL_H // 2
-        self.canvas.create_text(self.SIZE // 2 + 1, ty + 1, text="ULTRON", fill="#1a0202", font=font)
-        self.canvas.create_text(self.SIZE // 2, ty, text="ULTRON", fill="#ff3b2e", font=font)
+        self.canvas.create_text(
+            self.SIZE // 2 + 1, ty + 1, text="ULTRON", fill="#1a0202", font=font
+        )
+        self.canvas.create_text(
+            self.SIZE // 2, ty, text="ULTRON", fill="#ff3b2e", font=font
+        )
         sw, sh = self.root.winfo_screenwidth(), self.root.winfo_screenheight()
         x, y = app.s.get("widget_pos") or (sw - self.SIZE - 24, sh - self.SIZE - 90)
         # keep it on screen, counting every monitor (the virtual desktop)
         m = ctypes.windll.user32.GetSystemMetrics
         vx, vy, vw, vh = m(76), m(77), m(78), m(79)
-        x, y = min(max(vx, x), vx + vw - self.SIZE), min(max(vy, y), vy + vh - self.SIZE)
+        x, y = (
+            min(max(vx, x), vx + vw - self.SIZE),
+            min(max(vy, y), vy + vh - self.SIZE),
+        )
         self.win.geometry(f"{self.SIZE}x{self.SIZE + self.LABEL_H}+{x}+{y}")
         self.frames: dict[str, list] = {}
         self.tick, self.press, self.shown = 0, None, None
@@ -651,8 +848,19 @@ class Widget:
 
         def render():
             try:
-                for st in ("idle", "starting", "paused", "hearing", "speaking", "thinking", "follow", "error"):
-                    self.pil[st] = orb_frames(JarvisApp.COLORS[st], self.SIZE, active=st in self.ACTIVE)
+                for st in (
+                    "idle",
+                    "starting",
+                    "paused",
+                    "hearing",
+                    "speaking",
+                    "thinking",
+                    "follow",
+                    "error",
+                ):
+                    self.pil[st] = orb_frames(
+                        JarvisApp.COLORS[st], self.SIZE, active=st in self.ACTIVE
+                    )
             except Exception:
                 log.exception("Orb rendering failed")
 
@@ -660,8 +868,12 @@ class Widget:
         self.menu = tk.Menu(self.win, tearoff=0)
         self.menu.add_command(label="Open Ultron", command=open_hud)
         self.menu.add_command(label="Hide this widget", command=app.toggle_widget)
-        for ev, fn in (("<ButtonPress-1>", self._down), ("<B1-Motion>", self._drag), ("<ButtonRelease-1>", self._up),
-                       ("<Button-3>", lambda e: self.menu.tk_popup(e.x_root, e.y_root))):
+        for ev, fn in (
+            ("<ButtonPress-1>", self._down),
+            ("<B1-Motion>", self._drag),
+            ("<ButtonRelease-1>", self._up),
+            ("<Button-3>", lambda e: self.menu.tk_popup(e.x_root, e.y_root)),
+        ):
             self.canvas.bind(ev, fn)
         self._frame()
 
@@ -696,13 +908,18 @@ class Widget:
             self.win.attributes("-topmost", True, "-alpha", self.ALPHA[state])
             from PIL import ImageTk
 
-            for st in (state, "idle"):  # the idle look stands in until this state's frames are drawn
+            for st in (
+                state,
+                "idle",
+            ):  # the idle look stands in until this state's frames are drawn
                 if st not in self.frames and st in self.pil:
                     self.frames[st] = [ImageTk.PhotoImage(f) for f in self.pil[st]]
             frames = self.frames.get(state) or self.frames.get("idle")
             if frames:
                 self.tick += 1
-                i = self.tick if state in self.ACTIVE else self.tick // 2  # calm states turn slowly
+                i = (
+                    self.tick if state in self.ACTIVE else self.tick // 2
+                )  # calm states turn slowly
                 self.canvas.itemconfigure(self.img, image=frames[i % len(frames)])
         self.root.after(70, self._frame)
 
@@ -712,13 +929,28 @@ class Widget:
 
 # -- tray app -----------------------------------------------------------------------------------
 
+
 class JarvisApp:
-    COLORS = {"idle": (255, 40, 30), "follow": (255, 90, 40), "hearing": (255, 70, 50), "thinking": (255, 150, 30),
-              "speaking": (255, 30, 20), "paused": (110, 110, 110), "error": (180, 0, 200), "starting": (110, 110, 110)}
-    TIPS = {"idle": "Ultron: say \"Ultron\"", "follow": "Ultron: listening for your follow-up",
-            "hearing": "Ultron: hearing you", "thinking": "Ultron: thinking", "speaking": "Ultron: speaking",
-            "paused": "Ultron: microphone off", "error": "Ultron: microphone problem (see desktop.log)",
-            "starting": "Ultron: starting up"}
+    COLORS = {
+        "idle": (255, 40, 30),
+        "follow": (255, 90, 40),
+        "hearing": (255, 70, 50),
+        "thinking": (255, 150, 30),
+        "speaking": (255, 30, 20),
+        "paused": (110, 110, 110),
+        "error": (180, 0, 200),
+        "starting": (110, 110, 110),
+    }
+    TIPS = {
+        "idle": 'Ultron: say "Ultron"',
+        "follow": "Ultron: listening for your follow-up",
+        "hearing": "Ultron: hearing you",
+        "thinking": "Ultron: thinking",
+        "speaking": "Ultron: speaking",
+        "paused": "Ultron: microphone off",
+        "error": "Ultron: microphone problem (see desktop.log)",
+        "starting": "Ultron: starting up",
+    }
 
     def __init__(self):
         self.s = load_settings()
@@ -751,10 +983,14 @@ class JarvisApp:
         """Speak reminders / morning brief and pause while the HUD listens."""
         while True:
             try:
-                d = httpx.get(f"{API}/v1/jarvis/events", params={"client": "desktop"}, timeout=5).json()
+                d = httpx.get(
+                    f"{API}/v1/jarvis/events", params={"client": "desktop"}, timeout=5
+                ).json()
                 self.hud_listening = bool(d.get("hud_listening"))
                 for ev in d.get("events", []):
-                    if time.time() - ev.get("ts", 0) < 600:  # don't read out stale reminders
+                    if (
+                        time.time() - ev.get("ts", 0) < 600
+                    ):  # don't read out stale reminders
                         self.mouth.say(_persona(ev["text"]))
                         if self.icon is not None:
                             self.icon.notify(ev["text"][:250], "Ultron")
@@ -783,15 +1019,38 @@ class JarvisApp:
         import pystray
         from pystray import MenuItem as Item
 
-        mics = [Item(n, self._set_mic(n), checked=lambda _i, n=n: self.s["mic"] == n, radio=True) for n in list_mics()]
+        mics = [
+            Item(
+                n,
+                self._set_mic(n),
+                checked=lambda _i, n=n: self.s["mic"] == n,
+                radio=True,
+            )
+            for n in list_mics()
+        ]
         return pystray.Menu(
             Item("Open Ultron", lambda *_: open_hud(), default=True),
-            Item("Floating widget", lambda *_: self.toggle_widget(), checked=lambda _i: self.s.get("widget", True)),
-            Item("Listening (\"Ultron\")", self._toggle("listening"), checked=lambda _i: self.s["listening"]),
-            Item("Private voice (offline, robotic)", self._toggle("private_voice"),
-                 checked=lambda _i: self.s["private_voice"]),
+            Item(
+                "Floating widget",
+                lambda *_: self.toggle_widget(),
+                checked=lambda _i: self.s.get("widget", True),
+            ),
+            Item(
+                'Listening ("Ultron")',
+                self._toggle("listening"),
+                checked=lambda _i: self.s["listening"],
+            ),
+            Item(
+                "Private voice (offline, robotic)",
+                self._toggle("private_voice"),
+                checked=lambda _i: self.s["private_voice"],
+            ),
             Item("Microphone", pystray.Menu(*mics)),
-            Item("Start with Windows", lambda *_: set_autostart(not autostart_on()), checked=lambda _i: autostart_on()),
+            Item(
+                "Start with Windows",
+                lambda *_: set_autostart(not autostart_on()),
+                checked=lambda _i: autostart_on(),
+            ),
             pystray.Menu.SEPARATOR,
             Item("Quit Ultron", self.quit),
         )
@@ -816,7 +1075,12 @@ class JarvisApp:
     def run(self) -> None:
         import pystray
 
-        self.icon = pystray.Icon("ultron", self._image(self.COLORS["starting"]), "Ultron: starting up", self.menu())
+        self.icon = pystray.Icon(
+            "ultron",
+            self._image(self.COLORS["starting"]),
+            "Ultron: starting up",
+            self.menu(),
+        )
         threading.Thread(target=self._boot, daemon=True, name="jarvis-boot").start()
         self.icon.run_detached()  # tray runs in the background; the widget needs the main thread
         Widget(self).run()
@@ -824,8 +1088,11 @@ class JarvisApp:
 
 def main() -> None:
     HOME_DIR.mkdir(exist_ok=True)
-    logging.basicConfig(filename=HOME_DIR / "desktop.log", level=logging.INFO,
-                        format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    logging.basicConfig(
+        filename=HOME_DIR / "desktop.log",
+        level=logging.INFO,
+        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+    )
     logging.getLogger("httpx").setLevel(logging.WARNING)  # no line per 4-second poll
     # One copy only (a second one would answer every question twice).
     ctypes.windll.kernel32.CreateMutexW(None, False, "Local\\JarvisDesktop")
@@ -850,9 +1117,18 @@ def main() -> None:
 
 if __name__ == "__main__":
     if "--check" in sys.argv:  # quick self-check, no mic or tray
-        assert _WAKE_PREFIX.sub("", "Hey Ultron, what's the time?").strip() == "what's the time?"
-        assert _WAKE_PREFIX.match(" He Ultron") and _WAKE_PREFIX.match("Altron.") and not _WAKE_PREFIX.match("Ultraviolet light")
-        assert _HALLUCINATION.match("Thank you.") and not _HALLUCINATION.match("thank you for the help")
+        assert (
+            _WAKE_PREFIX.sub("", "Hey Ultron, what's the time?").strip()
+            == "what's the time?"
+        )
+        assert (
+            _WAKE_PREFIX.match(" He Ultron")
+            and _WAKE_PREFIX.match("Altron.")
+            and not _WAKE_PREFIX.match("Ultraviolet light")
+        )
+        assert _HALLUCINATION.match("Thank you.") and not _HALLUCINATION.match(
+            "thank you for the help"
+        )
         assert _STOP.match("stop") and not _STOP.match("stop the music")
         print("mic:", pick_mic(""), list_mics())
         print("desktop checks ok")

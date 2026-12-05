@@ -36,7 +36,15 @@ def test_disabled_client_never_creates_id_or_initialises_sdk(
 
 @pytest.mark.parametrize(
     "enabled",
-    [False, pytest.param(True, marks=pytest.mark.skip(reason="Telemetry is disabled in Ultron by design: analytics can no longer be turned on."))],
+    [
+        False,
+        pytest.param(
+            True,
+            marks=pytest.mark.skip(
+                reason="Telemetry is disabled in Ultron by design: analytics can no longer be turned on."
+            ),
+        ),
+    ],
 )
 def test_identity_gates_frontend_and_id_creation(
     tmp_path, monkeypatch, enabled

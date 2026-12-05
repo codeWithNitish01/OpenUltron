@@ -14,9 +14,7 @@ import pytest
 
 from ultron.core.config import JarvisConfig, load_config
 
-PRESETS_DIR = (
-    Path(__file__).resolve().parents[2] / "configs" / "ultron" / "examples"
-)
+PRESETS_DIR = Path(__file__).resolve().parents[2] / "configs" / "ultron" / "examples"
 
 
 def _preset_paths() -> list[Path]:

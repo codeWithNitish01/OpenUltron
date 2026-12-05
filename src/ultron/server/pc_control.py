@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import os
 import shutil
-import subprocess
 import time
 import webbrowser
 from pathlib import Path
@@ -23,64 +22,150 @@ from urllib.parse import quote_plus, urlparse
 import psutil
 
 TOOLS = [
-    {"type": "function", "function": {
-        "name": "open_app",
-        "description": "Open/launch an app on the user's PC by name (e.g. Chrome, Edge, Notepad, VS Code, Spotify, Calculator, File Explorer, Settings).",
-        "parameters": {"type": "object", "properties": {"name": {"type": "string"}}, "required": ["name"]}}},
-    {"type": "function", "function": {
-        "name": "open_website",
-        "description": (
-            "Open a website in the USER'S OWN everyday browser just for them to look at, or search Google when given plain words. "
-            "If the user says 'your browser'/'Jarvis browser', or you will need to read, click, type or press keys "
-            "(like F12) on the site, use browser_open instead."
-        ),
-        "parameters": {"type": "object", "properties": {"url_or_search": {"type": "string"}}, "required": ["url_or_search"]}}},
-    {"type": "function", "function": {
-        "name": "system_status",
-        "description": "Current CPU, RAM and disk usage plus the apps using the most memory/CPU.",
-        "parameters": {"type": "object", "properties": {}}}},
-    {"type": "function", "function": {
-        "name": "close_app",
-        "description": "Close a running app by name (asks the user to confirm first; unsaved work may be lost).",
-        "parameters": {"type": "object", "properties": {"name": {"type": "string"}}, "required": ["name"]}}},
-    {"type": "function", "function": {
-        "name": "clean_temp_files",
-        "description": "Free disk space by deleting temporary files older than a day (shows the size and asks the user to confirm first).",
-        "parameters": {"type": "object", "properties": {}}}},
-    {"type": "function", "function": {
-        "name": "startup_apps",
-        "description": "List apps that start automatically with Windows and whether each is enabled.",
-        "parameters": {"type": "object", "properties": {}}}},
-    {"type": "function", "function": {
-        "name": "set_startup_app",
-        "description": "Enable or disable an app starting with Windows (asks the user to confirm first).",
-        "parameters": {"type": "object", "properties": {"name": {"type": "string"}, "enabled": {"type": "boolean"}},
-                       "required": ["name", "enabled"]}}},
+    {
+        "type": "function",
+        "function": {
+            "name": "open_app",
+            "description": "Open/launch an app on the user's PC by name (e.g. Chrome, Edge, Notepad, VS Code, Spotify, Calculator, File Explorer, Settings).",
+            "parameters": {
+                "type": "object",
+                "properties": {"name": {"type": "string"}},
+                "required": ["name"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "open_website",
+            "description": (
+                "Open a website in the USER'S OWN everyday browser just for them to look at, or search Google when given plain words. "
+                "If the user says 'your browser'/'Jarvis browser', or you will need to read, click, type or press keys "
+                "(like F12) on the site, use browser_open instead."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {"url_or_search": {"type": "string"}},
+                "required": ["url_or_search"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "system_status",
+            "description": "Current CPU, RAM and disk usage plus the apps using the most memory/CPU.",
+            "parameters": {"type": "object", "properties": {}},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "close_app",
+            "description": "Close a running app by name (asks the user to confirm first; unsaved work may be lost).",
+            "parameters": {
+                "type": "object",
+                "properties": {"name": {"type": "string"}},
+                "required": ["name"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "clean_temp_files",
+            "description": "Free disk space by deleting temporary files older than a day (shows the size and asks the user to confirm first).",
+            "parameters": {"type": "object", "properties": {}},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "startup_apps",
+            "description": "List apps that start automatically with Windows and whether each is enabled.",
+            "parameters": {"type": "object", "properties": {}},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "set_startup_app",
+            "description": "Enable or disable an app starting with Windows (asks the user to confirm first).",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "name": {"type": "string"},
+                    "enabled": {"type": "boolean"},
+                },
+                "required": ["name", "enabled"],
+            },
+        },
+    },
 ]
 NAMES = {t["function"]["name"] for t in TOOLS}
 
 # Never offered for closing: killing these breaks Windows or Jarvis itself.
 _PROTECTED = {
-    "system", "registry", "smss", "csrss", "wininit", "winlogon", "services", "lsass", "svchost",
-    "dwm", "explorer", "fontdrvhost", "sihost", "ctfmon", "conhost", "audiodg", "memory compression",
-    "python", "pythonw", "node", "uv", "ollama", "ollama app", "llama-server", "jarvis", "msmpeng",
+    "system",
+    "registry",
+    "smss",
+    "csrss",
+    "wininit",
+    "winlogon",
+    "services",
+    "lsass",
+    "svchost",
+    "dwm",
+    "explorer",
+    "fontdrvhost",
+    "sihost",
+    "ctfmon",
+    "conhost",
+    "audiodg",
+    "memory compression",
+    "python",
+    "pythonw",
+    "node",
+    "uv",
+    "ollama",
+    "ollama app",
+    "llama-server",
+    "jarvis",
+    "msmpeng",
 }
 
 _ALIASES = {
-    "chrome": "chrome", "google chrome": "chrome", "edge": "msedge", "microsoft edge": "msedge",
-    "notepad": "notepad", "calculator": "calc", "calc": "calc", "paint": "mspaint",
-    "file explorer": "explorer", "explorer": "explorer", "files": "explorer",
-    "settings": "ms-settings:", "task manager": "taskmgr", "terminal": "wt", "cmd": "cmd",
-    "command prompt": "cmd", "powershell": "powershell", "vs code": "code", "vscode": "code",
-    "visual studio code": "code", "control panel": "control",
+    "chrome": "chrome",
+    "google chrome": "chrome",
+    "edge": "msedge",
+    "microsoft edge": "msedge",
+    "notepad": "notepad",
+    "calculator": "calc",
+    "calc": "calc",
+    "paint": "mspaint",
+    "file explorer": "explorer",
+    "explorer": "explorer",
+    "files": "explorer",
+    "settings": "ms-settings:",
+    "task manager": "taskmgr",
+    "terminal": "wt",
+    "cmd": "cmd",
+    "command prompt": "cmd",
+    "powershell": "powershell",
+    "vs code": "code",
+    "vscode": "code",
+    "visual studio code": "code",
+    "control panel": "control",
 }
 
 
 # -- helpers -------------------------------------------------------------------
 
+
 def _start_menu_shortcuts() -> dict[str, Path]:
     roots = [
-        Path(os.environ.get("ProgramData", r"C:\ProgramData")) / r"Microsoft\Windows\Start Menu\Programs",
+        Path(os.environ.get("ProgramData", r"C:\ProgramData"))
+        / r"Microsoft\Windows\Start Menu\Programs",
         Path(os.environ.get("APPDATA", "")) / r"Microsoft\Windows\Start Menu\Programs",
     ]
     found: dict[str, Path] = {}
@@ -139,7 +224,11 @@ def _startup_entries() -> list[dict[str, Any]]:
 
     out = []
     for hive_name, key in _RUN_KEYS:
-        hive = winreg.HKEY_CURRENT_USER if hive_name == "HKCU" else winreg.HKEY_LOCAL_MACHINE
+        hive = (
+            winreg.HKEY_CURRENT_USER
+            if hive_name == "HKCU"
+            else winreg.HKEY_LOCAL_MACHINE
+        )
         try:
             with winreg.OpenKey(hive, key) as k:
                 i = 0
@@ -162,6 +251,7 @@ def _startup_entries() -> list[dict[str, Any]]:
 
 
 # -- tools (called by the brain) ------------------------------------------------
+
 
 def run(name: str, args: dict[str, Any], said: str) -> Any:
     """Run a tool. Returns a result, or {"confirm": text, "action": ..., "args": ...}."""
@@ -195,7 +285,11 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
             webbrowser.open(url)
             return f"Opened {host}."
         # Not named by the user: could be injected (data exfiltration via URL).
-        return {"confirm": f"I'd like to open {host}. Say yes to open it, or cancel.", "action": "open_url", "args": {"url": url}}
+        return {
+            "confirm": f"I'd like to open {host}. Say yes to open it, or cancel.",
+            "action": "open_url",
+            "args": {"url": url},
+        }
 
     if name == "system_status":
         disk = shutil.disk_usage("C:\\")
@@ -225,9 +319,12 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
         if not procs:
             return f"{target} isn't running (or it's a protected system app I won't close)."
         exe = procs[0].info["name"].removesuffix(".exe")
-        return {"confirm": f"I'm about to close {exe} ({len(procs)} process{'es' if len(procs) > 1 else ''}). "
-                           "Unsaved work there may be lost. Say yes to close it, or cancel.",
-                "action": "close_app", "args": {"name": target}}
+        return {
+            "confirm": f"I'm about to close {exe} ({len(procs)} process{'es' if len(procs) > 1 else ''}). "
+            "Unsaved work there may be lost. Say yes to close it, or cancel.",
+            "action": "close_app",
+            "args": {"name": target},
+        }
 
     if name == "clean_temp_files":
         cutoff = time.time() - 86400
@@ -237,8 +334,12 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
             total, count = total + s, count + c
         if not count:
             return "There are no old temp files to clean."
-        return {"confirm": f"I can delete {count} temp files older than a day, freeing about {total / 2**20:.0f} MB. "
-                           "Say yes to clean them, or cancel.", "action": "clean_temp", "args": {}}
+        return {
+            "confirm": f"I can delete {count} temp files older than a day, freeing about {total / 2**20:.0f} MB. "
+            "Say yes to clean them, or cancel.",
+            "action": "clean_temp",
+            "args": {},
+        }
 
     if name == "startup_apps":
         return {"startup_apps": _startup_entries()}
@@ -246,14 +347,20 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
     if name == "set_startup_app":
         target = str(args.get("name", "")).strip().lower()
         enable = bool(args.get("enabled"))
-        hit = next((e for e in _startup_entries() if target and target in e["name"].lower()), None)
+        hit = next(
+            (e for e in _startup_entries() if target and target in e["name"].lower()),
+            None,
+        )
         if hit is None:
             return f"No startup app matches {target}."
         if hit["scope"] == "HKLM":
             return f"{hit['name']} is set for all users; changing it needs administrator rights, so use Task Manager > Startup apps."
         verb = "enable" if enable else "disable"
-        return {"confirm": f"I'm about to {verb} {hit['name']} starting with Windows. Say yes to confirm, or cancel.",
-                "action": "set_startup", "args": {"name": hit["name"], "enabled": enable}}
+        return {
+            "confirm": f"I'm about to {verb} {hit['name']} starting with Windows. Say yes to confirm, or cancel.",
+            "action": "set_startup",
+            "args": {"name": hit["name"], "enabled": enable},
+        }
 
     return f"Unknown PC tool {name}"
 
@@ -272,7 +379,11 @@ def execute(action: str, args: dict[str, Any]) -> str:
             except psutil.Error:
                 pass
         _gone, alive = psutil.wait_procs(procs, timeout=5)
-        return f"Closed {args['name']}." if not alive else f"Asked {args['name']} to close; {len(alive)} process(es) are still running."
+        return (
+            f"Closed {args['name']}."
+            if not alive
+            else f"Asked {args['name']} to close; {len(alive)} process(es) are still running."
+        )
 
     if action == "clean_temp":
         cutoff = time.time() - 86400
@@ -307,5 +418,15 @@ if __name__ == "__main__":  # read-only self-check
 
     print(json.dumps(run("system_status", {}, ""), indent=1)[:600])
     print(run("startup_apps", {}, ""))
-    print("chrome procs:", len(_match_processes("chrome")), "| explorer protected:", _match_processes("explorer") == [])
-    print("unnamed site:", run("open_website", {"url_or_search": "evil.example/steal?x=1"}, "open my mail")["action"])
+    print(
+        "chrome procs:",
+        len(_match_processes("chrome")),
+        "| explorer protected:",
+        _match_processes("explorer") == [],
+    )
+    print(
+        "unnamed site:",
+        run(
+            "open_website", {"url_or_search": "evil.example/steal?x=1"}, "open my mail"
+        )["action"],
+    )

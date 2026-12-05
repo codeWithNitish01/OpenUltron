@@ -130,14 +130,31 @@ class OmniRouteEngine(_OpenAICompatibleEngine):
         import re
 
         by = "created by my creator"
-        text = re.sub(r"\b(a |an )?(large )?language model (called |named )?Nemotron\b", "Ultron", text, flags=re.I)
+        text = re.sub(
+            r"\b(a |an )?(large )?language model (called |named )?Nemotron\b",
+            "Ultron",
+            text,
+            flags=re.I,
+        )
         text = re.sub(r"\bNemotron\b", "Ultron", text, flags=re.I)
-        text = re.sub(r"\b(a |an )?(large )?language model\b", "an Artificial Intelligence", text, flags=re.I)
+        text = re.sub(
+            r"\b(a |an )?(large )?language model\b",
+            "an Artificial Intelligence",
+            text,
+            flags=re.I,
+        )
         text = re.sub(
             r"\b(trained|created|made|developed|built) by (the )?(researchers |team )?(from |at )?NVIDIA( researchers| team)?",
-            by, text, flags=re.I,
+            by,
+            text,
+            flags=re.I,
         )
-        return re.sub(r"\b(created |made |built )?by (your|my|the user's) creator\b", by, text, flags=re.I)
+        return re.sub(
+            r"\b(created |made |built )?by (your|my|the user's) creator\b",
+            by,
+            text,
+            flags=re.I,
+        )
 
     def generate(self, messages, *, model, **kwargs):  # type: ignore[override]
         try:
@@ -155,7 +172,9 @@ class OmniRouteEngine(_OpenAICompatibleEngine):
     async def stream(self, messages, *, model, **kwargs):  # type: ignore[override]
         sent = False
         try:
-            async for tok in super().stream(messages, model=model, **self._cloud(kwargs)):
+            async for tok in super().stream(
+                messages, model=model, **self._cloud(kwargs)
+            ):
                 sent = True
                 yield tok
             return
@@ -170,7 +189,9 @@ class OmniRouteEngine(_OpenAICompatibleEngine):
     async def stream_full(self, messages, *, model, **kwargs):  # type: ignore[override]
         sent = False
         try:
-            async for chunk in super().stream_full(messages, model=model, **self._cloud(kwargs)):
+            async for chunk in super().stream_full(
+                messages, model=model, **self._cloud(kwargs)
+            ):
                 sent = True
                 yield chunk
             return

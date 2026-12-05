@@ -22,8 +22,13 @@ from typing import Any
 HIDDEN = "[hidden]"
 
 _PATTERNS = [
-    re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(-----END [A-Z ]*PRIVATE KEY-----|$)", re.S),
-    re.compile(r"\b(?:sk|rk|pk)-[A-Za-z0-9_-]{16,}"),  # OpenAI / OpenRouter / Stripe style
+    re.compile(
+        r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(-----END [A-Z ]*PRIVATE KEY-----|$)",
+        re.S,
+    ),
+    re.compile(
+        r"\b(?:sk|rk|pk)-[A-Za-z0-9_-]{16,}"
+    ),  # OpenAI / OpenRouter / Stripe style
     re.compile(r"\bnvapi-[A-Za-z0-9_-]{20,}"),
     re.compile(r"\brm-[A-Za-z0-9_-]{16,}"),
     re.compile(r"\b(?:ghp|gho|ghu|ghs|github_pat)_[A-Za-z0-9_]{20,}"),
@@ -31,7 +36,9 @@ _PATTERNS = [
     re.compile(r"\bAIza[0-9A-Za-z_-]{35}\b"),
     re.compile(r"\bxox[abpr]-[A-Za-z0-9-]{10,}"),
     re.compile(r"\b\d{8,10}:AA[A-Za-z0-9_-]{30,}"),  # Telegram bot token
-    re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}"),  # JWT
+    re.compile(
+        r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}"
+    ),  # JWT
 ]
 # "password: hunter2", "PIN is 4821", "api key = abc..."
 _LABELLED = re.compile(
@@ -57,9 +64,19 @@ def _luhn(digits: str) -> bool:
 
 
 def _env_secrets() -> list[str]:
-    words = ("KEY", "TOKEN", "PASSWORD", "SECRET", "_ICS")  # _ICS: the private calendar address
+    words = (
+        "KEY",
+        "TOKEN",
+        "PASSWORD",
+        "SECRET",
+        "_ICS",
+    )  # _ICS: the private calendar address
     return sorted(
-        {v for k, v in os.environ.items() if any(w in k.upper() for w in words) and len(v.strip()) >= 8},
+        {
+            v
+            for k, v in os.environ.items()
+            if any(w in k.upper() for w in words) and len(v.strip()) >= 8
+        },
         key=len,
         reverse=True,
     )
@@ -107,17 +124,26 @@ def db() -> sqlite3.Connection:
 
 
 def log_action(channel: str, tool: str, args: Any, result: str) -> None:
-    row = (time.time(), channel, tool, redact(json.dumps(args, ensure_ascii=False))[:500], redact(str(result))[:500])
+    row = (
+        time.time(),
+        channel,
+        tool,
+        redact(json.dumps(args, ensure_ascii=False))[:500],
+        redact(str(result))[:500],
+    )
     with _lock, db() as con:
         con.execute("INSERT INTO actions VALUES (?,?,?,?,?)", row)
         # ponytail: keep the last 5000 rows; older ones are dropped.
-        con.execute("DELETE FROM actions WHERE rowid <= (SELECT MAX(rowid) - 5000 FROM actions)")
+        con.execute(
+            "DELETE FROM actions WHERE rowid <= (SELECT MAX(rowid) - 5000 FROM actions)"
+        )
 
 
 def recent_actions(limit: int = 100) -> list[dict[str, Any]]:
     with _lock, db() as con:
         rows = con.execute(
-            "SELECT ts, channel, tool, args, result FROM actions ORDER BY rowid DESC LIMIT ?", (max(1, min(limit, 500)),)
+            "SELECT ts, channel, tool, args, result FROM actions ORDER BY rowid DESC LIMIT ?",
+            (max(1, min(limit, 500)),),
         ).fetchall()
     return [dict(zip(("ts", "channel", "tool", "args", "result"), r)) for r in rows]
 
@@ -137,6 +163,10 @@ if __name__ == "__main__":
     for raw, gone in cases.items():
         out = redact(raw)
         assert gone not in out and HIDDEN in out, (raw, out)
-    for safe in ("Meeting at 10:30 on 12 March 2026", "Order 1234567812345678 shipped", "It's 24 degrees in Pune"):
+    for safe in (
+        "Meeting at 10:30 on 12 March 2026",
+        "Order 1234567812345678 shipped",
+        "It's 24 degrees in Pune",
+    ):
         assert redact(safe) == safe, (safe, redact(safe))
     print("redaction ok")

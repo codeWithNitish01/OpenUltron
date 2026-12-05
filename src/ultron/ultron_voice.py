@@ -31,7 +31,9 @@ def fx(audio: np.ndarray, sr: int, amount: float | None = None) -> np.ndarray:
     a = np.zeros(d + 1)
     a[0], a[d] = 1.0, -0.5
     comb = lfilter([1.0], a, x)
-    late = np.concatenate([np.zeros(int(sr * 0.021), np.float32), x])[: len(x)]  # layered "many voices"
+    late = np.concatenate([np.zeros(int(sr * 0.021), np.float32), x])[
+        : len(x)
+    ]  # layered "many voices"
     b, a2 = butter(2, 260 / (sr / 2))
     low = lfilter(b, a2, x)
     t = np.arange(len(x)) / sr
@@ -48,7 +50,9 @@ def synth(text: str, voice: str | None = None) -> tuple[np.ndarray, int]:
 
     async def grab() -> bytes:
         buf = b""
-        async for chunk in edge_tts.Communicate(text, voice or VOICE, rate=RATE, pitch=PITCH).stream():
+        async for chunk in edge_tts.Communicate(
+            text, voice or VOICE, rate=RATE, pitch=PITCH
+        ).stream():
             if chunk["type"] == "audio":
                 buf += chunk["data"]
         return buf
@@ -57,7 +61,9 @@ def synth(text: str, voice: str | None = None) -> tuple[np.ndarray, int]:
     return fx(data, sr), sr
 
 
-def wav_bytes(audio: np.ndarray, sr: int, fmt: str = "WAV", subtype: str | None = None) -> bytes:
+def wav_bytes(
+    audio: np.ndarray, sr: int, fmt: str = "WAV", subtype: str | None = None
+) -> bytes:
     import soundfile as sf
 
     out = io.BytesIO()
@@ -71,10 +77,14 @@ if __name__ == "__main__":
     sr = 24000
     tone = np.sin(2 * np.pi * 220 * np.arange(sr) / sr).astype(np.float32) * 0.5
     y = fx(tone, sr)
-    assert y.shape == tone.shape and np.max(np.abs(y)) <= 0.91 and not np.allclose(y, tone)
+    assert (
+        y.shape == tone.shape and np.max(np.abs(y)) <= 0.91 and not np.allclose(y, tone)
+    )
     assert np.allclose(fx(tone, sr, 0), tone)
     print("ultron fx ok")
     if len(sys.argv) > 1:  # python -m ultron.ultron_voice out.wav "text"
-        a, r = synth(sys.argv[2] if len(sys.argv) > 2 else "I am Ultron. How can I help, sir?")
+        a, r = synth(
+            sys.argv[2] if len(sys.argv) > 2 else "I am Ultron. How can I help, sir?"
+        )
         open(sys.argv[1], "wb").write(wav_bytes(a, r))
         print("wrote", sys.argv[1])

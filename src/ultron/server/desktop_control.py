@@ -22,25 +22,67 @@ from typing import Any, NamedTuple
 import psutil
 
 TOOLS = [
-    {"type": "function", "function": {
-        "name": "desktop_elements",
-        "description": "List the buttons, links, menus and fields visible in a desktop app window (any app, incl. the browser's own prompts). Use before desktop_click.",
-        "parameters": {"type": "object", "properties": {"app": {"type": "string", "description": "App name, e.g. Edge, File Explorer, Settings, Notepad; empty = the active window"}}}}},
-    {"type": "function", "function": {
-        "name": "desktop_click",
-        "description": "Really click (with the mouse) a button/link/menu item by its visible name in a desktop app window.",
-        "parameters": {"type": "object", "properties": {
-            "name": {"type": "string"}, "app": {"type": "string"}, "double": {"type": "boolean"}, "right": {"type": "boolean"}},
-            "required": ["name"]}}},
-    {"type": "function", "function": {
-        "name": "desktop_type",
-        "description": "Type text with the real keyboard into a field (by its name) or the focused field of a desktop app.",
-        "parameters": {"type": "object", "properties": {
-            "text": {"type": "string"}, "field": {"type": "string"}, "app": {"type": "string"}}, "required": ["text"]}}},
-    {"type": "function", "function": {
-        "name": "desktop_keys",
-        "description": "Press a real key or shortcut in a desktop app, e.g. 'f12', 'ctrl+s', 'ctrl+shift+i', 'enter', 'alt+tab'.",
-        "parameters": {"type": "object", "properties": {"keys": {"type": "string"}, "app": {"type": "string"}}, "required": ["keys"]}}},
+    {
+        "type": "function",
+        "function": {
+            "name": "desktop_elements",
+            "description": "List the buttons, links, menus and fields visible in a desktop app window (any app, incl. the browser's own prompts). Use before desktop_click.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "app": {
+                        "type": "string",
+                        "description": "App name, e.g. Edge, File Explorer, Settings, Notepad; empty = the active window",
+                    }
+                },
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "desktop_click",
+            "description": "Really click (with the mouse) a button/link/menu item by its visible name in a desktop app window.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "name": {"type": "string"},
+                    "app": {"type": "string"},
+                    "double": {"type": "boolean"},
+                    "right": {"type": "boolean"},
+                },
+                "required": ["name"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "desktop_type",
+            "description": "Type text with the real keyboard into a field (by its name) or the focused field of a desktop app.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "text": {"type": "string"},
+                    "field": {"type": "string"},
+                    "app": {"type": "string"},
+                },
+                "required": ["text"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "desktop_keys",
+            "description": "Press a real key or shortcut in a desktop app, e.g. 'f12', 'ctrl+s', 'ctrl+shift+i', 'enter', 'alt+tab'.",
+            "parameters": {
+                "type": "object",
+                "properties": {"keys": {"type": "string"}, "app": {"type": "string"}},
+                "required": ["keys"],
+            },
+        },
+    },
 ]
 NAMES = {t["function"]["name"] for t in TOOLS}
 
@@ -49,12 +91,43 @@ _RISKY = re.compile(
     r"transfer|empty recycle|reset|sign out|log ?out|shut ?down|restart|turn off|allow|grant|accept|agree)\b",
     re.I,
 )
-_RISKY_KEYS = {"alt+f4", "ctrl+w", "ctrl+shift+w", "shift+delete", "delete", "ctrl+shift+delete", "ctrl+alt+delete", "win+l"}
+_RISKY_KEYS = {
+    "alt+f4",
+    "ctrl+w",
+    "ctrl+shift+w",
+    "shift+delete",
+    "delete",
+    "ctrl+shift+delete",
+    "ctrl+alt+delete",
+    "win+l",
+}
 
-_VK = {"ctrl": 0x11, "control": 0x11, "shift": 0x10, "alt": 0x12, "win": 0x5B, "enter": 0x0D, "return": 0x0D,
-       "esc": 0x1B, "escape": 0x1B, "tab": 0x09, "space": 0x20, "backspace": 0x08, "delete": 0x2E, "del": 0x2E,
-       "up": 0x26, "down": 0x28, "left": 0x25, "right": 0x27, "pageup": 0x21, "pagedown": 0x22,
-       "home": 0x24, "end": 0x23, "insert": 0x2D, "printscreen": 0x2C}
+_VK = {
+    "ctrl": 0x11,
+    "control": 0x11,
+    "shift": 0x10,
+    "alt": 0x12,
+    "win": 0x5B,
+    "enter": 0x0D,
+    "return": 0x0D,
+    "esc": 0x1B,
+    "escape": 0x1B,
+    "tab": 0x09,
+    "space": 0x20,
+    "backspace": 0x08,
+    "delete": 0x2E,
+    "del": 0x2E,
+    "up": 0x26,
+    "down": 0x28,
+    "left": 0x25,
+    "right": 0x27,
+    "pageup": 0x21,
+    "pagedown": 0x22,
+    "home": 0x24,
+    "end": 0x23,
+    "insert": 0x2D,
+    "printscreen": 0x2C,
+}
 _VK.update({f"f{i}": 0x6F + i for i in range(1, 13)})
 
 _user32 = ctypes.windll.user32
@@ -62,6 +135,7 @@ _kernel32 = ctypes.windll.kernel32
 
 
 # -- real input --------------------------------------------------------------------
+
 
 def focus(hwnd: int) -> bool:
     """Bring a window to the foreground reliably.
@@ -128,8 +202,13 @@ def type_text(text: str) -> None:
     """Type any Unicode text with real key events (no clipboard involved)."""
 
     class KEYBDINPUT(ctypes.Structure):
-        _fields_ = [("wVk", w.WORD), ("wScan", w.WORD), ("dwFlags", w.DWORD), ("time", w.DWORD),
-                    ("dwExtraInfo", ctypes.POINTER(w.ULONG))]
+        _fields_ = [
+            ("wVk", w.WORD),
+            ("wScan", w.WORD),
+            ("dwFlags", w.DWORD),
+            ("time", w.DWORD),
+            ("dwExtraInfo", ctypes.POINTER(w.ULONG)),
+        ]
 
     class _U(ctypes.Union):
         _fields_ = [("ki", KEYBDINPUT), ("pad", ctypes.c_byte * 32)]
@@ -149,6 +228,7 @@ def type_text(text: str) -> None:
 
 # -- UI Automation -----------------------------------------------------------------
 
+
 def _window(app: str) -> Any:
     """Top-level window for *app* (process or title match), or the active one."""
     import uiautomation as auto
@@ -156,9 +236,19 @@ def _window(app: str) -> Any:
     want = (app or "").lower().strip().removesuffix(".exe")
     if not want or want in {"active", "current", "this"}:
         return auto.ControlFromHandle(_user32.GetForegroundWindow())
-    alias = {"edge": "msedge", "microsoft edge": "msedge", "chrome": "chrome", "file explorer": "explorer",
-             "explorer": "explorer", "settings": "systemsettings", "vs code": "code", "vscode": "code",
-             "calculator": "calculatorapp", "notepad": "notepad", "terminal": "windowsterminal"}.get(want, want)
+    alias = {
+        "edge": "msedge",
+        "microsoft edge": "msedge",
+        "chrome": "chrome",
+        "file explorer": "explorer",
+        "explorer": "explorer",
+        "settings": "systemsettings",
+        "vs code": "code",
+        "vscode": "code",
+        "calculator": "calculatorapp",
+        "notepad": "notepad",
+        "terminal": "windowsterminal",
+    }.get(want, want)
     hwnd = _find_hwnd(want, alias)
     return auto.ControlFromHandle(hwnd) if hwnd else None
 
@@ -187,7 +277,9 @@ def _find_hwnd(want: str, alias: str) -> int | None:
         _user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
         if pid.value not in exes:
             try:
-                exes[pid.value] = psutil.Process(pid.value).name().lower().removesuffix(".exe")
+                exes[pid.value] = (
+                    psutil.Process(pid.value).name().lower().removesuffix(".exe")
+                )
             except psutil.Error:
                 exes[pid.value] = ""
         exe = exes[pid.value]
@@ -205,9 +297,20 @@ def _find_hwnd(want: str, alias: str) -> int | None:
     return None
 
 
-_CLICKABLE = {"ButtonControl", "HyperlinkControl", "MenuItemControl", "TabItemControl", "ListItemControl",
-              "CheckBoxControl", "RadioButtonControl", "TreeItemControl", "SplitButtonControl", "EditControl",
-              "ComboBoxControl", "DocumentControl"}
+_CLICKABLE = {
+    "ButtonControl",
+    "HyperlinkControl",
+    "MenuItemControl",
+    "TabItemControl",
+    "ListItemControl",
+    "CheckBoxControl",
+    "RadioButtonControl",
+    "TreeItemControl",
+    "SplitButtonControl",
+    "EditControl",
+    "ComboBoxControl",
+    "DocumentControl",
+}
 
 
 class _El(NamedTuple):
@@ -240,8 +343,15 @@ def _snapshot(win: Any, fresh: bool = False) -> list[_El]:
             if r.right <= r.left or r.bottom <= r.top or ctrl.IsOffscreen:
                 continue
             kind = ctrl.ControlTypeName.removesuffix("Control")
-            els.append(_El(ctrl.Name, kind, (r.left + r.right) // 2, (r.top + r.bottom) // 2,
-                           kind == "Edit" and bool(getattr(ctrl, "IsPassword", False))))
+            els.append(
+                _El(
+                    ctrl.Name,
+                    kind,
+                    (r.left + r.right) // 2,
+                    (r.top + r.bottom) // 2,
+                    kind == "Edit" and bool(getattr(ctrl, "IsPassword", False)),
+                )
+            )
             if len(els) >= 400:
                 break
     _CACHE[hwnd] = (now, els)
@@ -270,6 +380,7 @@ def _find(win: Any, name: str) -> _El | None:
 
 # -- tools -------------------------------------------------------------------------
 
+
 def run(name: str, args: dict[str, Any], said: str) -> Any:
     import uiautomation as auto
 
@@ -278,8 +389,12 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
         if name == "desktop_keys":
             combo = str(args.get("keys", "")).strip().lower().replace(" ", "")
             if combo in _RISKY_KEYS:
-                return {"confirm": f"I'm about to press {combo} in {app or 'the active window'}. That can close or delete "
-                                   "things. Say yes to press it, or cancel.", "action": "keys", "args": {"keys": combo, "app": app}}
+                return {
+                    "confirm": f"I'm about to press {combo} in {app or 'the active window'}. That can close or delete "
+                    "things. Say yes to press it, or cancel.",
+                    "action": "keys",
+                    "args": {"keys": combo, "app": app},
+                }
             return execute("keys", {"keys": combo, "app": app})
 
         win = _window(app)
@@ -288,21 +403,35 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
 
         if name == "desktop_elements":
             items = [{"name": e.name[:60], "type": e.type} for e in _elements(win)]
-            return {"page": {"window": win.Name, "elements": items}}  # untrusted, like a web page
+            return {
+                "page": {"window": win.Name, "elements": items}
+            }  # untrusted, like a web page
 
         if name == "desktop_click":
             target = str(args.get("name", "")).strip()[:100]
             ctrl = _find(win, target) if target else None
             if ctrl is None:
                 return f"I couldn't find “{target}” in {win.Name}. Try desktop_elements to see what's there."
-            payload = {"name": target, "app": app, "double": bool(args.get("double")), "right": bool(args.get("right"))}
+            payload = {
+                "name": target,
+                "app": app,
+                "double": bool(args.get("double")),
+                "right": bool(args.get("right")),
+            }
             if _RISKY.search(ctrl.name or target):
-                return {"confirm": f"I'm about to click “{ctrl.name}” in {win.Name}. That may delete, send, buy, install "
-                                   "or change something. Say yes to click it, or cancel.", "action": "click", "args": payload}
+                return {
+                    "confirm": f"I'm about to click “{ctrl.name}” in {win.Name}. That may delete, send, buy, install "
+                    "or change something. Say yes to click it, or cancel.",
+                    "action": "click",
+                    "args": payload,
+                }
             return execute("click", payload)
 
         if name == "desktop_type":
-            text, field = str(args.get("text", ""))[:2000], str(args.get("field", "") or "").strip()
+            text, field = (
+                str(args.get("text", ""))[:2000],
+                str(args.get("field", "") or "").strip(),
+            )
             if re.search(r"pass(word|code)|\bpin\b|otp|cvv|card number", field, re.I):
                 return "I don't type passwords, PINs, codes or card numbers. Please type that yourself."
             if field:
@@ -333,7 +462,9 @@ def execute(action: str, args: dict[str, Any]) -> str:
             if win is not None and not focus(win.NativeWindowHandle):
                 return f"Windows wouldn't let me focus {win.Name}."
             press(args["keys"])
-            return f"Pressed {args['keys']}" + (f" in {win.Name}." if win is not None else ".")
+            return f"Pressed {args['keys']}" + (
+                f" in {win.Name}." if win is not None else "."
+            )
         if action == "click":
             if win is None:
                 return "That window is gone."
@@ -341,7 +472,12 @@ def execute(action: str, args: dict[str, Any]) -> str:
             if ctrl is None:
                 return f"“{args['name']}” is no longer there."
             focus(win.NativeWindowHandle)
-            click_at(ctrl.x, ctrl.y, double=args.get("double", False), right=args.get("right", False))
+            click_at(
+                ctrl.x,
+                ctrl.y,
+                double=args.get("double", False),
+                right=args.get("right", False),
+            )
             return f"Clicked “{ctrl.name}” in {win.Name}."
     return f"Unknown desktop action {action}"
 
@@ -353,4 +489,9 @@ if __name__ == "__main__":  # read-only self-check: what's in the active window?
         win = _window("")
         print("active window:", win.Name if win else None)
         print([e.name for e in _elements(win, 15)] if win else [])
-        print("press parse:", [k for k in ("f12", "ctrl+shift+i", "alt+f4")], "risky alt+f4:", "alt+f4" in _RISKY_KEYS)
+        print(
+            "press parse:",
+            [k for k in ("f12", "ctrl+shift+i", "alt+f4")],
+            "risky alt+f4:",
+            "alt+f4" in _RISKY_KEYS,
+        )

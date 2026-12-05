@@ -121,9 +121,7 @@ def test_editable_git_repairs_history_and_rebuilds_active_venv(monkeypatch, shal
 def test_editable_global_install_rebuilds_running_interpreter(monkeypatch):
     mock_proc = CompletedProcess([], 0, stdout="false\n", stderr="")
     monkeypatch.setattr("ultron.cli.self_update_cmd.sys.prefix", "/global python")
-    monkeypatch.setattr(
-        "ultron.cli.self_update_cmd.sys.base_prefix", "/global python"
-    )
+    monkeypatch.setattr("ultron.cli.self_update_cmd.sys.base_prefix", "/global python")
     monkeypatch.setattr(
         "ultron.cli.self_update_cmd.sys.executable", "/global python/python"
     )

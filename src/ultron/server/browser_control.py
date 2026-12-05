@@ -24,36 +24,78 @@ from urllib.parse import urlparse
 PROFILE_DIR = Path.home() / ".openjarvis" / "jarvis-edge-profile"
 
 TOOLS = [
-    {"type": "function", "function": {
-        "name": "browser_open",
-        "description": (
-            "Open a URL in Ultron's own visible Edge window. Use this whenever the user says 'your browser' or "
-            "'Ultron browser' (or 'Jarvis browser'), or when you'll read, click, type or press keys (F12) on the site afterwards. "
-            "The user signs in to sites there once, by hand."
-        ),
-        "parameters": {"type": "object", "properties": {"url": {"type": "string"}}, "required": ["url"]}}},
-    {"type": "function", "function": {
-        "name": "browser_read",
-        "description": "Read the current page in Ultron's browser: title, URL, visible text and the clickable buttons/links.",
-        "parameters": {"type": "object", "properties": {}}}},
-    {"type": "function", "function": {
-        "name": "browser_click",
-        "description": "Click a button or link on the current page by its visible text.",
-        "parameters": {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]}}},
-    {"type": "function", "function": {
-        "name": "browser_type",
-        "description": "Type text into a field on the current page, found by its label or placeholder; optionally press Enter after.",
-        "parameters": {"type": "object", "properties": {
-            "field": {"type": "string"}, "text": {"type": "string"}, "press_enter": {"type": "boolean"}},
-            "required": ["field", "text"]}}},
-    {"type": "function", "function": {
-        "name": "browser_key",
-        "description": "Press a key in the page, e.g. Enter, Tab, Escape, PageDown, PageUp, ArrowDown.",
-        "parameters": {"type": "object", "properties": {"key": {"type": "string"}}, "required": ["key"]}}},
-    {"type": "function", "function": {
-        "name": "browser_devtools",
-        "description": "Open the browser developer tools (F12) for the current page.",
-        "parameters": {"type": "object", "properties": {}}}},
+    {
+        "type": "function",
+        "function": {
+            "name": "browser_open",
+            "description": (
+                "Open a URL in Ultron's own visible Edge window. Use this whenever the user says 'your browser' or "
+                "'Ultron browser' (or 'Jarvis browser'), or when you'll read, click, type or press keys (F12) on the site afterwards. "
+                "The user signs in to sites there once, by hand."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {"url": {"type": "string"}},
+                "required": ["url"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "browser_read",
+            "description": "Read the current page in Ultron's browser: title, URL, visible text and the clickable buttons/links.",
+            "parameters": {"type": "object", "properties": {}},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "browser_click",
+            "description": "Click a button or link on the current page by its visible text.",
+            "parameters": {
+                "type": "object",
+                "properties": {"text": {"type": "string"}},
+                "required": ["text"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "browser_type",
+            "description": "Type text into a field on the current page, found by its label or placeholder; optionally press Enter after.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "field": {"type": "string"},
+                    "text": {"type": "string"},
+                    "press_enter": {"type": "boolean"},
+                },
+                "required": ["field", "text"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "browser_key",
+            "description": "Press a key in the page, e.g. Enter, Tab, Escape, PageDown, PageUp, ArrowDown.",
+            "parameters": {
+                "type": "object",
+                "properties": {"key": {"type": "string"}},
+                "required": ["key"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "browser_devtools",
+            "description": "Open the browser developer tools (F12) for the current page.",
+            "parameters": {"type": "object", "properties": {}},
+        },
+    },
 ]
 NAMES = {t["function"]["name"] for t in TOOLS}
 
@@ -62,8 +104,22 @@ _RISKY_CLICK = re.compile(
     r"delete|remove|transfer|confirm|accept|agree|sign out|log ?out|unsubscribe|withdraw|deposit)\b",
     re.I,
 )
-_KEYS = {"enter", "tab", "escape", "pagedown", "pageup", "arrowdown", "arrowup", "arrowleft", "arrowright",
-         "home", "end", "backspace", "space", "f5"}
+_KEYS = {
+    "enter",
+    "tab",
+    "escape",
+    "pagedown",
+    "pageup",
+    "arrowdown",
+    "arrowup",
+    "arrowleft",
+    "arrowright",
+    "home",
+    "end",
+    "backspace",
+    "space",
+    "f5",
+}
 
 
 class _Worker:
@@ -102,7 +158,10 @@ class _Worker:
                 self._pw = sync_playwright().start()
             PROFILE_DIR.mkdir(parents=True, exist_ok=True)
             self._ctx = self._pw.chromium.launch_persistent_context(
-                str(PROFILE_DIR), channel="msedge", headless=False, no_viewport=True,
+                str(PROFILE_DIR),
+                channel="msedge",
+                headless=False,
+                no_viewport=True,
                 # Keep Edge's sandbox ON (Playwright disables it by default):
                 # this browser visits untrusted pages.
                 chromium_sandbox=True,
@@ -116,7 +175,9 @@ class _Worker:
             # never acts on a tab the user can't see.
             for extra in self._ctx.pages[1:]:
                 extra.close()
-            self._active = self._ctx.pages[0] if self._ctx.pages else self._ctx.new_page()
+            self._active = (
+                self._ctx.pages[0] if self._ctx.pages else self._ctx.new_page()
+            )
             # Links that open a new tab become the tab Jarvis works on.
             self._ctx.on("page", lambda p: setattr(self, "_active", p))
         active = getattr(self, "_active", None)
@@ -159,7 +220,9 @@ def _jarvis_edge_hwnd() -> int | None:
     pids = set()
     for p in psutil.process_iter(["name", "cmdline"]):
         try:
-            if (p.info["name"] or "").lower() == "msedge.exe" and profile in " ".join(p.info["cmdline"] or []).lower():
+            if (p.info["name"] or "").lower() == "msedge.exe" and profile in " ".join(
+                p.info["cmdline"] or []
+            ).lower():
                 pids.add(p.pid)
         except psutil.Error:
             pass
@@ -169,13 +232,21 @@ def _jarvis_edge_hwnd() -> int | None:
     def each(hwnd: int, _lp: int) -> bool:
         pid = w.DWORD()
         user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
-        if pid.value in pids and user32.IsWindowVisible(hwnd) and user32.GetWindowTextLengthW(hwnd):
+        if (
+            pid.value in pids
+            and user32.IsWindowVisible(hwnd)
+            and user32.GetWindowTextLengthW(hwnd)
+        ):
             n = user32.GetWindowTextLengthW(hwnd)
             buf = ctypes.create_unicode_buffer(n + 1)
             user32.GetWindowTextW(hwnd, buf, n + 1)
             # The main browser window's title ends in "Microsoft Edge"; pop-ups
             # (restore bubble, prompts) don't. Prefer the main window.
-            (found.insert(0, hwnd) if "edge" in buf.value.lower() else found.append(hwnd))
+            (
+                found.insert(0, hwnd)
+                if "edge" in buf.value.lower()
+                else found.append(hwnd)
+            )
         return True
 
     user32.EnumWindows(each, 0)
@@ -199,10 +270,14 @@ def _confirm_f12_prompt() -> None:
         for _ in range(10):  # the prompt takes a moment to appear
             time.sleep(0.2)
             win = auto.ControlFromHandle(d._user32.GetForegroundWindow())
-            els = {e.name.lower(): e for e in d._snapshot(win, fresh=True)} if win else {}
+            els = (
+                {e.name.lower(): e for e in d._snapshot(win, fresh=True)} if win else {}
+            )
             if "open devtools" in els:
                 if "remember my decision" in els:
-                    d.click_at(els["remember my decision"].x, els["remember my decision"].y)
+                    d.click_at(
+                        els["remember my decision"].x, els["remember my decision"].y
+                    )
                     time.sleep(0.15)
                 d.click_at(els["open devtools"].x, els["open devtools"].y)
                 return
@@ -215,14 +290,20 @@ def _named_by_user(host: str, said: str) -> bool:
 
 def _locate(page: Any, text: str) -> Any:
     pat = re.compile(re.escape(text), re.I)
-    for loc in (page.get_by_role("button", name=pat), page.get_by_role("link", name=pat),
-                page.get_by_role("menuitem", name=pat), page.get_by_role("tab", name=pat), page.get_by_text(pat)):
+    for loc in (
+        page.get_by_role("button", name=pat),
+        page.get_by_role("link", name=pat),
+        page.get_by_role("menuitem", name=pat),
+        page.get_by_role("tab", name=pat),
+        page.get_by_text(pat),
+    ):
         if loc.count():
             return loc.first
     return None
 
 
 # -- tools ------------------------------------------------------------------------
+
 
 def run(name: str, args: dict[str, Any], said: str) -> Any:
     if name == "browser_open":
@@ -232,22 +313,35 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
         if urlparse(url).scheme not in ("http", "https") or not host:
             return "That isn't a web address I can open."
         if not _named_by_user(host, said):
-            return {"confirm": f"I'd like to open {host} in the Ultron browser. Say yes to open it, or cancel.",
-                    "action": "browser_goto", "args": {"url": url}}
+            return {
+                "confirm": f"I'd like to open {host} in the Ultron browser. Say yes to open it, or cancel.",
+                "action": "browser_goto",
+                "args": {"url": url},
+            }
         return execute("browser_goto", {"url": url})
 
     if name == "browser_read":
+
         def read(w: _Worker) -> dict[str, Any]:
             page = w._page()
-            text = page.inner_text("body", timeout=10000) if page.url != "about:blank" else ""
+            text = (
+                page.inner_text("body", timeout=10000)
+                if page.url != "about:blank"
+                else ""
+            )
             clickable = page.eval_on_selector_all(
                 "a, button, [role=button], input[type=submit]",
                 "els => els.filter(e => e.offsetParent !== null)"
                 ".map(e => (e.innerText || e.value || e.getAttribute('aria-label') || '').trim())"
                 ".filter(t => t && t.length < 60).slice(0, 40)",
             )
-            return {"title": page.title(), "url": page.url, "text": re.sub(r"\s+", " ", text)[:3000],
-                    "clickable": list(dict.fromkeys(clickable))}
+            return {
+                "title": page.title(),
+                "url": page.url,
+                "text": re.sub(r"\s+", " ", text)[:3000],
+                "clickable": list(dict.fromkeys(clickable)),
+            }
+
         return {"page": _w().call(read)}
 
     if name == "browser_click":
@@ -255,13 +349,19 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
         if not target:
             return "What should I click?"
         if _RISKY_CLICK.search(target):
-            return {"confirm": f"I'm about to click “{target}” in the Ultron browser. That may buy, send, submit or "
-                               "change something. Say yes to click it, or cancel.",
-                    "action": "browser_click", "args": {"text": target}}
+            return {
+                "confirm": f"I'm about to click “{target}” in the Ultron browser. That may buy, send, submit or "
+                "change something. Say yes to click it, or cancel.",
+                "action": "browser_click",
+                "args": {"text": target},
+            }
         return execute("browser_click", {"text": target})
 
     if name == "browser_type":
-        field, text = str(args.get("field", "")).strip()[:100], str(args.get("text", ""))[:2000]
+        field, text = (
+            str(args.get("field", "")).strip()[:100],
+            str(args.get("text", ""))[:2000],
+        )
         if re.search(r"pass(word|code)|\bpin\b|otp|cvv|card number", field, re.I):
             return "I don't type passwords, PINs, codes or card numbers. Please type that yourself in the Ultron browser."
 
@@ -269,19 +369,27 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
             page = w._page()
             pat = re.compile(re.escape(field), re.I)
             loc = None
-            for cand in (page.get_by_label(pat), page.get_by_placeholder(pat), page.get_by_role("textbox", name=pat),
-                         page.get_by_role("searchbox", name=pat), page.get_by_role("combobox", name=pat)):
+            for cand in (
+                page.get_by_label(pat),
+                page.get_by_placeholder(pat),
+                page.get_by_role("textbox", name=pat),
+                page.get_by_role("searchbox", name=pat),
+                page.get_by_role("combobox", name=pat),
+            ):
                 if cand.count():
                     loc = cand.first
                     break
             if loc is None:
                 return f"I couldn't find a field called {field} on this page."
-            if (loc.get_attribute("type") or "").lower() == "password" or re.search(r"pass(word|code)|\bpin\b|otp|cvv", field, re.I):
+            if (loc.get_attribute("type") or "").lower() == "password" or re.search(
+                r"pass(word|code)|\bpin\b|otp|cvv", field, re.I
+            ):
                 return "I don't type passwords, PINs or codes. Please type that one yourself in the Ultron browser."
             loc.fill(text)
             if args.get("press_enter"):
                 loc.press("Enter")
             return f"Typed into {field}."
+
         return _w().call(type_)
 
     if name == "browser_key":
@@ -290,9 +398,17 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
             return execute("browser_devtools", {})
         if key not in _KEYS:
             return f"I can press {', '.join(sorted(_KEYS))}."
-        canon = {"pagedown": "PageDown", "pageup": "PageUp", "arrowdown": "ArrowDown", "arrowup": "ArrowUp",
-                 "arrowleft": "ArrowLeft", "arrowright": "ArrowRight"}.get(key, key.capitalize())
-        return _w().call(lambda w: (w._page().keyboard.press(canon), f"Pressed {canon}.")[1])
+        canon = {
+            "pagedown": "PageDown",
+            "pageup": "PageUp",
+            "arrowdown": "ArrowDown",
+            "arrowup": "ArrowUp",
+            "arrowleft": "ArrowLeft",
+            "arrowright": "ArrowRight",
+        }.get(key, key.capitalize())
+        return _w().call(
+            lambda w: (w._page().keyboard.press(canon), f"Pressed {canon}.")[1]
+        )
 
     if name == "browser_devtools":
         return execute("browser_devtools", {})
@@ -302,14 +418,17 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
 
 def execute(action: str, args: dict[str, Any]) -> str:
     if action == "browser_goto":
+
         def go(w: _Worker) -> str:
             page = w._page()
             page.goto(args["url"], wait_until="domcontentloaded", timeout=30000)
             page.bring_to_front()
             return f"Opened {page.title() or urlparse(args['url']).hostname} in the Ultron browser."
+
         return _w().call(go)
 
     if action == "browser_click":
+
         def click(w: _Worker) -> str:
             page = w._page()
             loc = _locate(page, args["text"])
@@ -318,6 +437,7 @@ def execute(action: str, args: dict[str, Any]) -> str:
             loc.click(timeout=10000)
             page.wait_for_load_state("domcontentloaded", timeout=15000)
             return f"Clicked “{args['text']}”. Now on: {page.title()}."
+
         return _w().call(click)
 
     if action == "browser_devtools":
@@ -348,6 +468,7 @@ def execute(action: str, args: dict[str, Any]) -> str:
             if url and url != "about:blank":
                 page.goto(url, wait_until="domcontentloaded", timeout=30000)
             return "Developer tools are open in the Ultron browser."
+
         return _w().call(dev, timeout=90)
 
     return f"Unknown browser action {action}"

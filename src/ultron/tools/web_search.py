@@ -81,9 +81,7 @@ _REDIRECT_STATUS_CODES = frozenset({301, 302, 303, 307, 308})
 # Keyless tier exhaustion (402) and per-IP throttling (429) both mean "get a
 # key", which is a different remedy from a generic HTTP failure.
 _KEYLESS_LIMIT_STATUSES = (402, 429)
-YOUCOM_PLATFORM_URL = (
-    "https://you.com/platform"
-)
+YOUCOM_PLATFORM_URL = "https://you.com/platform"
 _KEY_UPGRADE_HINT = (
     f"You.com keyless free-tier limit reached. Set {YOUCOM_API_KEY_ENV} for "
     f"higher limits — a free key is available at {YOUCOM_PLATFORM_URL}"

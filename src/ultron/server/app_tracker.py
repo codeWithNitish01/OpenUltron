@@ -25,17 +25,50 @@ IDLE_LIMIT_S = 120
 
 # Friendly names for common executables; anything else is title-cased.
 _NAMES = {
-    "msedge": "Microsoft Edge", "chrome": "Google Chrome", "firefox": "Firefox", "brave": "Brave",
-    "code": "VS Code", "cursor": "Cursor", "devenv": "Visual Studio", "idea64": "IntelliJ IDEA",
-    "pycharm64": "PyCharm", "windowsterminal": "Windows Terminal", "cmd": "Command Prompt",
-    "powershell": "PowerShell", "pwsh": "PowerShell", "explorer": "File Explorer", "claude": "Claude",
-    "winword": "Word", "excel": "Excel", "powerpnt": "PowerPoint", "outlook": "Outlook",
-    "olk": "Outlook", "onenote": "OneNote", "teams": "Microsoft Teams", "ms-teams": "Microsoft Teams",
-    "telegram": "Telegram", "whatsapp": "WhatsApp", "spotify": "Spotify", "vlc": "VLC",
-    "notepad": "Notepad", "unity": "Unity", "slack": "Slack", "discord": "Discord", "zoom": "Zoom",
-    "obs64": "OBS Studio", "photoshop": "Photoshop", "afterfx": "After Effects", "premiere": "Premiere Pro",
+    "msedge": "Microsoft Edge",
+    "chrome": "Google Chrome",
+    "firefox": "Firefox",
+    "brave": "Brave",
+    "code": "VS Code",
+    "cursor": "Cursor",
+    "devenv": "Visual Studio",
+    "idea64": "IntelliJ IDEA",
+    "pycharm64": "PyCharm",
+    "windowsterminal": "Windows Terminal",
+    "cmd": "Command Prompt",
+    "powershell": "PowerShell",
+    "pwsh": "PowerShell",
+    "explorer": "File Explorer",
+    "claude": "Claude",
+    "winword": "Word",
+    "excel": "Excel",
+    "powerpnt": "PowerPoint",
+    "outlook": "Outlook",
+    "olk": "Outlook",
+    "onenote": "OneNote",
+    "teams": "Microsoft Teams",
+    "ms-teams": "Microsoft Teams",
+    "telegram": "Telegram",
+    "whatsapp": "WhatsApp",
+    "spotify": "Spotify",
+    "vlc": "VLC",
+    "notepad": "Notepad",
+    "unity": "Unity",
+    "slack": "Slack",
+    "discord": "Discord",
+    "zoom": "Zoom",
+    "obs64": "OBS Studio",
+    "photoshop": "Photoshop",
+    "afterfx": "After Effects",
+    "premiere": "Premiere Pro",
 }
-_IGNORE = {"lockapp", "searchhost", "shellexperiencehost", "startmenuexperiencehost", "applicationframehost"}
+_IGNORE = {
+    "lockapp",
+    "searchhost",
+    "shellexperiencehost",
+    "startmenuexperiencehost",
+    "applicationframehost",
+}
 
 _started = False
 _lock = threading.Lock()
@@ -45,7 +78,9 @@ _current = ""
 def _db() -> sqlite3.Connection:
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     con = sqlite3.connect(DB_PATH, timeout=10)
-    con.execute("CREATE TABLE IF NOT EXISTS usage (day TEXT, app TEXT, seconds INTEGER, PRIMARY KEY (day, app))")
+    con.execute(
+        "CREATE TABLE IF NOT EXISTS usage (day TEXT, app TEXT, seconds INTEGER, PRIMARY KEY (day, app))"
+    )
     return con
 
 
@@ -110,7 +145,9 @@ def start() -> None:
 
 def usage(day: str = "today", top: int = 10) -> dict[str, Any]:
     """Minutes per app for 'today', 'yesterday' or an ISO date (YYYY-MM-DD)."""
-    d = {"today": date.today(), "yesterday": date.today() - timedelta(days=1)}.get(str(day).lower().strip())
+    d = {"today": date.today(), "yesterday": date.today() - timedelta(days=1)}.get(
+        str(day).lower().strip()
+    )
     if d is None:
         try:
             d = date.fromisoformat(str(day).strip())

@@ -16,7 +16,9 @@ from ultron.core.registry import AgentRegistry
 class JarvisAgent(BaseAgent):
     agent_id = "jarvis"
 
-    def run(self, input: str, context: Optional[AgentContext] = None, **kwargs: Any) -> AgentResult:
+    def run(
+        self, input: str, context: Optional[AgentContext] = None, **kwargs: Any
+    ) -> AgentResult:
         from ultron.engine._openai_compat import messages_to_dicts
         from ultron.server.jarvis_brain import reply
 

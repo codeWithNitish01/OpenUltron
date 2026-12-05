@@ -189,7 +189,12 @@ class TelegramChannel(BaseChannel):
             if creator:
                 import re
 
-                content = re.sub(r"\bcreated by (my|your) creator\b", f"created by {creator}", content, flags=re.I)
+                content = re.sub(
+                    r"\bcreated by (my|your) creator\b",
+                    f"created by {creator}",
+                    content,
+                    flags=re.I,
+                )
             if str(chat_id) in self._voice_reply_chats:
                 self._voice_reply_chats.discard(str(chat_id))
                 if self._send_voice(str(chat_id), content):
@@ -277,7 +282,9 @@ class TelegramChannel(BaseChannel):
         if self._stt is None:
             logger.warning("No speech-to-text backend available for voice notes")
             return ""
-        result = self._stt.transcribe(audio, format="ogg", language=config.speech.language or None)
+        result = self._stt.transcribe(
+            audio, format="ogg", language=config.speech.language or None
+        )
         return (result.text or "").strip()
 
     def _send_voice(self, chat_id: str, content: str) -> bool:
@@ -293,10 +300,9 @@ class TelegramChannel(BaseChannel):
             import httpx
             import soundfile as sf
 
+            from ultron import ultron_voice
             from ultron.core.config import load_config
             from ultron.speech._tts_discovery import get_tts_backend
-
-            from ultron import ultron_voice
 
             spoken = re.sub(r"[*_#`>~]|\[(.*?)\]\(.*?\)", r"\1", content).strip()
             try:  # Ultron's voice (online Edge voice + metallic effect)
@@ -306,7 +312,9 @@ class TelegramChannel(BaseChannel):
                 self._tts = self._tts or get_tts_backend(speech.tts_backend)
                 if self._tts is None:
                     return False
-                wav = self._tts.synthesize(spoken, voice_id=speech.voice_id, speed=speech.voice_speed)
+                wav = self._tts.synthesize(
+                    spoken, voice_id=speech.voice_id, speed=speech.voice_speed
+                )
                 samples, rate = sf.read(io.BytesIO(wav.audio), dtype="float32")
                 samples = ultron_voice.fx(samples, rate)
             # Telegram voice notes must be OGG/Opus.
@@ -515,7 +523,9 @@ class TelegramChannel(BaseChannel):
                         logger.exception("Telegram voice note transcription failed")
                         text = ""
                     if not text:
-                        await msg.reply_text("Sorry, I couldn't make that out. Could you say it again?")
+                        await msg.reply_text(
+                            "Sorry, I couldn't make that out. Could you say it again?"
+                        )
                         return
                     self._voice_reply_chats.add(chat_id)
                 cm = ChannelMessage(
