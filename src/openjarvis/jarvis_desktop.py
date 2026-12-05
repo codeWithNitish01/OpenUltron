@@ -18,6 +18,7 @@ Privacy by design:
 
 from __future__ import annotations
 
+import collections
 import ctypes
 import json
 import logging
@@ -40,6 +41,7 @@ HOME_DIR = Path.home() / ".openjarvis"
 KEYS = HOME_DIR / "cloud-keys.env"
 SETTINGS = HOME_DIR / "desktop.json"
 API = "http://127.0.0.1:8000"
+HUD_PORT = 5173  # ensure_services moves API/HUD to free ports if other apps hold these
 HUD = "http://localhost:5173/jarvis"  # vite binds IPv6 localhost; 127.0.0.1 gives a network error
 SR = 16000
 CHUNK = 1280  # 80 ms, openWakeWord's frame size
@@ -53,7 +55,7 @@ _DEFAULTS = {"listening": True, "private_voice": False, "mic": "", "voice": "", 
 _HALLUCINATION = re.compile(r"^\W*(thank you|thanks for watching|you|bye|\.+|okay)\W*$", re.I)
 _STOP = re.compile(r"^\W*(stop|wait|enough|quiet|shut up|cancel|ruko|bas|chup)\b\W*$", re.I)
 # ponytail: speech-to-text spellings of "Ultron"; add more here if it misses you.
-_ULTRON = r"(ultron|ultrons|ultran|ultrin|altron|alltron|all tron|ul tron|ultra on|ultraon|old ron|ultrón)"
+_ULTRON = r"(ultron|ultrons|iron ?tron|iron throne|ultran|ultrin|altron|alltron|all tron|ul tron|ultra on|ultraon|old ron|ultrón)"
 _WAKE_PREFIX = re.compile(r"^\W*(hey|hi|he|okay|ok)?\W*" + _ULTRON + r"\b\W*", re.I)
 _WAKE_ANY = re.compile(r"\b" + _ULTRON + r"\b", re.I)  # detection: "Ultron" anywhere in the burst
 _VIRTUAL = re.compile(r"virtual|oculus|vad|stereo mix|sound mapper|hands-free|cable|voicemeeter", re.I)
@@ -106,20 +108,56 @@ def _port_open(port: int) -> bool:
 _CHILDREN: list[subprocess.Popen] = []
 
 
+def _is_ultron(port: int) -> bool:
+    try:
+        return "available" in httpx.get(f"http://127.0.0.1:{port}/v1/speech/health", timeout=2).json()
+    except (httpx.HTTPError, ValueError, TypeError):
+        return False
+
+
+def _is_hud(port: int) -> bool:
+    try:
+        return "<title>Ultron</title>" in httpx.get(f"http://localhost:{port}/", timeout=2).text
+    except httpx.HTTPError:
+        return False
+
+
+def _pick_port(first: int, ours, env: str) -> int:
+    """`first`, unless another app already holds it: then the next free port. `env` pins it."""
+    if os.environ.get(env, "").isdigit():
+        return int(os.environ[env])
+    for port in range(first, first + 10):
+        if not _port_open(port) or ours(port):
+            return port
+    return first
+
+
+def _api_port() -> int:
+    return _pick_port(8000, _is_ultron, "JARVIS_API_PORT")
+
+
 def ensure_services() -> None:
     """Start OmniRoute and the Jarvis server (hidden) unless already running."""
+    global API, HUD, HUD_PORT
     out = open(HOME_DIR / "desktop-services.log", "ab")  # noqa: SIM115 -- lives as long as the children
     if not _port_open(20128):
         omni = Path(os.environ.get("APPDATA", "")) / "npm" / "omniroute.cmd"
         log.info("Starting OmniRoute")
         _CHILDREN.append(subprocess.Popen([str(omni), "--no-open"], cwd=Path.home(), stdout=out, stderr=out,
                                           creationflags=NOWIN))
-    if not _port_open(8000):
+    port = _api_port()
+    API = f"http://127.0.0.1:{port}"
+    HUD_PORT = _pick_port(5173, _is_hud, "JARVIS_HUD_PORT")
+    HUD = f"http://localhost:{HUD_PORT}/jarvis"
+    if (port, HUD_PORT) != (8000, 5173):
+        log.info("Default ports are used by another app; Ultron uses API %d, HUD %d", port, HUD_PORT)
+    if not _port_open(port):
         log.info("Starting Ultron server")
-        _CHILDREN.append(subprocess.Popen([str(ROOT / ".venv" / "Scripts" / "jarvis.exe"), "gui", "--no-browser"],
+        _CHILDREN.append(subprocess.Popen([str(ROOT / ".venv" / "Scripts" / "jarvis.exe"), "gui", "--no-browser",
+                                           "--api-port", str(port), "--frontend-port", str(HUD_PORT)],
                                           cwd=ROOT, stdout=out, stderr=out, creationflags=NOWIN))
     for _ in range(180):
-        if _port_open(20128) and _port_open(8000):
+        if _port_open(20128) and _port_open(port):
             return
         time.sleep(1)
     log.warning("Services did not come up in time")
@@ -370,6 +408,9 @@ class Ears:
         s = self.app.s
         mouth = self.app.mouth
         noise = 300.0
+        # The 0.4 s before the trigger: the soft start of "Ul-tron" is under the
+        # loudness bar, and Whisper hears nothing without it.
+        pre: collections.deque = collections.deque(maxlen=5)
         while not self.restart.is_set():
             chunk = stream.read(CHUNK)[0][:, 0]
             if not s["listening"] or self.app.hud_listening:
@@ -382,18 +423,29 @@ class Ears:
             loud = level > max(noise * (6 if mouth.speaking else 3), 500)
             if follow and loud:
                 self.app.set_state("hearing")
-                self._hear(stream, stt, [chunk], noise, wake_word=False)
+                self._hear(stream, stt, [*pre, chunk], noise, wake_word=False)
+                pre.clear()
             elif loud:
-                frames, quiet = [chunk], 0
-                while len(frames) < 20 and quiet < 5:  # up to 1.6 s, or until 0.4 s of silence
+                frames, quiet, peak = [chunk], 0, level
+                # Up to 1.6 s, or until 0.48 s of silence. Staying in needs a lower bar than
+                # getting in: a quiet laptop mic dips below the trigger level mid-word.
+                while len(frames) < 20 and quiet < 6:
                     c = stream.read(CHUNK)[0][:, 0]
                     frames.append(c)
-                    quiet = quiet + 1 if np.sqrt(np.mean(c.astype(np.float32) ** 2)) < max(noise * 2.5, 400) else 0
-                if self.is_wake(wake, np.concatenate(frames).astype(np.float32) / 32768.0):
+                    lv = float(np.sqrt(np.mean(c.astype(np.float32) ** 2)))
+                    peak = max(peak, lv)
+                    quiet = quiet + 1 if lv < max(noise * 1.8, 250) else 0
+                audio = np.concatenate([*pre, *frames]).astype(np.float32) / 32768.0
+                audio = np.concatenate([audio, np.zeros(SR // 4, np.float32)])  # Whisper mishears clipped endings
+                log.info("Wake burst %.2fs, peak %.0f, noise %.0f", len(audio) / SR, peak, noise)
+                frames = [*pre, *frames]
+                pre.clear()
+                if self.is_wake(wake, audio):
                     mouth.stop()
                     self.app.set_state("hearing")
                     self._hear(stream, stt, frames, noise, wake_word=True)
             else:
+                pre.append(chunk)
                 noise = noise * 0.98 + level * 0.02 if not mouth.speaking else noise
                 self.app.set_state("speaking" if mouth.speaking else "follow" if follow else "idle")
 
@@ -444,7 +496,7 @@ def open_hud() -> None:
     """Open the HUD in its own app window (no tabs, no address bar) once the web server is up."""
     def go():
         for _ in range(120):
-            if _port_open(5173):
+            if _port_open(HUD_PORT):
                 break
             time.sleep(1)
         if EDGE:
