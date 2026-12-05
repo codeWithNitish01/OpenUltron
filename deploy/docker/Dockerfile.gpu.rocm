@@ -62,7 +62,7 @@ COPY --from=frontend /src/ultron/server/static src/ultron/server/static/
 
 RUN uv pip install --python /opt/openjarvis/venv/bin/python --no-deps . && \
     maturin build --release \
-        --manifest-path rust/crates/openjarvis-python/Cargo.toml \
+        --manifest-path rust/crates/ultron-python/Cargo.toml \
         --interpreter /opt/openjarvis/venv/bin/python \
         --out /tmp/openjarvis-rust-wheel && \
     uv pip install --python /opt/openjarvis/venv/bin/python --no-deps /tmp/openjarvis-rust-wheel/*.whl && \

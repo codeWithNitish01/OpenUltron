@@ -178,12 +178,12 @@ These future integration points are outside the demo's runtime and dependencies.
 
 | Existing interface | Proposed adapter |
 | --- | --- |
-| `rust/crates/openjarvis-agents/src/traits.rs`: `OjAgent::run` | Wrap the laptop workflow as an agent; map `AgentContext` and `AgentResult` metadata to workflow context and results. |
-| `rust/crates/openjarvis-tools/src/traits.rs`: `BaseTool` | Expose device dispatch with a `ToolSpec` argument schema and a `ToolResult` response. |
+| `rust/crates/ultron-agents/src/traits.rs`: `OjAgent::run` | Wrap the laptop workflow as an agent; map `AgentContext` and `AgentResult` metadata to workflow context and results. |
+| `rust/crates/ultron-tools/src/traits.rs`: `BaseTool` | Expose device dispatch with a `ToolSpec` argument schema and a `ToolResult` response. |
 | `src/ultron/a2a/client.py`: `A2AClient` | Adapt discovery to agent cards and dispatch to the existing `tasks/send` endpoint. |
 | `src/ultron/a2a/tool.py`: `A2AAgentTool` | Follow the existing remote-agent-as-tool pattern for Python orchestration. |
-| `rust/crates/openjarvis-core/src/hardware.rs`: `detect_hardware` | Populate laptop compute advertisements; peer discovery still needs its own adapter. |
-| `rust/crates/openjarvis-core/src/types.rs`: `Trace`, `TraceStep` | Record routing, tool calls, and responses in Ultron tracing. |
+| `rust/crates/ultron-core/src/hardware.rs`: `detect_hardware` | Populate laptop compute advertisements; peer discovery still needs its own adapter. |
+| `rust/crates/ultron-core/src/types.rs`: `Trace`, `TraceStep` | Record routing, tool calls, and responses in Ultron tracing. |
 
 Integration needs explicit adaptation. Rust A2A currently uses
 `pending/active/cancelled`, whereas Python uses `submitted/working/canceled`;

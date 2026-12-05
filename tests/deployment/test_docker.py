@@ -132,7 +132,7 @@ class TestDockerFiles:
         ]
         required_markers = [
             "maturin build --release",
-            "rust/crates/openjarvis-python/Cargo.toml",
+            "rust/crates/ultron-python/Cargo.toml",
             "/tmp/openjarvis-rust-wheel/*.whl",
             "import openjarvis_rust",
         ]

@@ -256,7 +256,7 @@ git_describe_command = [
 fallback_version = "0.0.0+unknown"
 
 [tool.uv.sources]
-openjarvis-rust = { path = "rust/crates/openjarvis-python" }
+openjarvis-rust = { path = "rust/crates/ultron-python" }
 
 [tool.hatch.build.targets.sdist]
 # Tauri release bundles carry these executables; Python source distributions

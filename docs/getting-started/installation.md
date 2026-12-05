@@ -42,7 +42,7 @@ If you prefer to run each step yourself:
     git clone https://github.com/codeWithNitish01/OpenUltron.git
     cd Ultron
     uv sync --extra desktop
-    uv run maturin develop -m rust/crates/openjarvis-python/Cargo.toml
+    uv run maturin develop -m rust/crates/ultron-python/Cargo.toml
     cd frontend && npm install && cd ..
     ```
 
@@ -137,7 +137,7 @@ programmatically. Every feature is accessible from the terminal.
 git clone https://github.com/codeWithNitish01/OpenUltron.git
 cd Ultron
 uv sync
-uv run maturin develop -m rust/crates/openjarvis-python/Cargo.toml
+uv run maturin develop -m rust/crates/ultron-python/Cargo.toml
 ```
 
 Requires [Rust](https://rustup.rs/). Use a supported Python 3.11–3.13 interpreter for the native extension.
@@ -181,7 +181,7 @@ For programmatic access, the `Jarvis` class provides a high-level sync API.
 git clone https://github.com/codeWithNitish01/OpenUltron.git
 cd Ultron
 uv sync
-uv run maturin develop -m rust/crates/openjarvis-python/Cargo.toml
+uv run maturin develop -m rust/crates/ultron-python/Cargo.toml
 ```
 
 Requires [Rust](https://rustup.rs/). Use a supported Python 3.11–3.13 interpreter for the native extension.

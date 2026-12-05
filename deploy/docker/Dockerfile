@@ -56,7 +56,7 @@ COPY --from=frontend /src/ultron/server/static src/ultron/server/static/
 # Install the project itself without re-resolving dependencies.
 RUN uv pip install --system --no-deps . && \
     maturin build --release \
-        --manifest-path rust/crates/openjarvis-python/Cargo.toml \
+        --manifest-path rust/crates/ultron-python/Cargo.toml \
         --interpreter python3 \
         --out /tmp/openjarvis-rust-wheel && \
     uv pip install --system --no-deps /tmp/openjarvis-rust-wheel/*.whl && \

@@ -102,7 +102,7 @@ def _legacy_cli_args(argv: list[str]) -> list[str] | None:
             index += 1
             continue
         # Python accepts combined flags (-uO) and attached values (-Wignore,
-        # -Xdev, -mopenjarvis.cli). Value-taking flags consume the remainder.
+        # -Xdev, -multron.cli). Value-taking flags consume the remainder.
         options = arg[1:]
         while options:
             option, options = options[0], options[1:]

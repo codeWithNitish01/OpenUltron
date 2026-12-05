@@ -37,7 +37,7 @@ Ultron is a modular AI assistant framework. Here's what developers build with it
 
     !!! warning "Requires the Rust extension"
         `jarvis memory index` and `jarvis memory search` import `openjarvis_rust`. If you
-        skipped the `uv run maturin develop -m rust/crates/openjarvis-python/Cargo.toml`
+        skipped the `uv run maturin develop -m rust/crates/ultron-python/Cargo.toml`
         step in [Installation](installation.md), these commands fail with
         `ModuleNotFoundError: No module named 'openjarvis_rust'`. Build the extension
         once and any preset (including `deep-research`) will work.

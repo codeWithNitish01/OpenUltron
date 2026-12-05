@@ -62,7 +62,7 @@ def test_openjarvis_rust_lives_in_uv_dependency_group() -> None:
 
 def test_openjarvis_rust_has_local_uv_path_source() -> None:
     src = _pyproject()["tool"]["uv"]["sources"]["openjarvis-rust"]
-    assert src["path"] == "rust/crates/openjarvis-python"
+    assert src["path"] == "rust/crates/ultron-python"
 
 
 def test_desktop_app_syncs_the_native_group() -> None:

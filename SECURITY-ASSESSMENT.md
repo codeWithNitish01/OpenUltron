@@ -20,7 +20,7 @@ _Method: security checklists — 02 Vulnerability Scanning, 09 Web Application S
 | you.com (web search tool) | Search query + client UA | Only if that tool is used; default search is DuckDuckGo (keyless). UA rebranded (no third-party partner tag). |
 
 **Controls in place:**
-- **Secret redaction** before anything reaches the cloud model — `jarvis_safety.redact()` / `looks_secret()`, plus a Rust scanner (`rust/crates/openjarvis-security`). Keys, OTPs, card numbers are stripped from tool results and memory.
+- **Secret redaction** before anything reaches the cloud model — `jarvis_safety.redact()` / `looks_secret()`, plus a Rust scanner (`rust/crates/ultron-security`). Keys, OTPs, card numbers are stripped from tool results and memory.
 - **Creator identity stays local** — never sent to cloud models.
 - **Action log** of every tool call for auditability (`/v1/jarvis/actions`).
 - **PII minimization** — the package author metadata carries no email; `.env`, `cloud-keys.env`, `config.toml` with secrets are git-ignored.

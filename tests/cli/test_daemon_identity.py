@@ -112,7 +112,7 @@ def test_reboot_rejects_even_an_identical_pid_and_start_tick(linux_process):
         ["/venv/bin/python3", "-uO", "-Wignore", "-Xdev", "/venv/bin/jarvis", "serve"],
         ["/venv/bin/python3", "--", "/venv/bin/jarvis", "serve"],
         ["/venv/bin/python3", "-u", "-m", "ultron.cli", "serve"],
-        ["/venv/bin/python3", "-mopenjarvis.cli", "serve"],
+        ["/venv/bin/python3", "-multron.cli", "serve"],
         ["/venv/bin/python3", "-W", "", "-m", "ultron.cli", "serve"],
         [
             "/venv/bin/python3",
