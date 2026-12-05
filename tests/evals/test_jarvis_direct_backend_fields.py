@@ -7,7 +7,7 @@ from unittest.mock import MagicMock
 
 class TestJarvisDirectExtendedFields:
     def test_generate_full_includes_framework_and_commit(self) -> None:
-        from openjarvis.evals.backends.jarvis_direct import JarvisDirectBackend
+        from ultron.evals.backends.jarvis_direct import JarvisDirectBackend
 
         # Build the backend without invoking __init__ (which would spin up an
         # engine); set required attrs directly. JarvisDirectBackend.generate_full

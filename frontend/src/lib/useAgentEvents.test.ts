@@ -66,7 +66,7 @@ describe('buildWsProtocols', () => {
     const protocols = buildWsProtocols();
 
     expect(protocols).toEqual([
-      'openjarvis.auth.v1',
+      'ultron.auth.v1',
       `openjarvis.key.b64url.${encoded}`,
     ]);
     expect(new Set(protocols).size).toBe(protocols?.length);

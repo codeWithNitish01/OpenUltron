@@ -7,25 +7,25 @@ from unittest.mock import patch
 
 import pytest
 
-from openjarvis.cli._install_detect import InstallInfo, detect_install
+from ultron.cli._install_detect import InstallInfo, detect_install
 
 
 def _patch_pkg_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """Point ``openjarvis.__file__`` at ``tmp_path / openjarvis / __init__.py``."""
+    """Point ``ultron.__file__`` at ``tmp_path / openjarvis / __init__.py``."""
     pkg_dir = tmp_path / "openjarvis"
     pkg_dir.mkdir(parents=True, exist_ok=True)
     init = pkg_dir / "__init__.py"
     init.write_text("__version__ = '0.0.0+test'\n")
 
-    import openjarvis
+    import ultron
 
-    monkeypatch.setattr(openjarvis, "__file__", str(init))
+    monkeypatch.setattr(ultron, "__file__", str(init))
     return init
 
 
 def test_editable_git_install_detected(tmp_path, monkeypatch):
     # Layout: <tmp>/repo/.git, <tmp>/repo/pyproject.toml,
-    #         <tmp>/repo/src/openjarvis/__init__.py
+    #         <tmp>/repo/src/ultron/__init__.py
     repo = tmp_path / "repo"
     (repo / ".git").mkdir(parents=True)
     (repo / "pyproject.toml").write_text("[project]\nname='openjarvis'\n")
@@ -70,7 +70,7 @@ def test_unknown_install_falls_back_to_pypi(tmp_path, monkeypatch):
 
 def test_missing_openjarvis_file_falls_back_to_pypi(monkeypatch):
     """openjarvis unimportable / no __file__ — still get a sane default."""
-    with patch("openjarvis.cli._install_detect.Path") as mock_path:
+    with patch("ultron.cli._install_detect.Path") as mock_path:
         mock_path.side_effect = Exception("boom")
         info = detect_install()
     assert info.kind == "unknown"

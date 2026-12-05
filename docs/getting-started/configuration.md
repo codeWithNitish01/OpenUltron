@@ -1105,8 +1105,8 @@ The `default_tools` name still works via a backward-compatible property.
 You can configure Ultron entirely from Python without a TOML file:
 
 ```python
-from openjarvis import Jarvis
-from openjarvis.core.config import (
+from ultron import Jarvis
+from ultron.core.config import (
     AgentConfig,
     EngineConfig,
     IntelligenceConfig,

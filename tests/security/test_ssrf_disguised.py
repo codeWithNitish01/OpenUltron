@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import pytest
 
-from openjarvis.security.ssrf import _check_ssrf_python
+from ultron.security.ssrf import _check_ssrf_python
 
 
 class TestSSRFDisguisedForms:

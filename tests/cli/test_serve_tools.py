@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import pytest
 
-from openjarvis.cli.serve import _resolve_allowed_tools, _resolve_server_cors_origins
-from openjarvis.core.config import JarvisConfig
+from ultron.cli.serve import _resolve_allowed_tools, _resolve_server_cors_origins
+from ultron.core.config import JarvisConfig
 
 
 @pytest.mark.parametrize(
@@ -77,14 +77,14 @@ def _repopulate_cli_registries() -> None:
     import importlib
     import sys
 
-    import openjarvis.agents  # noqa: F401
-    import openjarvis.tools  # noqa: F401
-    import openjarvis.tools.storage  # noqa: F401
-    from openjarvis.core.registry import AgentRegistry, MemoryRegistry, ToolRegistry
+    import ultron.agents  # noqa: F401
+    import ultron.tools  # noqa: F401
+    import ultron.tools.storage  # noqa: F401
+    from ultron.core.registry import AgentRegistry, MemoryRegistry, ToolRegistry
 
     if not AgentRegistry.keys():
         for mod_name in list(sys.modules):
-            if mod_name.startswith("openjarvis.agents.") and not mod_name.endswith(
+            if mod_name.startswith("ultron.agents.") and not mod_name.endswith(
                 "_stubs"
             ):
                 try:
@@ -95,7 +95,7 @@ def _repopulate_cli_registries() -> None:
     if not ToolRegistry.keys():
         for mod_name in list(sys.modules):
             if (
-                mod_name.startswith("openjarvis.tools.")
+                mod_name.startswith("ultron.tools.")
                 and not mod_name.endswith("_stubs")
                 and not mod_name.endswith("agent_tools")
             ):
@@ -107,7 +107,7 @@ def _repopulate_cli_registries() -> None:
     if not MemoryRegistry.keys():
         for mod_name in list(sys.modules):
             if mod_name.startswith(
-                "openjarvis.tools.storage."
+                "ultron.tools.storage."
             ) and not mod_name.endswith("_stubs"):
                 try:
                     importlib.reload(sys.modules[mod_name])
@@ -118,8 +118,8 @@ def _repopulate_cli_registries() -> None:
 def test_build_serve_tools_wires_memory_llm_and_channel_deps():
     from unittest.mock import MagicMock
 
-    from openjarvis.cli.serve import _build_serve_tools
-    from openjarvis.tools.storage._stubs import MemoryBackend, RetrievalResult
+    from ultron.cli.serve import _build_serve_tools
+    from ultron.tools.storage._stubs import MemoryBackend, RetrievalResult
 
     class _InMemoryBackend(MemoryBackend):
         backend_id = "in-memory-test"
@@ -201,11 +201,11 @@ def test_serve_injects_memory_and_channel_backends_into_resolved_tools(
     pytest.importorskip("fastapi")
     pytest.importorskip("uvicorn")
 
-    from openjarvis.cli import cli
-    from openjarvis.core.registry import MemoryRegistry
-    from openjarvis.system import JarvisSystem
+    from ultron.cli import cli
+    from ultron.core.registry import MemoryRegistry
+    from ultron.system import JarvisSystem
 
-    serve_mod = importlib.import_module("openjarvis.cli.serve")
+    serve_mod = importlib.import_module("ultron.cli.serve")
     _repopulate_cli_registries()
 
     config = JarvisConfig()
@@ -241,7 +241,7 @@ def test_serve_injects_memory_and_channel_backends_into_resolved_tools(
     monkeypatch.setattr(serve_mod, "discover_engines", lambda *a, **k: {})
     monkeypatch.setattr(serve_mod, "discover_models", lambda *a, **k: {})
     monkeypatch.setattr(
-        "openjarvis.system.builder.SystemBuilder._resolve_channel",
+        "ultron.system.builder.SystemBuilder._resolve_channel",
         lambda *args, **kwargs: channel_backend,
     )
 
@@ -250,7 +250,7 @@ def test_serve_injects_memory_and_channel_backends_into_resolved_tools(
     sec.capability_policy = None
     sec.rate_limiter = None
     sec.audit_logger = None
-    monkeypatch.setattr("openjarvis.security.setup_security", lambda *a, **k: sec)
+    monkeypatch.setattr("ultron.security.setup_security", lambda *a, **k: sec)
 
     captured: dict = {}
 
@@ -261,8 +261,8 @@ def test_serve_injects_memory_and_channel_backends_into_resolved_tools(
     create_app = MagicMock(return_value=MagicMock())
 
     with (
-        patch("openjarvis.server.app.create_app", create_app),
-        patch("openjarvis.server.daemon.run_server", lambda *a, **k: None),
+        patch("ultron.server.app.create_app", create_app),
+        patch("ultron.server.daemon.run_server", lambda *a, **k: None),
     ):
         result = CliRunner().invoke(cli, ["serve"], catch_exceptions=False)
 

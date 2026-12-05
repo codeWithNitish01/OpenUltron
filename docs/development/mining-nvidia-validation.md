@@ -216,7 +216,7 @@ Expected:
 - Metrics endpoint returns Prometheus text.
 - If Pearl exposes share counters, `mine status` maps them correctly.
 - If metric names differ, attach `/tmp/pearl-gateway-metrics.txt` to the PR and
-  update `src/openjarvis/mining/_metrics.py`.
+  update `src/ultron/mining/_metrics.py`.
 
 Check `pearld` connectivity using the same RPC configuration used by mining:
 

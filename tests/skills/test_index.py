@@ -5,7 +5,7 @@ from __future__ import annotations
 import textwrap
 from pathlib import Path
 
-from openjarvis.skills.index import SkillIndex
+from ultron.skills.index import SkillIndex
 
 
 class TestSkillIndex:

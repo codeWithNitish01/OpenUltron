@@ -50,8 +50,8 @@ Adding a new implementation requires two things: implement the ABC and register 
 All extensible components use the **`@XRegistry.register("name")` decorator** pattern. Registration happens at import time, and no factory function or configuration file needs modification.
 
 ```python
-from openjarvis.core.registry import EngineRegistry
-from openjarvis.engine._stubs import InferenceEngine
+from ultron.core.registry import EngineRegistry
+from ultron.engine._stubs import InferenceEngine
 
 @EngineRegistry.register("my-engine")
 class MyEngine(InferenceEngine):
@@ -103,7 +103,7 @@ Cloud engines (OpenAI, Anthropic, Google) are available through the optional `cl
 
 ```python
 # This works without any network connection
-from openjarvis import Jarvis
+from ultron import Jarvis
 
 j = Jarvis(engine_key="ollama")  # Local Ollama server
 response = j.ask("Hello")
@@ -193,7 +193,7 @@ jarvis telemetry export --json  # Export all records
 Ultron provides a **clean Python API** through the `Jarvis` class. There is no framework lock-in -- the SDK is a standard Python package with dataclass-based types and no required web framework.
 
 ```python
-from openjarvis import Jarvis
+from ultron import Jarvis
 
 j = Jarvis()
 response = j.ask("Hello")

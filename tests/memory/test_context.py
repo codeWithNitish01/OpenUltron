@@ -5,16 +5,16 @@ from __future__ import annotations
 import uuid
 from typing import Any, Dict, List, Optional
 
-from openjarvis.core.events import EventBus, EventType
-from openjarvis.core.types import Message, Role
-from openjarvis.memory.store import (
+from ultron.core.events import EventBus, EventType
+from ultron.core.types import Message, Role
+from ultron.memory.store import (
     TRUST_AUTO,
     TRUST_TRUSTED,
     TRUST_UNTRUSTED,
     Fact,
 )
-from openjarvis.tools.storage._stubs import MemoryBackend, RetrievalResult
-from openjarvis.tools.storage.context import (
+from ultron.tools.storage._stubs import MemoryBackend, RetrievalResult
+from ultron.tools.storage.context import (
     ContextConfig,
     build_context_message,
     format_context,
@@ -359,7 +359,7 @@ def test_inject_context_publishes_event():
     backend = _FakeMemory(results)
     messages = [Message(role=Role.USER, content="hello")]
 
-    import openjarvis.tools.storage.context as mod
+    import ultron.tools.storage.context as mod
 
     original = mod.get_event_bus
     mod.get_event_bus = lambda: bus

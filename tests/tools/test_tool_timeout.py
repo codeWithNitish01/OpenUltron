@@ -9,9 +9,9 @@ import threading
 import time
 from pathlib import Path
 
-from openjarvis.core.events import EventBus, EventType
-from openjarvis.core.types import ToolCall, ToolResult
-from openjarvis.tools._stubs import _MAX_TOOL_WORKERS, BaseTool, ToolExecutor, ToolSpec
+from ultron.core.events import EventBus, EventType
+from ultron.core.types import ToolCall, ToolResult
+from ultron.tools._stubs import _MAX_TOOL_WORKERS, BaseTool, ToolExecutor, ToolSpec
 
 
 class SlowTool(BaseTool):
@@ -174,8 +174,8 @@ class TestToolTimeout:
         env = {**os.environ, "PYTHONPATH": str(source_root)}
         script = """
 import threading
-from openjarvis.core.types import ToolCall, ToolResult
-from openjarvis.tools._stubs import BaseTool, ToolExecutor, ToolSpec
+from ultron.core.types import ToolCall, ToolResult
+from ultron.tools._stubs import BaseTool, ToolExecutor, ToolSpec
 
 block = threading.Event()
 class BlockingTool(BaseTool):

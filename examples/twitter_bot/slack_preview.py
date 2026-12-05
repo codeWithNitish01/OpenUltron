@@ -72,8 +72,8 @@ def slack_send(text: str, thread_ts: str = "") -> str:
 
 
 def main() -> None:
-    from openjarvis import Jarvis
-    from openjarvis.core.events import EventType
+    from ultron import Jarvis
+    from ultron.core.events import EventType
 
     print("Starting overnight Slack preview...")
     print(f"Posting to #{SLACK_CHANNEL} every ~{INTERVAL_MINUTES} min")

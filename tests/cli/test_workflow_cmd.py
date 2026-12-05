@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from click.testing import CliRunner
 
-from openjarvis.cli import cli
+from ultron.cli import cli
 
 
 class TestWorkflowCmd:

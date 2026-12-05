@@ -61,8 +61,8 @@ def main() -> None:
     args = parser.parse_args()
 
     try:
-        from openjarvis import Jarvis
-        from openjarvis.learning.routing.router import (
+        from ultron import Jarvis
+        from ultron.learning.routing.router import (
             HeuristicRouter,
             build_routing_context,
         )
@@ -111,7 +111,7 @@ def main() -> None:
 
     # Select the model using the chosen strategy
     if args.strategy == "bandit":
-        from openjarvis.learning.routing.learned_router import LearnedRouterPolicy
+        from ultron.learning.routing.learned_router import LearnedRouterPolicy
 
         router = LearnedRouterPolicy()
         selected_model = router.select_model(context)

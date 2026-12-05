@@ -5,8 +5,8 @@ from __future__ import annotations
 import threading
 import time
 
-from openjarvis.security.audit import AuditLogger
-from openjarvis.security.types import (
+from ultron.security.audit import AuditLogger
+from ultron.security.types import (
     ScanFinding,
     SecurityEvent,
     SecurityEventType,

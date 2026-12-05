@@ -161,8 +161,8 @@ for ek, model_ids in all_models.items():
 If no model was explicitly specified, the router policy selects one:
 
 ```python
-from openjarvis.learning import ensure_registered
-from openjarvis.learning.router import build_routing_context
+from ultron.learning import ensure_registered
+from ultron.learning.router import build_routing_context
 ensure_registered()  # Ensure learning policies are registered
 
 policy_key = router_policy or config.learning.routing.policy
@@ -302,7 +302,7 @@ TRACE_COMPLETE      {trace: Trace(...)}
 The `Jarvis` class in `sdk.py` provides the same query flow through a Python API:
 
 ```python
-from openjarvis import Jarvis
+from ultron import Jarvis
 
 j = Jarvis(model="qwen3:8b", engine_key="ollama")
 

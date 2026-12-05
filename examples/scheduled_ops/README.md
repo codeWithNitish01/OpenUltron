@@ -88,8 +88,8 @@ uv run python examples/scheduled_ops/gym_scheduler.py --register --gym "Planet F
 This uses `TaskScheduler` and `SchedulerStore` directly:
 
 ```python
-from openjarvis.scheduler import TaskScheduler
-from openjarvis.scheduler.store import SchedulerStore
+from ultron.scheduler import TaskScheduler
+from ultron.scheduler.store import SchedulerStore
 
 store = SchedulerStore()
 scheduler = TaskScheduler(store)
@@ -112,7 +112,7 @@ To send results to a Slack channel (or any other supported channel), pipe the ou
 uv run python examples/scheduled_ops/daily_digest.py | jarvis channel send slack
 
 # Or add channel output inside the script:
-# from openjarvis.channels import ChannelRegistry
+# from ultron.channels import ChannelRegistry
 # channel = ChannelRegistry.create("slack", webhook_url="https://hooks.slack.com/...")
 # channel.send(response)
 ```

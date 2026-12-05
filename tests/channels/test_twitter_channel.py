@@ -7,10 +7,10 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from openjarvis.channels._stubs import ChannelStatus
-from openjarvis.channels.twitter_channel import TwitterChannel
-from openjarvis.core.events import EventBus, EventType
-from openjarvis.core.registry import ChannelRegistry
+from ultron.channels._stubs import ChannelStatus
+from ultron.channels.twitter_channel import TwitterChannel
+from ultron.core.events import EventBus, EventType
+from ultron.core.registry import ChannelRegistry
 
 
 @pytest.fixture(autouse=True)

@@ -3,7 +3,7 @@
 The task scheduler lets you run agent queries automatically on a schedule -- once at a future time, on a recurring interval, or via a cron expression. Scheduled tasks are persisted in SQLite so they survive process restarts, and execution is handled by a background daemon thread that polls for due tasks every 60 seconds.
 
 !!! note "Optional component"
-    The scheduler is a standalone module (`openjarvis.scheduler`). It is not wired into the default `Jarvis` / `JarvisSystem` startup. You enable it explicitly via `SystemBuilder` or by starting the CLI daemon with `jarvis scheduler start`.
+    The scheduler is a standalone module (`ultron.scheduler`). It is not wired into the default `Jarvis` / `JarvisSystem` startup. You enable it explicitly via `SystemBuilder` or by starting the CLI daemon with `jarvis scheduler start`.
 
 ---
 
@@ -115,14 +115,14 @@ Run 2: started=2026-02-24T08:00:00Z finished=2026-02-24T08:00:05Z success=True
 ## Python API
 
 ```python title="scheduler_example.py"
-from openjarvis.scheduler.store import SchedulerStore
-from openjarvis.scheduler.scheduler import TaskScheduler
+from ultron.scheduler.store import SchedulerStore
+from ultron.scheduler.scheduler import TaskScheduler
 
 # Set up storage
 store = SchedulerStore(db_path="~/.openjarvis/scheduler.db")  # (1)!
 
 # Wire in a JarvisSystem for task execution
-from openjarvis import Jarvis
+from ultron import Jarvis
 jarvis = Jarvis()
 
 scheduler = TaskScheduler(
@@ -197,7 +197,7 @@ jarvis ask --agent orchestrator \
 ```
 
 ```python
-from openjarvis import Jarvis
+from ultron import Jarvis
 
 j = Jarvis()
 response = j.ask(

@@ -42,12 +42,12 @@ enabled = ["shell_exec", "file_read", "file_write", "think"]
 ```
 
 There's a fuller version at
-`configs/openjarvis/examples/full-system-access.toml`.
+`configs/ultron/examples/full-system-access.toml`.
 
 Then confirm the list actually resolved:
 
 ```bash
-python -c "from openjarvis.core.config import load_config; print(load_config().tools.enabled)"
+python -c "from ultron.core.config import load_config; print(load_config().tools.enabled)"
 ```
 
 ---

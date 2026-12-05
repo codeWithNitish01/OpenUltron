@@ -68,7 +68,7 @@ def main(
     )
 
     try:
-        from openjarvis import Jarvis
+        from ultron import Jarvis
 
         kwargs: dict[str, str | None] = {}
         if model:
@@ -109,8 +109,8 @@ def main(
 def _register_task(gym: str) -> None:
     """Register this script as a recurring scheduled task."""
     try:
-        from openjarvis.scheduler import TaskScheduler
-        from openjarvis.scheduler.store import SchedulerStore
+        from ultron.scheduler import TaskScheduler
+        from ultron.scheduler.store import SchedulerStore
 
         store = SchedulerStore()
         scheduler = TaskScheduler(store)

@@ -79,7 +79,7 @@ Ultron is that stack. It is a framework for local-first personal AI, built aroun
 === "Python SDK"
 
     ```python
-    from openjarvis import Jarvis
+    from ultron import Jarvis
 
     j = Jarvis()                              # auto-detect engine
     response = j.ask("Explain quicksort.")
@@ -191,7 +191,7 @@ Ultron is built around five composable layers. Each has a clean interface and ca
 
     Five-primitive design, registry pattern, query flow, and cross-cutting learning.
 
--   **[API Reference](api-reference/openjarvis/index.md)**
+-   **[API Reference](api-reference/ultron/index.md)**
 
     ---
 

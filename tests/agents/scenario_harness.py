@@ -5,11 +5,11 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
-from openjarvis.agents.executor import AgentExecutor
-from openjarvis.agents.manager import AgentManager
-from openjarvis.agents.scheduler import AgentScheduler
-from openjarvis.core.events import EventBus
 from tests.agents.fake_engine import FakeEngine
+from ultron.agents.executor import AgentExecutor
+from ultron.agents.manager import AgentManager
+from ultron.agents.scheduler import AgentScheduler
+from ultron.core.events import EventBus
 
 
 @dataclass(slots=True)

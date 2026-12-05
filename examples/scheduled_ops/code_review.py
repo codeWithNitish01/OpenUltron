@@ -62,7 +62,7 @@ def main(repo_path: str, days: int, model: str | None, engine_key: str | None) -
     )
 
     try:
-        from openjarvis import Jarvis
+        from ultron import Jarvis
 
         kwargs: dict[str, str | None] = {}
         if model:

@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import pytest
 
-from openjarvis.channels._stubs import ChannelStatus
-from openjarvis.channels.webchat import WebChatChannel
-from openjarvis.core.events import EventBus, EventType
-from openjarvis.core.registry import ChannelRegistry
 from tests.channels.channel_test_helpers import make_common_channel_tests
+from ultron.channels._stubs import ChannelStatus
+from ultron.channels.webchat import WebChatChannel
+from ultron.core.events import EventBus, EventType
+from ultron.core.registry import ChannelRegistry
 
 
 @pytest.fixture(autouse=True)

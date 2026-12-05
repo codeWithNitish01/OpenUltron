@@ -10,7 +10,7 @@ Ready-to-use patterns for the most common Ultron tasks. Each snippet is self-con
 ## Ask a Question (3 lines)
 
 ```python
-from openjarvis import Jarvis
+from ultron import Jarvis
 
 with Jarvis() as j:
     print(j.ask("What is the capital of France?"))
@@ -20,7 +20,7 @@ with Jarvis() as j:
 
 ```python
 import asyncio
-from openjarvis import Jarvis
+from ultron import Jarvis
 
 async def main():
     with Jarvis() as j:
@@ -33,7 +33,7 @@ asyncio.run(main())
 ## Agent with Tools (5 lines)
 
 ```python
-from openjarvis import Jarvis
+from ultron import Jarvis
 
 with Jarvis() as j:
     result = j.ask_full(
@@ -47,7 +47,7 @@ with Jarvis() as j:
 ## Memory: Index + Search (6 lines)
 
 ```python
-from openjarvis import Jarvis
+from ultron import Jarvis
 
 with Jarvis() as j:
     j.memory.index("./docs/", chunk_size=512)
@@ -88,9 +88,9 @@ docker run -p 8000:8000 openjarvis serve --host 0.0.0.0
 ## Custom Tool (10 lines)
 
 ```python
-from openjarvis.core.registry import ToolRegistry
-from openjarvis.core.types import ToolResult
-from openjarvis.tools._stubs import BaseTool, ToolSpec
+from ultron.core.registry import ToolRegistry
+from ultron.core.types import ToolResult
+from ultron.tools._stubs import BaseTool, ToolSpec
 
 @ToolRegistry.register("my_tool")
 class MyTool(BaseTool):
@@ -108,7 +108,7 @@ class MyTool(BaseTool):
 ## Multi-Model Routing (5 lines)
 
 ```python
-from openjarvis import Jarvis
+from ultron import Jarvis
 
 j = Jarvis()
 # Router automatically selects the best model per query
@@ -120,7 +120,7 @@ j.close()
 ## Human-in-the-Loop Confirmation (6 lines)
 
 ```python
-from openjarvis import Jarvis
+from ultron import Jarvis
 
 with Jarvis() as j:
     result = j.ask_full(

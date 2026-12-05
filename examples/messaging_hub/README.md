@@ -105,7 +105,7 @@ temperature = 0.3
 tools = ["think", "memory_store", "memory_search"]
 ```
 
-Refer to `configs/openjarvis/config.toml` for the full list of channel and agent
+Refer to `configs/ultron/config.toml` for the full list of channel and agent
 options.
 
 ## Adding Custom Triage Rules
@@ -141,4 +141,4 @@ jarvis scheduler create "Daily inbox summary" --type cron --value "0 17 * * *"
 ```
 
 Or use the operator recipe pattern to run a persistent triage agent on a
-schedule. See `src/openjarvis/recipes/data/operators/` for examples.
+schedule. See `src/ultron/recipes/data/operators/` for examples.

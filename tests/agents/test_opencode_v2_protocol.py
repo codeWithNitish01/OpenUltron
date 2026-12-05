@@ -18,7 +18,7 @@ from types import SimpleNamespace
 import httpx
 import pytest
 
-import openjarvis.agents.opencode as opencode
+import ultron.agents.opencode as opencode
 
 
 def _assistant(number: int, text: str, **changes) -> dict:

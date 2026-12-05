@@ -7,11 +7,11 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from openjarvis.channels._stubs import ChannelStatus
-from openjarvis.channels.email_channel import EmailChannel
-from openjarvis.core.events import EventBus, EventType
-from openjarvis.core.registry import ChannelRegistry
 from tests.channels.channel_test_helpers import make_common_channel_tests
+from ultron.channels._stubs import ChannelStatus
+from ultron.channels.email_channel import EmailChannel
+from ultron.core.events import EventBus, EventType
+from ultron.core.registry import ChannelRegistry
 
 
 @pytest.fixture(autouse=True)

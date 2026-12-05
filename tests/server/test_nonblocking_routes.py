@@ -11,9 +11,9 @@ import pytest
 
 pytest.importorskip("fastapi", reason="openjarvis[server] not installed")
 
-from openjarvis.cli.scan_cmd import PrivacyScanner  # noqa: E402
-from openjarvis.server.api_routes import _iterate_sync_stream  # noqa: E402
-from openjarvis.server.routes import security_scan  # noqa: E402
+from ultron.cli.scan_cmd import PrivacyScanner  # noqa: E402
+from ultron.server.api_routes import _iterate_sync_stream  # noqa: E402
+from ultron.server.routes import security_scan  # noqa: E402
 
 
 def test_security_scan_runs_on_worker_thread() -> None:

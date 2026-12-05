@@ -6,9 +6,9 @@ import time
 
 import pytest
 
-from openjarvis.core.types import TelemetryRecord
-from openjarvis.telemetry.aggregator import TelemetryAggregator
-from openjarvis.telemetry.store import TelemetryStore
+from ultron.core.types import TelemetryRecord
+from ultron.telemetry.aggregator import TelemetryAggregator
+from ultron.telemetry.store import TelemetryStore
 
 
 class TestTokensPerJouleStorage:

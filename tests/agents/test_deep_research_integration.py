@@ -16,12 +16,12 @@ import json
 from pathlib import Path
 from unittest.mock import MagicMock
 
-from openjarvis.agents.deep_research import DeepResearchAgent
-from openjarvis.connectors._stubs import Document
-from openjarvis.connectors.pipeline import IngestionPipeline
-from openjarvis.connectors.retriever import TwoStageRetriever
-from openjarvis.connectors.store import KnowledgeStore
-from openjarvis.tools.knowledge_search import KnowledgeSearchTool
+from ultron.agents.deep_research import DeepResearchAgent
+from ultron.connectors._stubs import Document
+from ultron.connectors.pipeline import IngestionPipeline
+from ultron.connectors.retriever import TwoStageRetriever
+from ultron.connectors.store import KnowledgeStore
+from ultron.tools.knowledge_search import KnowledgeSearchTool
 
 # ---------------------------------------------------------------------------
 # Helpers

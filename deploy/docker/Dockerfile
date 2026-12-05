@@ -48,10 +48,10 @@ COPY src/ src/
 COPY rust/ rust/
 COPY scripts/install scripts/install
 COPY deploy/windows deploy/windows
-COPY configs/openjarvis/examples configs/openjarvis/examples
+COPY configs/ultron/examples configs/ultron/examples
 
 # Copy built frontend into the server static directory
-COPY --from=frontend /src/openjarvis/server/static src/openjarvis/server/static/
+COPY --from=frontend /src/ultron/server/static src/ultron/server/static/
 
 # Install the project itself without re-resolving dependencies.
 RUN uv pip install --system --no-deps . && \

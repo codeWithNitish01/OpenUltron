@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import pytest
 
-from openjarvis.learning._stubs import RoutingContext
-from openjarvis.learning.routing.heuristic_reward import HeuristicRewardFunction
+from ultron.learning._stubs import RoutingContext
+from ultron.learning.routing.heuristic_reward import HeuristicRewardFunction
 
 
 class TestHeuristicRewardFunction:

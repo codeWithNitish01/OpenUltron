@@ -197,7 +197,7 @@ default_model = "jarvis-free"
 **Windows (desktop app with the orb):**
 
 ```powershell
-.venv\Scripts\pythonw.exe -m openjarvis.jarvis_desktop --open
+.venv\Scripts\pythonw.exe -m ultron.jarvis_desktop --open
 ```
 
 or double-click **`Start Jarvis.cmd`**. This starts OmniRoute and the Ultron server hidden, shows the tray icon and floating orb, and opens the HUD. Right-click the orb or tray icon for options (mute mic, private offline voice, quit).

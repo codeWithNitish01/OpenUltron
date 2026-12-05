@@ -6,11 +6,11 @@ from pathlib import Path
 
 import pytest
 
-from openjarvis.connectors.obsidian import ObsidianConnector
-from openjarvis.connectors.pipeline import IngestionPipeline
-from openjarvis.connectors.store import KnowledgeStore
-from openjarvis.connectors.sync_engine import SyncEngine
-from openjarvis.tools.knowledge_search import KnowledgeSearchTool
+from ultron.connectors.obsidian import ObsidianConnector
+from ultron.connectors.pipeline import IngestionPipeline
+from ultron.connectors.store import KnowledgeStore
+from ultron.connectors.sync_engine import SyncEngine
+from ultron.tools.knowledge_search import KnowledgeSearchTool
 
 # ---------------------------------------------------------------------------
 # Fixtures

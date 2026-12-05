@@ -211,7 +211,7 @@ uv sync
 ### Quick example
 
 ```python
-from openjarvis import Jarvis
+from ultron import Jarvis
 
 j = Jarvis()
 print(j.ask("Explain quicksort in two sentences."))
@@ -236,7 +236,7 @@ print(result["turns"])         # number of agent turns
 For full control, use the `SystemBuilder`:
 
 ```python
-from openjarvis import SystemBuilder
+from ultron import SystemBuilder
 
 system = (
     SystemBuilder()

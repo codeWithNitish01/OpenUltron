@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from openjarvis.core.config import LearningConfig, SkillsLearningConfig
-from openjarvis.core.paths import get_config_dir
+from ultron.core.config import LearningConfig, SkillsLearningConfig
+from ultron.core.paths import get_config_dir
 
 
 class TestSkillsLearningConfig:

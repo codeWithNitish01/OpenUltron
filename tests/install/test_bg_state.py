@@ -1,4 +1,4 @@
-"""Tests for openjarvis.cli._bg_state."""
+"""Tests for ultron.cli._bg_state."""
 
 from __future__ import annotations
 
@@ -9,8 +9,8 @@ from pathlib import Path
 
 import pytest
 
-from openjarvis import _rust_bridge
-from openjarvis.cli import _bg_state
+from ultron import _rust_bridge
+from ultron.cli import _bg_state
 
 
 def test_get_status_rust_importable_without_marker(

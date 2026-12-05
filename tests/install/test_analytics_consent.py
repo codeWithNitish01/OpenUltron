@@ -9,9 +9,9 @@ import pytest
 import tomllib
 from click.testing import CliRunner
 
-from openjarvis.cli import _analytics_consent
-from openjarvis.cli.init_cmd import init
-from openjarvis.core.config import load_config
+from ultron.cli import _analytics_consent
+from ultron.cli.init_cmd import init
+from ultron.core.config import load_config
 
 
 class TerminalInput(io.StringIO):

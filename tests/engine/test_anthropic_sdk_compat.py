@@ -6,8 +6,8 @@ import json
 
 import pytest
 
-from openjarvis.core.types import Message, Role
-from openjarvis.engine.cloud import CloudEngine
+from ultron.core.types import Message, Role
+from ultron.engine.cloud import CloudEngine
 
 
 @pytest.mark.asyncio

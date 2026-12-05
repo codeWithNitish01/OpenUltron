@@ -7,9 +7,9 @@ from pathlib import Path
 
 import pytest
 
-from openjarvis.connectors._stubs import Document
-from openjarvis.connectors.pipeline import IngestionPipeline
-from openjarvis.connectors.store import KnowledgeStore
+from ultron.connectors._stubs import Document
+from ultron.connectors.pipeline import IngestionPipeline
+from ultron.connectors.store import KnowledgeStore
 
 # ---------------------------------------------------------------------------
 # Helpers

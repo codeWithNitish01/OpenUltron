@@ -7,10 +7,11 @@ from unittest import mock
 
 import pytest
 
-from openjarvis.core.registry import EngineRegistry
-from openjarvis.core.types import Message, Role
-from openjarvis.engine._base import EngineConnectionError
-from openjarvis.engine.cloud import (
+from tests.engine.conftest import CLOUD_KEY_ENV_VARS
+from ultron.core.registry import EngineRegistry
+from ultron.core.types import Message, Role
+from ultron.engine._base import EngineConnectionError
+from ultron.engine.cloud import (
     CloudEngine,
     _is_codex_model,
     _is_deepseek_model,
@@ -18,7 +19,6 @@ from openjarvis.engine.cloud import (
     _is_openrouter_model,
     estimate_cost,
 )
-from tests.engine.conftest import CLOUD_KEY_ENV_VARS
 
 
 class TestEstimateCost:
@@ -289,7 +289,7 @@ class TestOpenAIUnsupportedTemperatureRetry:
         assert "temperature" not in calls[1]
 
     def test_is_unsupported_temperature_error_variations(self) -> None:
-        from openjarvis.engine.cloud import _is_unsupported_temperature_error
+        from ultron.engine.cloud import _is_unsupported_temperature_error
 
         # Standard OpenAI 400 (#426)
         assert _is_unsupported_temperature_error(
@@ -573,7 +573,7 @@ class TestCodexGenerate:
         }
 
         with mock.patch(
-            "openjarvis.engine.cloud.httpx.post",
+            "ultron.engine.cloud.httpx.post",
             return_value=fake_response,
         ) as mock_post:
             result = engine.generate(
@@ -620,7 +620,7 @@ class TestCodexGenerate:
         }
 
         with mock.patch(
-            "openjarvis.engine.cloud.httpx.post",
+            "ultron.engine.cloud.httpx.post",
             return_value=fake_response,
         ):
             result = engine.generate(
@@ -649,7 +649,7 @@ class TestCodexGenerate:
         }
 
         with mock.patch(
-            "openjarvis.engine.cloud.httpx.post",
+            "ultron.engine.cloud.httpx.post",
             return_value=fake_response,
         ) as mock_post:
             engine.generate(

@@ -13,7 +13,7 @@ from typing import Any
 import httpx
 import pytest
 
-from openjarvis.agents.opencode import (
+from ultron.agents.opencode import (
     OpenCodeAgent,
     _derive_openai_base_url,
     _extract_text,
@@ -99,12 +99,12 @@ class TestDeriveBaseUrl:
 class TestAvailability:
     def test_true(self, monkeypatch):
         monkeypatch.setattr(
-            "openjarvis.agents.opencode.shutil.which", lambda n: "/usr/bin/opencode"
+            "ultron.agents.opencode.shutil.which", lambda n: "/usr/bin/opencode"
         )
         assert is_opencode_available() is True
 
     def test_false(self, monkeypatch):
-        monkeypatch.setattr("openjarvis.agents.opencode.shutil.which", lambda n: None)
+        monkeypatch.setattr("ultron.agents.opencode.shutil.which", lambda n: None)
         assert is_opencode_available() is False
 
 
@@ -166,7 +166,7 @@ class TestConfigBuilding:
 
 class TestRunGracefulDegradation:
     def test_missing_binary_returns_error_result(self, monkeypatch, tmp_path):
-        monkeypatch.setattr("openjarvis.agents.opencode.shutil.which", lambda n: None)
+        monkeypatch.setattr("ultron.agents.opencode.shutil.which", lambda n: None)
         agent = OpenCodeAgent(
             SimpleNamespace(_host="http://h:1"),
             "m",

@@ -60,7 +60,7 @@ graph LR
 ### Connecting
 
 ```python title="connect.py"
-from openjarvis.channels.telegram import TelegramChannel
+from ultron.channels.telegram import TelegramChannel
 
 channel = TelegramChannel(
     bot_token="YOUR_BOT_TOKEN",  # (1)!
@@ -75,7 +75,7 @@ print(channel.status())  # ChannelStatus.CONNECTED
 ### Sending Messages
 
 ```python title="send_message.py"
-from openjarvis.channels.telegram import TelegramChannel
+from ultron.channels.telegram import TelegramChannel
 
 channel = TelegramChannel()
 channel.connect()
@@ -100,8 +100,8 @@ channel.disconnect()
 Register handler callbacks before calling `connect()`. Each handler receives a `ChannelMessage` and can optionally return a reply string.
 
 ```python title="receive_messages.py"
-from openjarvis.channels._stubs import ChannelMessage
-from openjarvis.channels.discord_channel import DiscordChannel
+from ultron.channels._stubs import ChannelMessage
+from ultron.channels.discord_channel import DiscordChannel
 
 channel = DiscordChannel()
 
@@ -125,7 +125,7 @@ channel.connect()                    # (2)!
 ### Listing Available Channels
 
 ```python title="list_channels.py"
-from openjarvis.channels.slack import SlackChannel
+from ultron.channels.slack import SlackChannel
 
 channel = SlackChannel()
 channel.connect()
@@ -164,8 +164,8 @@ Every incoming message is delivered to handlers as a `ChannelMessage` dataclass.
 Pass an `EventBus` to publish channel events to the rest of the system:
 
 ```python title="channel_events.py"
-from openjarvis.core.events import EventBus, EventType
-from openjarvis.channels.telegram import TelegramChannel
+from ultron.core.events import EventBus, EventType
+from ultron.channels.telegram import TelegramChannel
 
 bus = EventBus()
 
@@ -312,9 +312,9 @@ This example connects a Telegram channel, registers a handler that echoes messag
 
 ```python title="full_example.py"
 import time
-from openjarvis.channels._stubs import ChannelMessage
-from openjarvis.channels.telegram import TelegramChannel
-from openjarvis.core.events import EventBus
+from ultron.channels._stubs import ChannelMessage
+from ultron.channels.telegram import TelegramChannel
+from ultron.core.events import EventBus
 
 bus = EventBus()
 channel = TelegramChannel(
@@ -416,7 +416,7 @@ To get a dedicated number, upgrade to a paid SendBlue plan.
 ### Programmatic Setup
 
 ```python title="sendblue_setup.py"
-from openjarvis.channels.sendblue import SendBlueChannel
+from ultron.channels.sendblue import SendBlueChannel
 
 channel = SendBlueChannel(
     api_key_id="YOUR_API_KEY_ID",         # or SENDBLUE_API_KEY_ID env var
@@ -538,7 +538,7 @@ If `ready` is `false`, the Messaging tab shows a "Disconnected" badge with a "Re
 ### Connecting
 
 ```python title="whatsapp_connect.py"
-from openjarvis.channels.whatsapp_baileys import WhatsAppBaileysChannel
+from ultron.channels.whatsapp_baileys import WhatsAppBaileysChannel
 
 channel = WhatsAppBaileysChannel(
     assistant_name="Jarvis",           # (1)!
@@ -555,8 +555,8 @@ On first connection, the bridge will print a QR code to the terminal. Scan it wi
 ### Receiving Messages
 
 ```python title="whatsapp_receive.py"
-from openjarvis.channels._stubs import ChannelMessage
-from openjarvis.channels.whatsapp_baileys import WhatsAppBaileysChannel
+from ultron.channels._stubs import ChannelMessage
+from ultron.channels.whatsapp_baileys import WhatsAppBaileysChannel
 
 channel = WhatsAppBaileysChannel()
 
@@ -641,6 +641,6 @@ assistant_has_own_number = false
 ## See Also
 
 - [Architecture: Channels](../architecture/channels.md) -- listener loop internals and channel design
-- [API Reference: Channels](../api-reference/openjarvis/channels/index.md) -- full class and type signatures
+- [API Reference: Channels](../api-reference/ultron/channels/index.md) -- full class and type signatures
 - [Getting Started: Configuration](../getting-started/configuration.md) -- full config reference
 - [User Guide: Agents](agents.md) -- agent system documentation

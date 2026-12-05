@@ -7,9 +7,9 @@ from unittest.mock import MagicMock, patch
 
 class TestJarvisAgentExtendedFields:
     def test_generate_full_includes_framework_and_commit(self) -> None:
-        from openjarvis.evals.backends.jarvis_agent import JarvisAgentBackend
+        from ultron.evals.backends.jarvis_agent import JarvisAgentBackend
 
-        with patch("openjarvis.system.SystemBuilder") as MockSB:
+        with patch("ultron.system.SystemBuilder") as MockSB:
             mock_system = MagicMock()
             mock_system.ask.return_value = {
                 "content": "answer",

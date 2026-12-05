@@ -20,7 +20,7 @@ uv sync
 ## Quick Start
 
 ```python
-from openjarvis import Jarvis
+from ultron import Jarvis
 
 j = Jarvis()
 response = j.ask("What is the capital of France?")
@@ -349,7 +349,7 @@ j.close()
 ## Complete Example
 
 ```python
-from openjarvis import Jarvis
+from ultron import Jarvis
 
 # Initialize with auto-detected engine
 j = Jarvis(model="qwen3:8b")

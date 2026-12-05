@@ -264,11 +264,11 @@ programmatic WebSocket clients should send the same
 that header on a WebSocket handshake, so browser clients must offer exactly
 these two subprotocol values:
 
-1. `openjarvis.auth.v1`
+1. `ultron.auth.v1`
 2. `openjarvis.key.b64url.<encoded-key>`, where `<encoded-key>` is the unpadded
    base64url encoding of the API key's UTF-8 bytes
 
-The server selects `openjarvis.auth.v1` in its handshake response. The built-in
+The server selects `ultron.auth.v1` in its handshake response. The built-in
 frontend handles this encoding automatically. Base64url is only a transport
 encoding, not encryption; use `wss://` for remote connections and treat the
 `Sec-WebSocket-Protocol` request header as credential-bearing.

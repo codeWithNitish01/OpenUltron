@@ -515,7 +515,7 @@ def _build_dense_backend_or_none():
 def _run_demo(model: str, engine_key: str) -> None:
     """Process sample mentions through the agent without Twitter API access."""
     try:
-        from openjarvis import Jarvis
+        from ultron import Jarvis
     except ImportError:
         click.echo(
             "Error: openjarvis is not installed. "
@@ -780,10 +780,10 @@ def _run_live(
         react to mentions that arrive AFTER boot.
     """
     try:
-        from openjarvis import Jarvis
-        from openjarvis.channels._stubs import ChannelStatus
-        from openjarvis.channels.twitter_channel import TwitterChannel
-        from openjarvis.core.types import ToolResult
+        from ultron import Jarvis
+        from ultron.channels._stubs import ChannelStatus
+        from ultron.channels.twitter_channel import TwitterChannel
+        from ultron.core.types import ToolResult
     except ImportError:
         click.echo(
             "Error: openjarvis is not installed. "
@@ -864,7 +864,7 @@ def _run_live(
     # ------------------------------------------------------------------
     http_restore = None
     if dry_run:
-        from openjarvis.tools.http_request import HttpRequestTool
+        from ultron.tools.http_request import HttpRequestTool
         _orig_execute = HttpRequestTool.execute
 
         def _dry_http_execute(self, **params):  # noqa: ANN001

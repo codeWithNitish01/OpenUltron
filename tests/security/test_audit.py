@@ -6,9 +6,9 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from openjarvis.core.events import EventBus, EventType
-from openjarvis.security.audit import AuditLogger
-from openjarvis.security.types import (
+from ultron.core.events import EventBus, EventType
+from ultron.security.audit import AuditLogger
+from ultron.security.types import (
     ScanFinding,
     SecurityEvent,
     SecurityEventType,

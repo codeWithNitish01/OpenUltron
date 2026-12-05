@@ -11,14 +11,14 @@ import pytest
 
 pytest.importorskip("fastapi", reason="openjarvis[server] not installed")
 
-from openjarvis.channels._stubs import (
+from ultron.channels._stubs import (
     BaseChannel,
     ChannelHandler,
     ChannelStatus,
 )
-from openjarvis.core.events import EventBus
-from openjarvis.server.channel_bridge import ChannelBridge
-from openjarvis.server.session_store import SessionStore
+from ultron.core.events import EventBus
+from ultron.server.channel_bridge import ChannelBridge
+from ultron.server.session_store import SessionStore
 
 
 class FakeChannel(BaseChannel):

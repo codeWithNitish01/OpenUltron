@@ -4,7 +4,7 @@
 Usage::
 
     python examples/code_companion/test_gen.py \
-        --module src/openjarvis/tools/calculator.py
+        --module src/ultron/tools/calculator.py
     python examples/code_companion/test_gen.py \
         --module src/app/utils.py --framework unittest
     python examples/code_companion/test_gen.py \
@@ -69,7 +69,7 @@ def main(
     to stdout.
     """
     try:
-        from openjarvis import Jarvis
+        from ultron import Jarvis
     except ImportError:
         click.echo(
             "Error: openjarvis is not installed. "

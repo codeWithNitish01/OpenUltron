@@ -95,7 +95,7 @@ jobs:
           COVERAGE_CORE: ${{ matrix.python == '3.12' && 'sysmon' || 'ctrace' }}
         run: |
           uv run pytest tests/ -n auto -q --tb=short -m "not live and not cloud and not hub" \
-            --cov=openjarvis \
+            --cov=ultron \
             --cov-report=term-missing \
             --cov-report=xml \
             --cov-fail-under=60
@@ -148,7 +148,7 @@ jobs:
       - name: Verify Windows RAM detection (#373)
         shell: bash
         run: |
-          uv run python -c "from openjarvis.core.config import _total_ram_gb; ram = _total_ram_gb(); print(f'GlobalMemoryStatusEx RAM = {ram} GB'); assert ram > 0, f'Windows RAM detection returned {ram}, expected > 0'"
+          uv run python -c "from ultron.core.config import _total_ram_gb; ram = _total_ram_gb(); print(f'GlobalMemoryStatusEx RAM = {ram} GB'); assert ram > 0, f'Windows RAM detection returned {ram}, expected > 0'"
 
       - name: Run Windows-specific tests (hardware + CLI + daemon)
         shell: bash

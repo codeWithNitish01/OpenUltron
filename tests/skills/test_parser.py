@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from openjarvis.skills.parser import SkillParseError, SkillParser
+from ultron.skills.parser import SkillParseError, SkillParser
 
 
 class TestStrictRequiredFields:

@@ -8,7 +8,7 @@ from unittest import mock
 
 from click.testing import CliRunner
 
-from openjarvis.cli import cli
+from ultron.cli import cli
 
 _real_import = builtins.__import__
 
