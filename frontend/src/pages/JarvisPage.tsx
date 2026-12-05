@@ -342,6 +342,31 @@ export function JarvisPage() {
   }, []);
 
   /**
+   * Cut Jarvis's own words out of what was heard, keeping the user's. isEcho
+   * judges the whole utterance, so when you talk over the tail of a reply the
+   * mix ("…I said bug bounty. Could you please repeat the request…") slips
+   * through. Any run of 3+ words that also runs in the reply is echo.
+   */
+  const stripEcho = useCallback((heard: string): string => {
+    const recent = phaseRef.current === 'speaking' || phaseRef.current === 'thinking' || Date.now() - spokeAtRef.current < 4000;
+    if (!recent) return heard;
+    const norm = (w: string) => w.toLowerCase().replace(/[^a-z0-9']/g, '');
+    const reply = (spokenRef.current.match(/\S+/g) ?? []).map(norm).filter(Boolean);
+    const toks = heard.match(/\S+/g) ?? [];
+    const words = toks.map(norm);
+    const same = (a: string, b: string) => a === b || (a.length >= 4 && b.startsWith(a.slice(0, 4)));
+    const cut = new Array(toks.length).fill(false);
+    for (let i = 0; i < toks.length; i++) {
+      for (let j = 0; j < reply.length; j++) {
+        let k = 0;
+        while (i + k < toks.length && j + k < reply.length && same(words[i + k], reply[j + k])) k++;
+        if (k >= 3) for (let n = i; n < i + k; n++) cut[n] = true;
+      }
+    }
+    return toks.filter((_, n) => !cut[n]).join(' ');
+  }, []);
+
+  /**
    * Always-on browser speech recognition (Edge: Azure, Chrome: Google): one
    * continuous session for as long as the mic is on, also while Jarvis talks.
    * Words accumulate until you pause for `pauseMs`, so a short breath mid-
@@ -364,7 +389,7 @@ export function JarvisPage() {
     let timer: number | undefined;
     const commit = () => {
       timer = undefined;
-      const said = `${final} ${interim}`.replace(/\s+/g, ' ').trim();
+      const said = stripEcho(`${final} ${interim}`.replace(/\s+/g, ' ').trim());
       final = '';
       interim = '';
       setHeardLive('');
@@ -437,7 +462,7 @@ export function JarvisPage() {
     }
     recogRef.current = r;
     return true;
-  }, [isEcho, startRecorder]);
+  }, [isEcho, stripEcho, startRecorder]);
   const startRecognitionRef = useRef(startRecognition);
   startRecognitionRef.current = startRecognition;
 

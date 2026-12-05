@@ -544,8 +544,24 @@ def _instant(conv: str, said: str) -> str | None:
     return None
 
 
+# Speech recognizers (browser and Whisper) mishear these; fix them before the model sees them.
+# ponytail: a small regex list, grow it from what desktop.log / the HUD actually hears.
+_HEARD_FIXES = [
+    (re.compile(r"\b(bug|buck|bag|bugs)\s+(boundary|boundaries|boundry|bunty)\b", re.I), "bug bounty"),
+    (re.compile(r"\babove\s+boundary\s+(?=program|report|hunt)", re.I), "bug bounty "),
+]
+
+
+def _fix_heard(text: str) -> str:
+    for pat, good in _HEARD_FIXES:
+        text = pat.sub(good, text)
+    return text
+
+
 def reply_stream(conv: str, messages: list[dict[str, Any]]):
     """Answer the conversation, yielding text as it is generated."""
+    messages = [{**m, "content": _fix_heard(m["content"])} if m.get("role") == "user" and isinstance(m.get("content"), str)
+                else m for m in messages]
     last = next((m.get("content") or "" for m in reversed(messages) if m.get("role") == "user"), "")
     draft = _DRAFTS.pop(conv, None)
     if draft is not None:

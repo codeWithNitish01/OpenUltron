@@ -58,6 +58,7 @@ _STOP = re.compile(r"^\W*(stop|wait|enough|quiet|shut up|cancel|ruko|bas|chup)\b
 _ULTRON = r"(ultron|ultrons|iron ?tron|iron throne|ultran|ultrin|altron|alltron|all tron|ul tron|ultra on|ultraon|old ron|ultrón)"
 _WAKE_PREFIX = re.compile(r"^\W*(hey|hi|he|okay|ok)?\W*" + _ULTRON + r"\b\W*", re.I)
 _WAKE_ANY = re.compile(r"\b" + _ULTRON + r"\b", re.I)  # detection: "Ultron" anywhere in the burst
+_STT_HINTS = "Ultron, bug bounty, recon, scope, findings, Telegram, Gmail, calendar, reminder, YouTube, Chrome."
 _VIRTUAL = re.compile(r"virtual|oculus|vad|stereo mix|sound mapper|hands-free|cable|voicemeeter", re.I)
 
 
@@ -468,7 +469,9 @@ class Ears:
                 return
         audio = np.concatenate(frames).astype(np.float32) / 32768.0
         self.app.set_state("thinking")
-        segs, _ = stt.transcribe(audio, language="en", beam_size=1, vad_filter=True)
+        # beam 5 + the words Ultron hears most: as fast as greedy here, fewer mishearings
+        # ("bug boundary"). For more accuracy set JARVIS_DESKTOP_STT=small (about 4x slower on CPU).
+        segs, _ = stt.transcribe(audio, language="en", beam_size=5, vad_filter=True, initial_prompt=_STT_HINTS)
         text = " ".join(seg.text for seg in segs).strip()
         text = _WAKE_PREFIX.sub("", text).strip()
         log.info("Heard: %s", text[:200])
