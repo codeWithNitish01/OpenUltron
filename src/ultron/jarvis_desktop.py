@@ -172,7 +172,7 @@ def ensure_services() -> None:
         log.info("Starting OmniRoute")
         _CHILDREN.append(
             subprocess.Popen(
-                [str(omni), "--no-open"],
+                [str(omni), "--no-open"],  # nosemgrep
                 cwd=Path.home(),
                 stdout=out,
                 stderr=out,
@@ -641,9 +641,9 @@ def open_hud() -> None:
             if _port_open(HUD_PORT):
                 break
             time.sleep(1)
-        if EDGE:
+        if EDGE:  # fixed exe paths, arg lists, no shell (semgrep false positive)
             subprocess.Popen(
-                [str(EDGE), f"--app={HUD}", "--window-size=1280,820"],
+                [str(EDGE), f"--app={HUD}", "--window-size=1280,820"],  # nosemgrep
                 creationflags=NOWIN,
             )
         else:
