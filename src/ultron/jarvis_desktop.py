@@ -189,8 +189,9 @@ def ensure_services() -> None:
             port,
             HUD_PORT,
         )
-    if not _port_open(port):
-        log.info("Starting Ultron server")
+    api_up = _port_open(port)
+    if not api_up or not _is_hud(HUD_PORT):  # API up but HUD down: start the HUD only
+        log.info("Starting Ultron %s", "HUD" if api_up else "server")
         _CHILDREN.append(
             subprocess.Popen(
                 [
@@ -201,7 +202,8 @@ def ensure_services() -> None:
                     str(port),
                     "--frontend-port",
                     str(HUD_PORT),
-                ],
+                ]
+                + (["--no-server"] if api_up else []),
                 cwd=ROOT,
                 stdout=out,
                 stderr=out,
@@ -637,17 +639,24 @@ def open_hud() -> None:
     """Open the HUD in its own app window (no tabs, no address bar) once the web server is up."""
 
     def go():
+        # Wait for Ultron's own HUD. Another app (e.g. a different vite site) may hold
+        # the default port, so check the page itself, not just that the port is open.
+        url = HUD
         for _ in range(120):
-            if _port_open(HUD_PORT):
+            env = os.environ.get("JARVIS_HUD_PORT", "")
+            ports = [int(env)] if env.isdigit() else range(5173, 5183)
+            port = next((p for p in ports if _is_hud(p)), None)
+            if port:
+                url = f"http://localhost:{port}/jarvis"
                 break
             time.sleep(1)
         if EDGE:  # fixed exe paths, arg lists, no shell (semgrep false positive)
             subprocess.Popen(
-                [str(EDGE), f"--app={HUD}", "--window-size=1280,820"],  # nosemgrep
+                [str(EDGE), f"--app={url}", "--window-size=1280,820"],  # nosemgrep
                 creationflags=NOWIN,
             )
         else:
-            webbrowser.open(HUD)
+            webbrowser.open(url)
 
     threading.Thread(target=go, daemon=True, name="jarvis-open-hud").start()
 

@@ -278,20 +278,46 @@ def get_weather(location: str) -> dict[str, Any]:
     }
 
 
+# Each free engine fails often (rate limits, empty pages), so ask several at once
+# and keep the first one that answers. ponytail: no ranking or merging; add a paid
+# search API (Brave/Tavily key) if even this misses too much.
+_SEARCH_ENGINES = ("yandex", "yahoo", "google", "bing", "auto")
+
+
 def web_search(query: str) -> list[dict[str, str]]:
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+    from concurrent.futures import TimeoutError as Timeout
+
     from ddgs import DDGS
 
     query = str(query or "").strip()[:200]
     if not query:
         return []
-    return [
-        {
-            "title": r.get("title", ""),
-            "link": r.get("href", ""),
-            "snippet": (r.get("body") or "")[:300],
-        }
-        for r in DDGS().text(query, max_results=5)
+    pool = ThreadPoolExecutor(len(_SEARCH_ENGINES))
+    jobs = [
+        pool.submit(DDGS().text, query, max_results=5, backend=be)
+        for be in _SEARCH_ENGINES
     ]
+    try:
+        for job in as_completed(jobs, timeout=12):
+            try:
+                hits = job.result()
+            except Exception:  # this engine failed; another may answer
+                continue
+            if hits:
+                return [
+                    {
+                        "title": r.get("title", ""),
+                        "link": r.get("href", ""),
+                        "snippet": (r.get("body") or "")[:300],
+                    }
+                    for r in hits
+                ]
+    except Timeout:
+        pass
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
+    return []
 
 
 _GUARD = (
@@ -759,6 +785,52 @@ def _fix_heard(text: str) -> str:
     return text
 
 
+# The cloud model often answers live questions from memory (made-up temperatures,
+# stale prices) instead of calling its tools, so fetch the data first and hand it
+# over. ponytail: keyword heuristic; the model can still call tools for anything missed.
+_WEATHER_Q = re.compile(
+    r"\b(?:weather|temperature|forecast|raining|humidity)\b.*?\b(?:in|at|for|of)\s+([^?!.]+)",
+    re.I,
+)
+_LIVE_Q = re.compile(
+    r"\b(latest|current(?:ly)?|today'?s?|tonight|tomorrow|yesterday|this (?:week|month|year)"
+    r"|right now|news|headlines?|price|cost|rate|stocks?|shares?|score|won|winner|results?"
+    r"|election|weather|temperature|forecast|who is|who's|who was|who won|when is|when did"
+    r"|when was|where is|how much|how many)\b",
+    re.I,
+)
+_ASK = re.compile(
+    r"^\W*((hey|ok|okay)\s+)?((ultron|jarvis)\W+)?((can|could|would|will) you\s+|please\s+)*"
+    r"((tell|show|give) me|let me know|find( out)?|check|look up|search( for| the web for)?)?\s*",
+    re.I,
+)
+# Questions about the user, this PC or Ultron's own tools are not web questions.
+_PERSONAL = re.compile(
+    r"\b(my|me|mine|i|i'?m|you|your|yourself|remind\w*|remember|e-?mails?|mail|inbox|"
+    r"calendar|meetings?|screen|pc|computer|laptop|battery|cpu|disk|apps?|open|close|"
+    r"bug bounty|time is it|the time|date today)\b",
+    re.I,
+)
+
+
+def _prefetch(conv: str, said: str) -> str | None:
+    """Live data for the user's question (weather or web search), or None."""
+    ask = _ASK.sub("", said.strip())
+    m = _WEATHER_Q.search(ask)
+    if m:
+        place = re.sub(
+            r"\b(right now|now|today|tomorrow|tonight|currently|please)\b",
+            "",
+            m.group(1),
+            flags=re.I,
+        ).strip(" ,")
+        if place:
+            return _run_tool(conv, "get_weather", {"location": place}, said)
+    if len(ask.split()) >= 2 and _LIVE_Q.search(ask) and not _PERSONAL.search(ask):
+        return _run_tool(conv, "web_search", {"query": ask}, said)
+    return None
+
+
 def reply_stream(conv: str, messages: list[dict[str, Any]]):
     """Answer the conversation, yielding text as it is generated."""
     messages = [
@@ -800,6 +872,21 @@ def reply_stream(conv: str, messages: list[dict[str, Any]]):
         "content": f"{_GUARD}{memory} Current local time: {datetime.now():%A %d %B %Y, %I:%M %p}.",
     }
     convo = [guard, *messages]
+    try:
+        live = _prefetch(conv, last)
+    except Exception:  # live data is a bonus; never block the answer
+        logger.exception("jarvis prefetch failed")
+        live = None
+    if live and not re.search(r'Tool failed|"error"|:\n\[\]$', live):
+        logger.warning("jarvis prefetch -> %s", live[:160].replace("\n", " "))
+        convo.append(
+            {
+                "role": "system",
+                "content": "Live data fetched just now for the user's last message. Answer from it, "
+                "with the actual figures; never guess or say you lack live data:\n"
+                + live,
+            }
+        )
     nudged = shown = False
     for _ in range(
         12
@@ -915,11 +1002,14 @@ jarvis_router = APIRouter()
 # draft, so a random website the user visits must not be able to drive it with
 # background requests. Browsers always send Origin on cross-site POSTs; only the
 # Jarvis UI's origins are accepted, and only as JSON (forces a CORS preflight).
+# The HUD moves off 5173 when another app holds it (the desktop launcher tries
+# 5173-5182), so all of those local ports are the UI's; nothing remote is.
+_HUD_ORIGINS = ",".join(
+    f"http://{h}:{p}" for h in ("127.0.0.1", "localhost") for p in range(5173, 5183)
+)
 _ALLOWED_ORIGINS = {
     o.strip()
-    for o in os.environ.get(
-        "JARVIS_ALLOWED_ORIGINS", "http://127.0.0.1:5173,http://localhost:5173"
-    ).split(",")
+    for o in os.environ.get("JARVIS_ALLOWED_ORIGINS", _HUD_ORIGINS).split(",")
     if o.strip()
 }
 
@@ -1041,6 +1131,33 @@ def jarvis_events(
 
 
 if __name__ == "__main__":  # quick self-check of the confirmation rules
+    _real_run_tool = _run_tool
+    _run_tool = lambda conv, name, args, said="": f"{name} {args}"  # noqa: E731
+    for q, want in (
+        (
+            "What is the weather in Ayodhya, Uttar Pradesh?",
+            "get_weather {'location': 'Ayodhya, Uttar Pradesh'}",
+        ),
+        (
+            "Hey Ultron, what's the temperature in Delhi right now?",
+            "get_weather {'location': 'Delhi'}",
+        ),
+        (
+            "Can you tell me the price of Bitcoin right now?",
+            "web_search {'query': 'the price of Bitcoin right now?'}",
+        ),
+        (
+            "Who is the current Prime Minister of the UK?",
+            "web_search {'query': 'Who is the current Prime Minister of the UK?'}",
+        ),
+        ("check my email", None),
+        ("what time is it", None),
+        ("how are you", None),
+        ("remind me tomorrow to call mom", None),
+        ("open chrome", None),
+    ):
+        assert _prefetch("t", q) == want, (q, _prefetch("t", q))
+    _run_tool = _real_run_tool
     for yes in ("send", "Send it", "yes please", "haan bhej do", "go ahead", "ok"):
         assert _YES.match(yes), yes
     for not_yes in (
