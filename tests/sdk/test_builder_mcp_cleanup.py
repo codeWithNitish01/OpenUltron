@@ -16,7 +16,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from ultron.core.config import JarvisConfig
+from ultron.core.config import UltronConfig
 from ultron.system.builder import SystemBuilder
 
 
@@ -40,7 +40,7 @@ def _mock_mcp_stack():
 
 
 def test_failed_initialize_closes_the_client(_mock_mcp_stack, caplog):
-    builder = SystemBuilder(config=JarvisConfig())
+    builder = SystemBuilder(config=UltronConfig())
 
     bad_client = MagicMock()
     bad_client.initialize.side_effect = RuntimeError("handshake failed")

@@ -1,4 +1,4 @@
-"""Tests for intent-based agent routing in JarvisSystem."""
+"""Tests for intent-based agent routing in UltronSystem."""
 
 from __future__ import annotations
 
@@ -12,12 +12,12 @@ class TestDetectAgentIntent:
 
     @pytest.fixture()
     def system(self):
-        """Create a minimal JarvisSystem instance for testing _detect_agent_intent."""
-        from ultron.system import JarvisSystem
+        """Create a minimal UltronSystem instance for testing _detect_agent_intent."""
+        from ultron.system import UltronSystem
 
         mock_engine = MagicMock()
         mock_engine.engine_name = "mock"
-        sys = JarvisSystem.__new__(JarvisSystem)
+        sys = UltronSystem.__new__(UltronSystem)
         sys.engine = mock_engine
         sys.model = "test-model"
         sys.agent_name = "simple"
@@ -30,10 +30,10 @@ class TestDetectAgentIntent:
             reg.contains.return_value = True
             assert system._detect_agent_intent("Good morning!") == "morning_digest"
 
-    def test_good_morning_jarvis_triggers_digest(self, system):
+    def test_good_morning_ultron_triggers_digest(self, system):
         with patch("ultron.core.registry.AgentRegistry") as reg:
             reg.contains.return_value = True
-            result = system._detect_agent_intent("Good morning Jarvis")
+            result = system._detect_agent_intent("Good morning Ultron")
             assert result == "morning_digest"
 
     def test_morning_digest_triggers(self, system):

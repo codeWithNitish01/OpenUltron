@@ -24,7 +24,7 @@ These are stories from people who use Ultron day to day. Each entry shows the **
 
     ---
 
-    Tell Jarvis you're allergic to shellfish once. Three months later it brings it up when you're restaurant-planning. Plain markdown files, no vector-DB tricks.
+    Tell Ultron you're allergic to shellfish once. Three months later it brings it up when you're restaurant-planning. Plain markdown files, no vector-DB tricks.
 
     [:octicons-arrow-right-24: See it](persistent-memory.md)
 
@@ -40,7 +40,7 @@ These are stories from people who use Ultron day to day. Each entry shows the **
 
     ---
 
-    Jarvis answers questions in your private Discord while you sleep. Reads your notes, checks your calendar, schedules things, replies in your voice.
+    Ultron answers questions in your private Discord while you sleep. Reads your notes, checks your calendar, schedules things, replies in your voice.
 
     [:octicons-arrow-right-24: See it](discord-companion.md)
 
@@ -48,7 +48,7 @@ These are stories from people who use Ultron day to day. Each entry shows the **
 
     ---
 
-    Review a pull request on a transatlantic flight. Jarvis reads the diff, the surrounding files, and the project conventions — without an internet connection.
+    Review a pull request on a transatlantic flight. Ultron reads the diff, the surrounding files, and the project conventions — without an internet connection.
 
     [:octicons-arrow-right-24: See it](coding-assistant.md)
 

@@ -20,7 +20,7 @@ from ultron.speech.tts import TTSBackend, TTSResult
 
 _ELEVENLABS_API_BASE = "https://api.elevenlabs.io/v1"
 
-# "George" — warm British male premade voice, Jarvis-like
+# "George" — warm British male premade voice, butler-like
 _DEFAULT_VOICE_ID = "JBFqnCBsd6RMkjVDRZzb"
 
 # Kokoro-style IDs ("bm_george", "pf_dora"). SpeechConfig.voice_id defaults to

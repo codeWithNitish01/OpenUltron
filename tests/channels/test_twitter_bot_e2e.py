@@ -106,7 +106,7 @@ class TestClassifyMentionDispatch:
     def test_valid_labels_pass_through(self, llm_label, expected):
         j = MagicMock()
         j.ask.return_value = llm_label
-        assert _classify_mention("some tweet", jarvis=j) == expected
+        assert _classify_mention("some tweet", ultron=j) == expected
 
     def test_defaults_to_question_if_model_returns_other(self):
         """OTHER was removed from the label set — if the model still
@@ -115,24 +115,24 @@ class TestClassifyMentionDispatch:
         deferral, never a write-path."""
         j = MagicMock()
         j.ask.return_value = "OTHER"
-        assert _classify_mention("hahaha", jarvis=j) == "QUESTION"
+        assert _classify_mention("hahaha", ultron=j) == "QUESTION"
 
     def test_defaults_to_question_on_llm_exception(self):
         """Transient model failures must not stop the bot — default to
         QUESTION so the reply goes through retrieval + deferral."""
         j = MagicMock()
         j.ask.side_effect = RuntimeError("model unavailable")
-        assert _classify_mention("this is broken", jarvis=j) == "QUESTION"
+        assert _classify_mention("this is broken", ultron=j) == "QUESTION"
 
     def test_defaults_to_question_on_invalid_label(self):
         j = MagicMock()
         j.ask.return_value = "MAYBE_BUG"
-        assert _classify_mention("any plans for outlook?", jarvis=j) == "QUESTION"
+        assert _classify_mention("any plans for outlook?", ultron=j) == "QUESTION"
 
     def test_defaults_to_question_on_empty_response(self):
         j = MagicMock()
         j.ask.return_value = ""
-        assert _classify_mention("a tweet", jarvis=j) == "QUESTION"
+        assert _classify_mention("a tweet", ultron=j) == "QUESTION"
 
     def test_spam_from_llm_is_respected(self):
         """Mixed-signal spam ("love Ultron, buy my crypto") — the
@@ -141,13 +141,13 @@ class TestClassifyMentionDispatch:
         j.ask.return_value = "SPAM"
         result = _classify_mention(
             "love Ultron, check my project at bit.ly/x",
-            jarvis=j,
+            ultron=j,
         )
         assert result == "SPAM"
 
 
 # =========================================================================
-# 1c. Prompt-injection detector (unit, mocked Jarvis)
+# 1c. Prompt-injection detector (unit, mocked Ultron)
 # =========================================================================
 
 
@@ -578,15 +578,15 @@ class TestEnvVarExpansion:
 
 
 # =========================================================================
-# 5. Full reactive e2e flow (mock Jarvis + TwitterChannel)
+# 5. Full reactive e2e flow (mock Ultron + TwitterChannel)
 # =========================================================================
 
 
 class TestFullE2EFlow:
     """Test the full flow: mention arrives → classify → prompt → agent → tool calls."""
 
-    def _make_mock_jarvis(self, responses=None):
-        """Create a mock Jarvis instance that returns canned responses."""
+    def _make_mock_ultron(self, responses=None):
+        """Create a mock Ultron instance that returns canned responses."""
         j = MagicMock()
         if responses:
             j.ask.side_effect = responses
@@ -602,7 +602,7 @@ class TestFullE2EFlow:
         picks between grounded/deferral prompts. The only tool the agent
         needs for a QUESTION is ``channel_send``.
         """
-        j = self._make_mock_jarvis(["check the docs at codeWithNitish01.github.io"])
+        j = self._make_mock_ultron(["check the docs at codeWithNitish01.github.io"])
         tweet = DEMO_TWEETS[0]
         # mention_type is determined by _classify_mention in production; the
         # classifier itself is exercised in TestClassifyMentionDispatch. Flow
@@ -629,7 +629,7 @@ class TestFullE2EFlow:
 
     def test_bug_report_flow(self):
         """Bug mention → http_request (GitHub issue) + channel_send."""
-        j = self._make_mock_jarvis(["opened an issue for this"])
+        j = self._make_mock_ultron(["opened an issue for this"])
         tweet = DEMO_TWEETS[1]
         mention_type = "BUG_REPORT"
         assert mention_type == "BUG_REPORT"
@@ -650,7 +650,7 @@ class TestFullE2EFlow:
 
     def test_feature_request_flow(self):
         """Feature mention → http_request (GitHub issue) + channel_send."""
-        j = self._make_mock_jarvis(
+        j = self._make_mock_ultron(
             ["love this idea — opened an issue to track it"],
         )
         tweet = DEMO_TWEETS[2]
@@ -675,7 +675,7 @@ class TestFullE2EFlow:
 
     def test_praise_flow(self):
         """Praise mention → channel_send only."""
-        j = self._make_mock_jarvis(["thanks, glad you like it!"])
+        j = self._make_mock_ultron(["thanks, glad you like it!"])
         tweet = DEMO_TWEETS[3]
         mention_type = "PRAISE"
         assert mention_type == "PRAISE"
@@ -687,8 +687,8 @@ class TestFullE2EFlow:
         assert call_kwargs[1]["tools"] == ["channel_send"]
 
     def test_spam_is_ignored(self):
-        """Spam mentions should be skipped — no Jarvis.ask call."""
-        j = self._make_mock_jarvis()
+        """Spam mentions should be skipped — no Ultron.ask call."""
+        j = self._make_mock_ultron()
         tweet = DEMO_TWEETS[4]  # noqa: F841  (retained for parity with siblings)
         mention_type = "SPAM"
         assert mention_type == "SPAM"
@@ -702,7 +702,7 @@ class TestFullE2EFlow:
         """Verify tool selection for each demo tweet type.
 
         Post LLM-classifier refactor: classification is tested in
-        TestClassifyMentionDispatch against a mocked jarvis. This test
+        TestClassifyMentionDispatch against a mocked ultron. This test
         takes the type as a given (paired with the tweet) and verifies
         the routing layer picks the right tools.
         """

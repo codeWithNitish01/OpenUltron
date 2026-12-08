@@ -22,13 +22,13 @@ setup() {
     export OLLAMA_STUB_LOG="$TEST_TMPDIR/ollama.log"
     export UV_STUB_LOG="$TEST_TMPDIR/uv.log"
     export CURL_STUB_LOG="$TEST_TMPDIR/curl.log"
-    export JARVIS_STUB_LOG="$TEST_TMPDIR/jarvis.log"
+    export ULTRON_STUB_LOG="$TEST_TMPDIR/ultron.log"
     : > "$GIT_STUB_LOG"
     : > "$OLLAMA_STUB_LOG"
     : > "$UV_STUB_LOG"
     : > "$CURL_STUB_LOG"
 
-    # uv stub needs to fake creating a venv with a jarvis binary.
+    # uv stub needs to fake creating a venv with a ultron binary.
     # Replace the stubs/uv with one that creates the venv tree on `venv` command.
     # Since we don't want to mutate the real stub, override via a per-test stub dir.
     export PER_TEST_STUBS="$TEST_TMPDIR/stubs"
@@ -50,19 +50,19 @@ case "\$1" in
         done
         if [[ -n "\$venv_path" ]]; then
             mkdir -p "\$venv_path/bin"
-            cat > "\$venv_path/bin/jarvis" <<'EOJ'
+            cat > "\$venv_path/bin/ultron" <<'EOJ'
 #!/usr/bin/env bash
-# fake jarvis for tests
-echo "\$@" >> "\$JARVIS_STUB_LOG"
+# fake ultron for tests
+echo "\$@" >> "\$ULTRON_STUB_LOG"
 # Model the pre-consent CLI, which cannot validate the new schema key.
 if [[ "\$*" == 'config set analytics.choice_recorded true' ]]; then
     echo "Error: Unknown config key: 'analytics.choice_recorded'" >&2
     exit 1
 fi
-echo "fake jarvis: \$@"
+echo "fake ultron: \$@"
 exit 0
 EOJ
-            chmod +x "\$venv_path/bin/jarvis"
+            chmod +x "\$venv_path/bin/ultron"
             cat > "\$venv_path/bin/python" <<'EOJ'
 #!/usr/bin/env bash
 # Run the real persistence code using an interpreter with app dependencies.
@@ -152,12 +152,12 @@ PY
 @test "declining on a rerun persists despite skipped config creation" {
     run bash "$SCRIPT" --no-bg-orchestrator --minimal --analytics
     [ "$status" -eq 0 ]
-    : > "$JARVIS_STUB_LOG"
+    : > "$ULTRON_STUB_LOG"
     : > "$CURL_STUB_LOG"
     run bash "$SCRIPT" --no-bg-orchestrator --minimal --no-analytics
     [ "$status" -eq 0 ]
     ! grep -q '/i/v0/e/' "$CURL_STUB_LOG"
-    ! grep -q '_bootstrap' "$JARVIS_STUB_LOG"
+    ! grep -q '_bootstrap' "$ULTRON_STUB_LOG"
     assert_analytics_preference "$OPENJARVIS_HOME/config.toml" false true
 }
 
@@ -172,14 +172,14 @@ default = "ollama"
 enabled = false # Previous choice.
 flush_at_size = 7
 TOML
-    run "$OPENJARVIS_HOME/.venv/bin/jarvis" config set analytics.choice_recorded true
+    run "$OPENJARVIS_HOME/.venv/bin/ultron" config set analytics.choice_recorded true
     [ "$status" -eq 1 ]
-    : > "$JARVIS_STUB_LOG"
+    : > "$ULTRON_STUB_LOG"
     : > "$UV_STUB_LOG"
     run bash "$SCRIPT" --no-bg-orchestrator --minimal --analytics
     [ "$status" -eq 0 ]
     [ ! -s "$UV_STUB_LOG" ]
-    [ ! -s "$JARVIS_STUB_LOG" ]
+    [ ! -s "$ULTRON_STUB_LOG" ]
     assert_analytics_preference "$OPENJARVIS_HOME/config.toml" true true
     grep -q '# Preserve user settings and comments.' "$OPENJARVIS_HOME/config.toml"
     grep -q '# Previous choice.' "$OPENJARVIS_HOME/config.toml"
@@ -248,10 +248,10 @@ IDEOF
     grep -q "clone" "$GIT_STUB_LOG"
 }
 
-@test "creates jarvis symlink in ~/.local/bin" {
+@test "creates ultron symlink in ~/.local/bin" {
     run bash "$SCRIPT" --no-bg-orchestrator
     [ "$status" -eq 0 ]
-    [ -L "$FAKE_HOME/.local/bin/jarvis" ] || [ -f "$FAKE_HOME/.local/bin/jarvis" ]
+    [ -L "$FAKE_HOME/.local/bin/ultron" ] || [ -f "$FAKE_HOME/.local/bin/ultron" ]
 }
 
 @test "is idempotent — second run skips completed steps" {

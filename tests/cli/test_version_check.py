@@ -61,7 +61,7 @@ class TestCheckDisabled:
         assert _check_disabled() is False
 
     @pytest.mark.parametrize("value", ["1", "true", "yes", "on", "anything"])
-    def test_jarvis_no_update_check_disables(self, monkeypatch, value):
+    def test_ultron_no_update_check_disables(self, monkeypatch, value):
         monkeypatch.setenv("OPENJARVIS_NO_UPDATE_CHECK", value)
         assert _check_disabled() is True
 

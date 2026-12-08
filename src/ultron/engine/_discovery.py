@@ -6,7 +6,7 @@ import logging
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Dict, List, Tuple
 
-from ultron.core.config import JarvisConfig
+from ultron.core.config import UltronConfig
 from ultron.core.registry import EngineRegistry
 from ultron.engine._base import InferenceEngine
 
@@ -33,7 +33,7 @@ _HOST_MAP: Dict[str, str | None] = {
 }
 
 
-def _make_engine(key: str, config: JarvisConfig) -> InferenceEngine:
+def _make_engine(key: str, config: UltronConfig) -> InferenceEngine:
     """Instantiate a registered engine with the appropriate config host."""
     cls = EngineRegistry.get(key)
 
@@ -119,7 +119,7 @@ def _maybe_register_mining_sidecar_engine() -> None:
     EngineRegistry.register_value("vllm-pearl-mining", _cls)
 
 
-def discover_engines(config: JarvisConfig) -> List[Tuple[str, InferenceEngine]]:
+def discover_engines(config: UltronConfig) -> List[Tuple[str, InferenceEngine]]:
     """Probe registered engines and return ``[(key, instance)]`` for healthy ones.
 
     Results are sorted with the config default engine first.
@@ -174,7 +174,7 @@ def discover_models(
 
 
 def get_engine(
-    config: JarvisConfig,
+    config: UltronConfig,
     engine_key: str | None = None,
     model: str | None = None,
 ) -> Tuple[str, InferenceEngine] | None:

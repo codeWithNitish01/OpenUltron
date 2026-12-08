@@ -55,52 +55,52 @@ engine = "ollama"
 
 [[benchmarks]]
 name = "supergpqa"
-backend = "jarvis-direct"
+backend = "ultron-direct"
 max_samples = 3
 
 [[benchmarks]]
 name = "simpleqa"
-backend = "jarvis-direct"
+backend = "ultron-direct"
 max_samples = 3
 
 [[benchmarks]]
 name = "doc_qa"
-backend = "jarvis-agent"
+backend = "ultron-agent"
 agent = "simple"
 tools = ["think"]
 max_samples = 3
 
 [[benchmarks]]
 name = "coding_assistant"
-backend = "jarvis-agent"
+backend = "ultron-agent"
 agent = "native_react"
 tools = ["file_read", "code_interpreter", "shell_exec", "think"]
 max_samples = 3
 
 [[benchmarks]]
 name = "coding_task"
-backend = "jarvis-agent"
+backend = "ultron-agent"
 agent = "native_openhands"
 tools = ["code_interpreter", "shell_exec", "think"]
 max_samples = 3
 
 [[benchmarks]]
 name = "daily_digest"
-backend = "jarvis-agent"
+backend = "ultron-agent"
 agent = "orchestrator"
 tools = ["web_search", "think"]
 max_samples = 3
 
 [[benchmarks]]
 name = "browser_assistant"
-backend = "jarvis-agent"
+backend = "ultron-agent"
 agent = "orchestrator"
 tools = ["web_search", "browser", "think"]
 max_samples = 3
 
 [[benchmarks]]
 name = "deepplanning"
-backend = "jarvis-agent"
+backend = "ultron-agent"
 agent = "monitor_operative"
 tools = ["think", "calculator", "code_interpreter", "shell_exec", "memory_store", "memory_search"]
 max_samples = 3

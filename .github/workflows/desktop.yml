@@ -80,7 +80,7 @@ jobs:
         run: |
           uv sync --locked --extra dev --extra desktop --extra inference-cloud --extra inference-google --group desktop-native
           uv run python -c "import sysconfig, openjarvis_rust; assert sysconfig.get_platform() == 'win-amd64'; print('x64 backend and Rust extension import OK')"
-          uv run jarvis --version
+          uv run ultron --version
           uv run pytest tests/hardware/test_hardware_profiles.py tests/core/test_utils.py -q
 
       - name: Download ARM64 Ollama and stage test bundle

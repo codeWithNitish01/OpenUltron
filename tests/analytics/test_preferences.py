@@ -13,7 +13,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from ultron.analytics.client import AnalyticsClient
-from ultron.core.config import JarvisConfig, load_config
+from ultron.core.config import UltronConfig, load_config
 from ultron.core.events import EventBus, EventType
 from ultron.server import analytics_routes
 from ultron.server.auth_middleware import AuthMiddleware
@@ -23,7 +23,7 @@ from ultron.server.auth_middleware import AuthMiddleware
 def preference_app(tmp_path: Path, monkeypatch):
     path = tmp_path / "custom-config.toml"
     path.write_text('# Keep this comment\n[engine]\ndefault = "ollama"\n')
-    cfg = JarvisConfig()
+    cfg = UltronConfig()
     cfg._config_path = path
     cfg.analytics.anon_id_path = str(tmp_path / "anon_id")
 
@@ -111,7 +111,7 @@ def test_preference_persists_to_active_config(
     load_config.cache_clear()
     try:
         if config_source == "programmatic":
-            cfg = JarvisConfig()
+            cfg = UltronConfig()
             cfg.analytics.enabled = not enabled
         else:
             cfg = load_config(path if config_source == "explicit" else None)

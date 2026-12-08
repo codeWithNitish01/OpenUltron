@@ -134,7 +134,7 @@ Server integration (`https://<host>/api/mcp`) prefixes them with their domain,
 e.g. `homeassistant__GetLiveContext` or `intent__HassTurnOn`.
 
 !!! note
-    `jarvis ask`, `jarvis serve` and `jarvis chat` also apply the agent's tool
+    `ultron ask`, `ultron serve` and `ultron chat` also apply the agent's tool
     list (`--tools`, otherwise `[tools] enabled` / `[agent] tools`) to MCP
     tools. If you set such a list, add the MCP tool names you want to it;
     leave it unset to load every tool that passes the per-server filters.

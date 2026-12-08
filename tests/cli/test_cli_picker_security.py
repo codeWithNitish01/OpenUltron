@@ -19,7 +19,7 @@ from ultron.cli._runtime_panel import (
     _parse_int,
     tty_wants_runtime_panel,
 )
-from ultron.core.config import JarvisConfig
+from ultron.core.config import UltronConfig
 
 
 class TestSanitizeModelId:
@@ -89,7 +89,7 @@ class TestModelPickerSecurity:
         assert picked == "safe-model:latest"
 
     def test_resolve_sanitizes_explicit_cli_model(self) -> None:
-        cfg = JarvisConfig()
+        cfg = UltronConfig()
         eng = MagicMock()
         eng.list_models.return_value = []
         model = resolve_chat_cli_model(
@@ -133,7 +133,7 @@ class TestTtyGates:
     def test_skip_env_disables_runtime_panel(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        monkeypatch.setenv("JARVIS_SKIP_RUNTIME_PANEL", "1")
+        monkeypatch.setenv("ULTRON_SKIP_RUNTIME_PANEL", "1")
         with patch("sys.stdin.isatty", return_value=True):
             assert tty_wants_runtime_panel(False) is False
 

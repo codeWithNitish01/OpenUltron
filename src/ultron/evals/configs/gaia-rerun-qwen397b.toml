@@ -24,7 +24,7 @@ num_gpus = 8
 
 [[benchmarks]]
 name = "gaia"
-backend = "jarvis-agent"
+backend = "ultron-agent"
 agent = "monitor_operative"
 max_samples = 50
 tools = ["think", "calculator", "code_interpreter", "web_search", "file_read"]

@@ -163,9 +163,9 @@ class TestBuildMessages:
         assert messages[1].role == Role.USER
 
     def test_empty_config_default_no_system_message(self, monkeypatch):
-        from ultron.core.config import JarvisConfig
+        from ultron.core.config import UltronConfig
 
-        empty_cfg = JarvisConfig()
+        empty_cfg = UltronConfig()
         empty_cfg.agent.default_system_prompt = ""
         monkeypatch.setattr("ultron.agents._stubs.load_config", lambda: empty_cfg)
 

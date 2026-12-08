@@ -29,7 +29,7 @@ def _make_summary(**overrides) -> RunSummary:
     defaults = dict(
         benchmark="supergpqa",
         category="reasoning",
-        backend="jarvis-direct",
+        backend="ultron-direct",
         model="qwen3:8b",
         total_samples=50,
         scored_samples=48,
@@ -87,7 +87,7 @@ class TestPrintRunHeader:
             console,
             benchmark="supergpqa",
             model="qwen3:8b",
-            backend="jarvis-direct",
+            backend="ultron-direct",
             samples=50,
             workers=4,
         )
@@ -102,7 +102,7 @@ class TestPrintRunHeader:
             console,
             benchmark="supergpqa",
             model="qwen3:8b",
-            backend="jarvis-direct",
+            backend="ultron-direct",
             samples=50,
             workers=4,
             warmup=5,

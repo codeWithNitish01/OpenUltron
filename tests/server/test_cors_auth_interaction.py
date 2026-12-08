@@ -26,9 +26,9 @@ def _make_engine():
 
 
 def _test_config():
-    from ultron.core.config import JarvisConfig
+    from ultron.core.config import UltronConfig
 
-    cfg = JarvisConfig()
+    cfg = UltronConfig()
     cfg.analytics.enabled = False
     cfg.traces.enabled = False
     return cfg

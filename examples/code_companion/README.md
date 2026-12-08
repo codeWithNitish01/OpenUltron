@@ -5,7 +5,7 @@ to automate common coding tasks: code review, debugging, and test generation.
 
 ## What This Demonstrates
 
-Each script wires up a `Jarvis` instance with the `native_react` (ReAct) agent
+Each script wires up a `Ultron` instance with the `native_react` (ReAct) agent
 and a curated set of tools. The ReAct loop lets the agent reason step by step
 -- reading files, running commands, and thinking -- before producing a final
 structured answer. This is the same pattern you can adapt for any code
@@ -119,7 +119,7 @@ python examples/code_companion/debugger.py --model claude-sonnet-4-20250514 --en
 
 To change which tools an agent can use, edit the `tools` list in the script.
 Available tools include `calculator`, `web_search`, `shell_exec`, `code_interpreter`,
-`memory_store`, `memory_search`, and more. Run `uv run jarvis eval list` or
+`memory_store`, `memory_search`, and more. Run `uv run ultron eval list` or
 inspect `src/ultron/tools/` for the full registry.
 
 ### Prompts
@@ -133,9 +133,9 @@ to match your team's conventions.
 All three scripts follow the same core pattern:
 
 ```python
-from ultron import Jarvis
+from ultron import Ultron
 
-j = Jarvis(model="qwen3:8b", engine_key="ollama")
+j = Ultron(model="qwen3:8b", engine_key="ollama")
 try:
     response = j.ask(
         "Your task description here...",

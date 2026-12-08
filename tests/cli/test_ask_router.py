@@ -1,4 +1,4 @@
-"""Tests for model resolution fallback chain in jarvis ask."""
+"""Tests for model resolution fallback chain in ultron ask."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ import pytest
 from click.testing import CliRunner
 
 from ultron.cli import cli
-from ultron.core.config import JarvisConfig
+from ultron.core.config import UltronConfig
 
 _ask_mod = importlib.import_module("ultron.cli.ask")
 
@@ -32,8 +32,8 @@ def _mock_engine():
 def _register_agents():
     """Re-register agents after the conftest registry clear.
 
-    The default ``JarvisConfig().agent.default_agent`` is ``"simple"``,
-    so ``jarvis ask "..."`` (without ``--agent``) routes through SimpleAgent.
+    The default ``UltronConfig().agent.default_agent`` is ``"simple"``,
+    so ``ultron ask "..."`` (without ``--agent``) routes through SimpleAgent.
     Without this re-registration, that path raises ``Unknown agent: simple``.
     """
     from ultron.agents.simple import SimpleAgent
@@ -104,7 +104,7 @@ class TestAskModelResolution:
             mock.patch.object(
                 _ask_mod,
                 "load_config",
-                return_value=JarvisConfig(),
+                return_value=UltronConfig(),
             ) as mock_config,
         ):
             cfg = mock_config.return_value
@@ -138,7 +138,7 @@ class TestAskModelResolution:
             mock.patch.object(
                 _ask_mod,
                 "load_config",
-                return_value=JarvisConfig(),
+                return_value=UltronConfig(),
             ) as mock_config,
         ):
             cfg = mock_config.return_value
@@ -172,7 +172,7 @@ class TestAskModelResolution:
             mock.patch.object(
                 _ask_mod,
                 "load_config",
-                return_value=JarvisConfig(),
+                return_value=UltronConfig(),
             ) as mock_config,
         ):
             cfg = mock_config.return_value
@@ -211,7 +211,7 @@ class TestAskModelResolution:
             mock.patch.object(
                 _ask_mod,
                 "load_config",
-                return_value=JarvisConfig(),
+                return_value=UltronConfig(),
             ) as mock_config,
         ):
             cfg = mock_config.return_value
@@ -258,7 +258,7 @@ class TestAskModelResolution:
             mock.patch.object(
                 _ask_mod,
                 "load_config",
-                return_value=JarvisConfig(),
+                return_value=UltronConfig(),
             ) as mock_config,
         ):
             cfg = mock_config.return_value
@@ -290,7 +290,7 @@ class TestAskModelResolution:
             mock.patch.object(
                 _ask_mod,
                 "load_config",
-                return_value=JarvisConfig(),
+                return_value=UltronConfig(),
             ) as mock_config,
         ):
             cfg = mock_config.return_value
@@ -329,7 +329,7 @@ class TestAskModelResolution:
             mock.patch.object(
                 _ask_mod,
                 "load_config",
-                return_value=JarvisConfig(),
+                return_value=UltronConfig(),
             ) as mock_config,
         ):
             cfg = mock_config.return_value

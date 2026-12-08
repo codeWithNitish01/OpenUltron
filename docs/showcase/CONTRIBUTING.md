@@ -51,7 +51,7 @@ These are guardrails, not rules. Break them if you have a reason.
 ### Lead with the outcome, not the technology
 
 ❌ "Multi-channel routing with MCP-backed memory and an orchestrator agent."<br>
-✅ "Jarvis answers my Discord messages while I sleep."
+✅ "Ultron answers my Discord messages while I sleep."
 
 The reader doesn't know what an "orchestrator agent" is yet. They know what a Discord message is.
 

@@ -510,7 +510,7 @@ from ultron.scheduler.scheduler import TaskScheduler
 from ultron.scheduler.store import SchedulerStore
 
 store = SchedulerStore(db_path="~/.openjarvis/scheduler.db")
-scheduler = TaskScheduler(store=store, system=jarvis_system)
+scheduler = TaskScheduler(store=store, system=ultron_system)
 scheduler.start()
 
 tool = ScheduleTaskTool()
@@ -621,7 +621,7 @@ class MyTool(BaseTool):
 After registration, use the tool with an agent:
 
 ```bash
-jarvis ask --agent orchestrator --tools my_tool "Process this data"
+ultron ask --agent orchestrator --tools my_tool "Process this data"
 ```
 
 ---
@@ -634,13 +634,13 @@ Tools are specified as a comma-separated list with the `--tools` flag. An agent 
 
 ```bash
 # Single tool
-jarvis ask --agent orchestrator --tools calculator "What is 15% of 340?"
+ultron ask --agent orchestrator --tools calculator "What is 15% of 340?"
 
 # Multiple tools
-jarvis ask --agent orchestrator --tools calculator,think "Solve: 2x + 5 = 13"
+ultron ask --agent orchestrator --tools calculator,think "Solve: 2x + 5 = 13"
 
 # All available tools (list them)
-jarvis ask --agent orchestrator --tools calculator,think,retrieval,file_read "..."
+ultron ask --agent orchestrator --tools calculator,think,retrieval,file_read "..."
 ```
 
 ### Via Python SDK
@@ -648,9 +648,9 @@ jarvis ask --agent orchestrator --tools calculator,think,retrieval,file_read "..
 Tools are passed as a list of name strings:
 
 ```python
-from ultron import Jarvis
+from ultron import Ultron
 
-j = Jarvis()
+j = Ultron()
 
 # Use calculator and think tools
 result = j.ask_full(

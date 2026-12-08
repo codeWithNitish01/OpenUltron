@@ -37,12 +37,12 @@ python examples/deep_research/research.py "climate policy trends" \
 
 ## How It Works
 
-The script creates a `Jarvis` instance and delegates the research task to an `OrchestratorAgent` with five tools wired in. The orchestrator iterates through multiple tool-calling turns, deciding at each step whether to search, store, think, or synthesize.
+The script creates a `Ultron` instance and delegates the research task to an `OrchestratorAgent` with five tools wired in. The orchestrator iterates through multiple tool-calling turns, deciding at each step whether to search, store, think, or synthesize.
 
 ```mermaid
 sequenceDiagram
     participant U as User
-    participant J as Jarvis SDK
+    participant J as Ultron SDK
     participant O as OrchestratorAgent
     participant W as web_search
     participant T as think
@@ -73,11 +73,11 @@ Each turn the orchestrator decides which tool to call based on what it has learn
 ## The Script
 
 ```python title="examples/deep_research/research.py" hl_lines="9 10 11 12 13"
-from ultron import Jarvis
+from ultron import Ultron
 
 tools = ["web_search", "think", "file_write", "memory_store", "memory_search"]
 
-j = Jarvis(model="qwen3:8b", engine_key="ollama")  # (1)!
+j = Ultron(model="qwen3:8b", engine_key="ollama")  # (1)!
 try:
     response = j.ask(
         "Research the following topic in depth and produce a report:\n\nquantum computing",
@@ -91,7 +91,7 @@ finally:
     j.close()
 ```
 
-1. Creates a `Jarvis` instance targeting the local Ollama engine with `qwen3:8b`. Both parameters are optional — omitting them uses auto-detected defaults from `~/.openjarvis/config.toml`.
+1. Creates a `Ultron` instance targeting the local Ollama engine with `qwen3:8b`. Both parameters are optional — omitting them uses auto-detected defaults from `~/.openjarvis/config.toml`.
 2. Selects the `OrchestratorAgent`, which runs a multi-turn tool-calling loop rather than a single round-trip.
 3. The tool list is passed directly to the agent. All five tools are registered in the tool registry and need no further configuration.
 4. The system prompt instructs the model to cite sources and distinguish facts from emerging claims.
@@ -159,7 +159,7 @@ response = system.ask("quantum computing advances 2026")
 system.close()
 ```
 
-This is useful when you want to version-control the research configuration, share it with collaborators, or feed it to the `jarvis eval` runner for benchmarking.
+This is useful when you want to version-control the research configuration, share it with collaborators, or feed it to the `ultron eval` runner for benchmarking.
 
 ## Customization
 
@@ -180,7 +180,7 @@ tools = ["web_search", "think", "file_write",
          "memory_store", "memory_search", "knowledge_graph_query"]
 ```
 
-Run `jarvis agent info orchestrator` to see the full tool catalog.
+Run `ultron agent info orchestrator` to see the full tool catalog.
 
 ### Adjust temperature
 

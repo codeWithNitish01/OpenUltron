@@ -1,4 +1,4 @@
-"""JarvisSystem — the fully wired system dataclass."""
+"""UltronSystem — the fully wired system dataclass."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ import logging
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
-from ultron.core.config import JarvisConfig
+from ultron.core.config import UltronConfig
 from ultron.core.events import EventBus
 from ultron.core.types import Message, Role
 from ultron.engine._stubs import InferenceEngine
@@ -50,10 +50,10 @@ logger = logging.getLogger(__name__)
 
 
 @dataclass
-class JarvisSystem:
+class UltronSystem:
     """Fully wired system -- the single source of truth for primitive composition."""
 
-    config: JarvisConfig
+    config: UltronConfig
     bus: EventBus
     engine: InferenceEngine
     engine_key: str
@@ -87,7 +87,7 @@ class JarvisSystem:
     _learning_orchestrator: Optional[LearningOrchestrator] = None
     _mcp_clients: List[MCPClient] = field(default_factory=list)
     # Keep newly added fields after every pre-existing positional field so
-    # older positional JarvisSystem(...) calls retain their original meaning.
+    # older positional UltronSystem(...) calls retain their original meaning.
     mcp_tools: List[BaseTool] = field(default_factory=list)
     rate_limiter: Optional[Any] = None
 
@@ -325,11 +325,11 @@ class JarvisSystem:
             self.agent_scheduler.stop()
         self._close_mcp_clients()
 
-    def __enter__(self) -> JarvisSystem:
+    def __enter__(self) -> UltronSystem:
         return self
 
     def __exit__(self, *exc: Any) -> None:
         self.close()
 
 
-__all__ = ["JarvisSystem"]
+__all__ = ["UltronSystem"]

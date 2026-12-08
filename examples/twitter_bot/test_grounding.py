@@ -55,7 +55,7 @@ def _ask_once(j, demo_channel, backend):
 
 
 def main():
-    from ultron import Jarvis
+    from ultron import Ultron
     from ultron.tools.storage.dense import DenseMemory
 
     sys.path.insert(0, str(_THIS.parents[1] / "scripts"))
@@ -63,7 +63,7 @@ def main():
     sys.path.pop(0)
 
     model = "gemma4:31b"
-    j = Jarvis(model=model, engine_key="ollama")
+    j = Ultron(model=model, engine_key="ollama")
     demo_channel = _DemoChannel()
     repo_root = Path(__file__).resolve().parents[2]
 

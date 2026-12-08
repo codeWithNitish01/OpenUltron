@@ -179,7 +179,7 @@ jobs:
       - name: Smoke-test CLI
         shell: bash
         run: |
-          uv run jarvis --version
+          uv run ultron --version
 
       - name: Verify time zones and managed-worker context
         shell: bash

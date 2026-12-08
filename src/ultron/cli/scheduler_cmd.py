@@ -1,4 +1,4 @@
-"""``jarvis scheduler`` -- task scheduling commands."""
+"""``ultron scheduler`` -- task scheduling commands."""
 
 from __future__ import annotations
 
@@ -234,7 +234,7 @@ def scheduler_run_task(agent_name: str, dry_run: bool) -> None:
     when Ultron is not running as a persistent daemon.
 
     Example (launchd plist ProgramArguments):
-        jarvis scheduler run-task proactive
+        ultron scheduler run-task proactive
     """
     console = Console()
     store = _get_store()
@@ -246,7 +246,7 @@ def scheduler_run_task(agent_name: str, dry_run: bool) -> None:
         if match is None:
             console.print(
                 f"[yellow]No active task found for agent '{agent_name}'. "
-                "Register it first with 'jarvis scheduler create'.[/yellow]"
+                "Register it first with 'ultron scheduler create'.[/yellow]"
             )
             return
 

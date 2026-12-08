@@ -1,4 +1,4 @@
-"""Tests for the ``jarvis bench`` CLI commands."""
+"""Tests for the ``ultron bench`` CLI commands."""
 
 from __future__ import annotations
 

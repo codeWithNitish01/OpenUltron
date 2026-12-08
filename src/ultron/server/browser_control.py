@@ -1,6 +1,6 @@
-"""Jarvis browser control: a visible, separate "Jarvis Edge" (own profile).
+"""Ultron browser control: a visible, separate "Ultron Edge" (own profile).
 
-The user signs in to sites once, by hand, in this window; Jarvis reuses those
+The user signs in to sites once, by hand, in this window; Ultron reuses those
 sessions but never types passwords (password fields are refused in code) and
 never touches the user's everyday Edge profile.
 
@@ -17,11 +17,12 @@ from __future__ import annotations
 import queue
 import re
 import threading
-from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import urlparse
 
-PROFILE_DIR = Path.home() / ".openjarvis" / "jarvis-edge-profile"
+from ultron.core.paths import get_config_dir
+
+PROFILE_DIR = get_config_dir() / "ultron-edge-profile"
 
 TOOLS = [
     {
@@ -30,7 +31,7 @@ TOOLS = [
             "name": "browser_open",
             "description": (
                 "Open a URL in Ultron's own visible Edge window. Use this whenever the user says 'your browser' or "
-                "'Ultron browser' (or 'Jarvis browser'), or when you'll read, click, type or press keys (F12) on the site afterwards. "
+                "'Ultron browser' (or 'Ultron browser'), or when you'll read, click, type or press keys (F12) on the site afterwards. "
                 "The user signs in to sites there once, by hand."
             ),
             "parameters": {
@@ -129,7 +130,7 @@ class _Worker:
         self._jobs: queue.Queue = queue.Queue()
         self._ctx: Any = None
         self._devtools = False
-        threading.Thread(target=self._loop, name="jarvis-browser", daemon=True).start()
+        threading.Thread(target=self._loop, name="ultron-browser", daemon=True).start()
 
     def call(self, fn: Callable[[Any], Any], timeout: float = 60) -> Any:
         done: queue.Queue = queue.Queue(maxsize=1)
@@ -171,14 +172,14 @@ class _Worker:
                 + (["--auto-open-devtools-for-tabs"] if devtools else []),
             )
             self._devtools = devtools
-            # One clean tab: drop tabs restored from the last session so Jarvis
+            # One clean tab: drop tabs restored from the last session so Ultron
             # never acts on a tab the user can't see.
             for extra in self._ctx.pages[1:]:
                 extra.close()
             self._active = (
                 self._ctx.pages[0] if self._ctx.pages else self._ctx.new_page()
             )
-            # Links that open a new tab become the tab Jarvis works on.
+            # Links that open a new tab become the tab Ultron works on.
             self._ctx.on("page", lambda p: setattr(self, "_active", p))
         active = getattr(self, "_active", None)
         if active is None or active.is_closed():
@@ -208,8 +209,8 @@ def _w() -> _Worker:
         return _worker
 
 
-def _jarvis_edge_hwnd() -> int | None:
-    """Top-level window of the Jarvis Edge (the msedge process using PROFILE_DIR)."""
+def _ultron_edge_hwnd() -> int | None:
+    """Top-level window of the Ultron Edge (the msedge process using PROFILE_DIR)."""
     import ctypes
     import ctypes.wintypes as w
 
@@ -256,9 +257,9 @@ def _jarvis_edge_hwnd() -> int | None:
 def _confirm_f12_prompt() -> None:
     """Edge asks "Open DevTools?" the first time F12 is pressed in a profile.
 
-    The user asked Jarvis to press F12, so answer Edge's own prompt for them
+    The user asked Ultron to press F12, so answer Edge's own prompt for them
     with real clicks: tick "Remember my decision" (so it never asks again in
-    the Jarvis profile) and click "Open DevTools". Only this exact prompt.
+    the Ultron profile) and click "Open DevTools". Only this exact prompt.
     """
     import time
 
@@ -441,7 +442,7 @@ def execute(action: str, args: dict[str, Any]) -> str:
         return _w().call(click)
 
     if action == "browser_devtools":
-        # Real F12: bring the Jarvis Edge to the front and press F12 at the OS
+        # Real F12: bring the Ultron Edge to the front and press F12 at the OS
         # level (instant, keeps the page and its state).
         import time
 
@@ -454,14 +455,14 @@ def execute(action: str, args: dict[str, Any]) -> str:
             return "Developer tools are already open in the Ultron browser."
         _last_f12 = time.monotonic()
         _w().call(lambda w: w._page().bring_to_front())
-        hwnd = _jarvis_edge_hwnd()
+        hwnd = _ultron_edge_hwnd()
         if hwnd and desktop_control.focus(hwnd):
             desktop_control.press("f12")
             _confirm_f12_prompt()
             return "Pressed F12: developer tools toggled in the Ultron browser."
         # Rare: Windows refused focus, so relaunch with DevTools on instead.
 
-        # Fallback: relaunch the Jarvis browser with DevTools on (same logins).
+        # Fallback: relaunch the Ultron browser with DevTools on (same logins).
         def dev(w: _Worker) -> str:
             url = w._page().url if w._ctx is not None else "about:blank"
             page = w._page(devtools=True)

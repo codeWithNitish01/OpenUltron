@@ -1,19 +1,19 @@
-"""Verify JarvisDirectBackend.generate_full returns the spec §6.2 extended fields."""
+"""Verify UltronDirectBackend.generate_full returns the spec §6.2 extended fields."""
 
 from __future__ import annotations
 
 from unittest.mock import MagicMock
 
 
-class TestJarvisDirectExtendedFields:
+class TestUltronDirectExtendedFields:
     def test_generate_full_includes_framework_and_commit(self) -> None:
-        from ultron.evals.backends.jarvis_direct import JarvisDirectBackend
+        from ultron.evals.backends.ultron_direct import UltronDirectBackend
 
         # Build the backend without invoking __init__ (which would spin up an
-        # engine); set required attrs directly. JarvisDirectBackend.generate_full
+        # engine); set required attrs directly. UltronDirectBackend.generate_full
         # calls ``self._system.engine.generate(messages, ...)`` so we mock the
         # whole ``_system`` chain.
-        backend = JarvisDirectBackend.__new__(JarvisDirectBackend)
+        backend = UltronDirectBackend.__new__(UltronDirectBackend)
         backend._telemetry = False
         backend._gpu_metrics = False
         backend._system = MagicMock()

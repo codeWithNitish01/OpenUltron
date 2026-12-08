@@ -3,7 +3,7 @@
 Requires:
 - $HERMES_AGENT_PATH set and pointing to the pinned commit
 - $OPENCLAW_PATH set and pointing to the pinned commit
-- An OpenAI-compatible mock server reachable at $JARVIS_MOCK_LLM_URL
+- An OpenAI-compatible mock server reachable at $ULTRON_MOCK_LLM_URL
 
 Skipped by default. Run via:
     uv run pytest tests/evals/comparison/test_live_external.py -m live_external -v
@@ -49,7 +49,7 @@ class TestLiveExternal:
                 "--model",
                 "test",
                 "--base-url",
-                os.environ.get("JARVIS_MOCK_LLM_URL", "http://localhost:8000/v1"),
+                os.environ.get("ULTRON_MOCK_LLM_URL", "http://localhost:8000/v1"),
                 "--api-key",
                 "dummy",
                 "--api-mode",
@@ -89,7 +89,7 @@ class TestLiveExternal:
                 "--model",
                 "test",
                 "--base-url",
-                os.environ.get("JARVIS_MOCK_LLM_URL", "http://localhost:8000/v1"),
+                os.environ.get("ULTRON_MOCK_LLM_URL", "http://localhost:8000/v1"),
                 "--api-key",
                 "dummy",
                 "--output-json",

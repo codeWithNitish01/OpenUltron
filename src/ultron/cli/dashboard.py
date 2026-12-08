@@ -54,7 +54,7 @@ class DashboardApp:
                 "Install with: uv sync --extra dashboard"
             )
 
-        class JarvisDashboard(App):
+        class UltronDashboard(App):
             """Ultron TUI Dashboard."""
 
             TITLE = "Ultron Dashboard"
@@ -150,7 +150,7 @@ class DashboardApp:
                     lines.append("Config: not loaded")
                 status.update("\n".join(lines))
 
-        app = JarvisDashboard()
+        app = UltronDashboard()
         app.run()
 
 

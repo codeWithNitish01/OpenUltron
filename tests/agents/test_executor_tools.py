@@ -176,12 +176,12 @@ def test_executor_handles_missing_tools(tmp_path):
 def test_executor_file_tools_keep_application_directory_policy(
     tmp_path, monkeypatch, mode, invalid_policy
 ):
-    from ultron.core.config import JarvisConfig
+    from ultron.core.config import UltronConfig
     from ultron.tools.file_read import FileReadTool
 
-    cfg = JarvisConfig()
+    cfg = UltronConfig()
     cfg.security.allowed_dirs = None if invalid_policy else [str(tmp_path / "allowed")]
-    monkeypatch.setattr("ultron.core.config.load_config", lambda: JarvisConfig())
+    monkeypatch.setattr("ultron.core.config.load_config", lambda: UltronConfig())
     ToolRegistry.register_value("file_read", FileReadTool)
     AgentRegistry.register_value("monitor_operative", _CapturingToolAgent)
     _CapturingToolAgent.captured_tools = []

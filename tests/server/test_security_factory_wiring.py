@@ -9,24 +9,24 @@ import pytest
 
 pytest.importorskip("fastapi")
 
-from ultron.core.config import JarvisConfig
+from ultron.core.config import UltronConfig
 from ultron.core.events import EventBus, EventType
 from ultron.security import SecurityContext
 from ultron.security.capabilities import CapabilityPolicy
 from ultron.server.app import create_app
 
 
-def _config() -> JarvisConfig:
-    config = JarvisConfig()
+def _config() -> UltronConfig:
+    config = UltronConfig()
     config.analytics.enabled = False
     config.traces.enabled = False
     config.security.enabled = True
     return config
 
 
-def _runtime_config() -> JarvisConfig:
+def _runtime_config() -> UltronConfig:
     """Factory config without external analytics or derived security."""
-    config = JarvisConfig()
+    config = UltronConfig()
     config.analytics.enabled = False
     config.traces.enabled = False
     config.security.enabled = False

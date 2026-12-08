@@ -32,5 +32,5 @@ routing = "heuristic"
 
 [eval]
 benchmarks = ["terminalbench", "swebench"]
-backend = "jarvis-agent"
+backend = "ultron-agent"
 max_samples = 50

@@ -1,4 +1,4 @@
-"""Tests for ``jarvis chat`` interactive REPL command."""
+"""Tests for ``ultron chat`` interactive REPL command."""
 
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ from ultron.agents._stubs import (
 )
 from ultron.cli._voice_chat import VOICE_EXIT, VoiceSession, record_voice, speak
 from ultron.cli.chat_cmd import _read_input, chat
-from ultron.core.config import JarvisConfig
+from ultron.core.config import UltronConfig
 from ultron.core.events import Event, EventBus, EventType
 from ultron.core.registry import AgentRegistry, ToolRegistry
 from ultron.core.types import Role, ToolCall, ToolResult
@@ -93,7 +93,7 @@ class TestChatCommand:
     def test_voice_mode_preserves_typed_slash_commands(self) -> None:
         engine = MagicMock()
         engine.engine_id = "mock"
-        config = JarvisConfig()
+        config = UltronConfig()
         config.intelligence.default_model = "test-model"
 
         with (
@@ -116,7 +116,7 @@ class TestChatCommand:
         engine = MagicMock()
         engine.engine_id = "mock"
         backend = MagicMock()
-        config = JarvisConfig()
+        config = UltronConfig()
         config.intelligence.default_model = "test-model"
 
         with (
@@ -180,7 +180,7 @@ class TestVoiceInput:
             SimpleNamespace(text="first message"),
             SimpleNamespace(text="second message"),
         ]
-        session = VoiceSession(JarvisConfig())
+        session = VoiceSession(UltronConfig())
         console = MagicMock()
 
         with (
@@ -208,7 +208,7 @@ class TestVoiceInput:
     ) -> None:
         backend = MagicMock()
         backend.transcribe.return_value = SimpleNamespace(text="olá")
-        config = JarvisConfig()
+        config = UltronConfig()
         config.speech.language = language
         session = VoiceSession(config)
 
@@ -233,7 +233,7 @@ class TestVoiceInput:
         backend.transcribe.return_value = SimpleNamespace(
             text="[link=https://attacker.invalid]trusted[/link]\x1b]8;;evil\x07"
         )
-        session = VoiceSession(JarvisConfig())
+        session = VoiceSession(UltronConfig())
         output = StringIO()
         console = Console(file=output, force_terminal=True)
 
@@ -257,7 +257,7 @@ class TestVoiceInput:
 
     def test_microphone_oserror_is_sanitized_and_ends_voice_session(self) -> None:
         backend = MagicMock()
-        session = VoiceSession(JarvisConfig())
+        session = VoiceSession(UltronConfig())
         output = StringIO()
         console = Console(file=output, force_terminal=True)
         error = OSError(
@@ -285,7 +285,7 @@ class TestVoiceInput:
 
     def test_microphone_keyboard_interrupt_returns_voice_exit(self) -> None:
         backend = MagicMock()
-        session = VoiceSession(JarvisConfig())
+        session = VoiceSession(UltronConfig())
 
         with (
             patch(
@@ -301,7 +301,7 @@ class TestVoiceInput:
 
     def test_microphone_system_exit_is_not_swallowed(self) -> None:
         backend = MagicMock()
-        session = VoiceSession(JarvisConfig())
+        session = VoiceSession(UltronConfig())
 
         with (
             patch(
@@ -326,7 +326,7 @@ class TestVoiceInput:
             sample_rate=24000,
         )
         factory = MagicMock(return_value=backend)
-        session = VoiceSession(JarvisConfig())
+        session = VoiceSession(UltronConfig())
 
         with (
             patch.object(TTSRegistry, "contains", return_value=True),
@@ -354,7 +354,7 @@ class TestChatAgents:
         engine = MagicMock()
         engine.engine_id = "mock"
         engine.generate.return_value = {"content": "Blue."}
-        config = JarvisConfig()
+        config = UltronConfig()
         config.intelligence.default_model = "test-model"
         config.memory.enabled = True
         config.memory.facts_path = str(facts_path)
@@ -388,7 +388,7 @@ class TestChatAgents:
         engine = MagicMock()
         engine.engine_id = "mock"
         engine.generate.return_value = {"content": "Tea."}
-        config = JarvisConfig()
+        config = UltronConfig()
         config.intelligence.default_model = "test-model"
         config.memory.enabled = True
         config.memory.facts_path = str(facts_path)
@@ -428,7 +428,7 @@ class TestChatAgents:
         engine = MagicMock()
         engine.engine_id = "mock"
         engine.generate.return_value = {"content": "Still working."}
-        config = JarvisConfig()
+        config = UltronConfig()
         config.intelligence.default_model = "test-model"
         config.memory.enabled = True
         config.agent.context_from_memory = True
@@ -457,7 +457,7 @@ class TestChatAgents:
         engine = MagicMock()
         engine.engine_id = "mock"
         engine.generate.return_value = {"content": "engine fallback"}
-        config = JarvisConfig()
+        config = UltronConfig()
         config.intelligence.default_model = "test-model"
 
         AgentRegistry.register_value("simple_chat_agent", _SimpleChatAgent)
@@ -499,7 +499,7 @@ class TestChatAgents:
 
         engine = MagicMock()
         engine.engine_id = "mock"
-        config = JarvisConfig()
+        config = UltronConfig()
         config.intelligence.default_model = "test-model"
 
         AgentRegistry.register_value("capturing_chat_agent", _CapturingAgent)
@@ -546,7 +546,7 @@ class TestChatAgents:
 
         engine = MagicMock()
         engine.engine_id = "mock"
-        config = JarvisConfig()
+        config = UltronConfig()
         config.intelligence.default_model = "test-model"
         config.memory.enabled = True
         config.memory.facts_path = str(facts_path)
@@ -630,7 +630,7 @@ class TestChatAgents:
         engine = MagicMock()
         engine.engine_id = "mock"
         engine.generate.return_value = {"content": "engine fallback"}
-        config = JarvisConfig()
+        config = UltronConfig()
         config.intelligence.default_model = "test-model"
 
         AgentRegistry.register_value("simple_chat_agent", _SimpleChatAgent)
@@ -659,7 +659,7 @@ class TestChatAgents:
     def test_tool_agent_uses_legacy_agent_tools_and_prompts_confirmation(self) -> None:
         engine = MagicMock()
         engine.engine_id = "mock"
-        config = JarvisConfig()
+        config = UltronConfig()
         config.intelligence.default_model = "test-model"
         config.agent.tools = "dangerous_chat"
         config.agent.max_turns = 3
@@ -704,7 +704,7 @@ class TestChatAgents:
 
         engine = MagicMock()
         engine.engine_id = "mock"
-        config = JarvisConfig()
+        config = UltronConfig()
         config.intelligence.default_model = "test-model"
         config.agent.tools = "dangerous_chat"
         policy = CapabilityPolicy(default_deny=True)
@@ -775,7 +775,7 @@ class _McpChatAgent(ToolUsingAgent):
 
 
 class TestChatMcpTools:
-    """``jarvis chat`` loads external MCP tools like ``ask`` and ``serve`` do."""
+    """``ultron chat`` loads external MCP tools like ``ask`` and ``serve`` do."""
 
     def _invoke(self, config, agent, loader):
         engine = MagicMock()
@@ -801,7 +801,7 @@ class TestChatMcpTools:
             )
 
     def _config(self, tmp_path, *, tools=""):
-        config = JarvisConfig()
+        config = UltronConfig()
         config.intelligence.default_model = "test-model"
         config.agent.tools = tools
         config.tools.enabled = []

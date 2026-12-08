@@ -3,7 +3,7 @@
 use crate::traits::InferenceEngine;
 use crate::ollama::OllamaEngine;
 use crate::openai_compat::OpenAICompatEngine;
-use openjarvis_core::config::JarvisConfig;
+use openjarvis_core::config::UltronConfig;
 use openjarvis_core::UltronError;
 
 /// Engine endpoint descriptor discovered at runtime.
@@ -16,7 +16,7 @@ pub struct EngineInfo {
 }
 
 /// Probe known engine endpoints and return those that respond.
-pub fn discover_engines(config: &JarvisConfig) -> Vec<EngineInfo> {
+pub fn discover_engines(config: &UltronConfig) -> Vec<EngineInfo> {
     let mut found = Vec::new();
 
     let ollama_host = &config.engine.ollama.host;
@@ -61,7 +61,7 @@ pub fn discover_engines(config: &JarvisConfig) -> Vec<EngineInfo> {
 
 /// Get a configured engine instance by key (static dispatch via `Engine` enum).
 pub fn get_engine_static(
-    config: &JarvisConfig,
+    config: &UltronConfig,
     engine_key: Option<&str>,
 ) -> Result<crate::engine_enum::Engine, UltronError> {
     use crate::engine_enum::Engine;
@@ -113,18 +113,18 @@ pub fn get_engine_static(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use openjarvis_core::config::JarvisConfig;
+    use openjarvis_core::config::UltronConfig;
 
     #[test]
     fn test_get_engine_static_ollama() {
-        let config = JarvisConfig::default();
+        let config = UltronConfig::default();
         let engine = get_engine_static(&config, Some("ollama")).unwrap();
         assert_eq!(engine.engine_id(), "ollama");
     }
 
     #[test]
     fn test_get_engine_static_unknown() {
-        let config = JarvisConfig::default();
+        let config = UltronConfig::default();
         assert!(get_engine_static(&config, Some("nonexistent")).is_err());
     }
 }

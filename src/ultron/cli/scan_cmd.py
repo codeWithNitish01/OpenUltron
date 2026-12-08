@@ -1,4 +1,4 @@
-"""``jarvis scan`` — audit your environment for privacy and security risks."""
+"""``ultron scan`` — audit your environment for privacy and security risks."""
 
 from __future__ import annotations
 
@@ -473,16 +473,16 @@ def _load_data_boundary_config():
         return None, root, False, "", root_error
 
     try:
-        from ultron.core.config import JarvisConfig, load_config
+        from ultron.core.config import UltronConfig, load_config
     except Exception as exc:
         return None, root, False, f"{type(exc).__name__}: {exc}", ""
 
     if config_path is None or not config_path.exists():
-        return JarvisConfig(), root, False, "", root_error
+        return UltronConfig(), root, False, "", root_error
     try:
         return load_config(config_path), root, True, "", root_error
     except Exception as exc:
-        return JarvisConfig(), root, False, f"{type(exc).__name__}: {exc}", root_error
+        return UltronConfig(), root, False, f"{type(exc).__name__}: {exc}", root_error
 
 
 def _render_results(results: List[ScanResult]) -> None:

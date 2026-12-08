@@ -25,7 +25,7 @@ def store(tmp_path):
             sources_used=["gmail"],
             generated_at=datetime.now(timezone.utc),
             model_used="test",
-            voice_used="jarvis",
+            voice_used="ultron",
         )
     )
     # Write fake audio file
@@ -103,16 +103,16 @@ def test_get_history(store, tmp_path):
     assert resp.status_code == 200
     data = resp.json()
     assert len(data) == 1
-    assert data[0]["voice_used"] == "jarvis"
+    assert data[0]["voice_used"] == "ultron"
 
 
-def test_generate_runs_entire_jarvis_lifecycle_on_one_worker(tmp_path, monkeypatch):
+def test_generate_runs_entire_ultron_lifecycle_on_one_worker(tmp_path, monkeypatch):
     """Construction, ask, and cleanup all stay off the event-loop thread."""
     from ultron.server import digest_routes
 
     calls: list[tuple[str, int]] = []
 
-    class FakeJarvis:
+    class FakeUltron:
         def __init__(self):
             calls.append(("init", threading.get_ident()))
 
@@ -129,7 +129,7 @@ def test_generate_runs_entire_jarvis_lifecycle_on_one_worker(tmp_path, monkeypat
         def __exit__(self, exc_type, exc, tb):
             calls.append(("exit", threading.get_ident()))
 
-    monkeypatch.setattr("ultron.sdk.Jarvis", FakeJarvis)
+    monkeypatch.setattr("ultron.sdk.Ultron", FakeUltron)
     router = digest_routes.create_digest_router(db_path=str(tmp_path / "digest.db"))
     endpoint = next(
         route.endpoint for route in router.routes if route.path.endswith("/generate")

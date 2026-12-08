@@ -32,7 +32,7 @@ num_gpus = 2
 
 [[benchmarks]]
 name = "pinchbench"
-backend = "jarvis-agent"
+backend = "ultron-agent"
 agent = "native_openhands"
 tools = [
     "think", "file_read", "file_write", "web_search", "shell_exec",

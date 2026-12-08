@@ -1,8 +1,8 @@
-"""``jarvis init --preset`` must find presets in installed wheels and checkouts.
+"""``ultron init --preset`` must find presets in installed wheels and checkouts.
 
 The presets are not part of the ``openjarvis`` package in the source tree, so
 the wheel bundles a copy at ``ultron/presets/``. Before that, an installed
-``jarvis init --preset <name>`` always failed with "Preset not found" because
+``ultron init --preset <name>`` always failed with "Preset not found" because
 the lookup only knew the source-tree location.
 """
 
@@ -38,7 +38,7 @@ def _preset_choices() -> list[str]:
         if param.name == "preset":
             assert isinstance(param.type, click.Choice)
             return list(param.type.choices)
-    raise AssertionError("jarvis init has no --preset option")
+    raise AssertionError("ultron init has no --preset option")
 
 
 def test_packaged_copy_wins_over_source_tree(

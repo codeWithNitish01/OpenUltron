@@ -96,7 +96,7 @@ impl PyToolCall {
 
 #[pyclass(name = "Config")]
 pub struct PyConfig {
-    pub inner: openjarvis_core::JarvisConfig,
+    pub inner: openjarvis_core::UltronConfig,
 }
 
 #[pymethods]
@@ -104,7 +104,7 @@ impl PyConfig {
     #[new]
     fn new() -> Self {
         Self {
-            inner: openjarvis_core::JarvisConfig::default(),
+            inner: openjarvis_core::UltronConfig::default(),
         }
     }
 

@@ -323,7 +323,7 @@ Use it to inform your response, citing sources where applicable:
 === "CLI"
 
     ```bash
-    jarvis ask --no-context "Tell me about Python"
+    ultron ask --no-context "Tell me about Python"
     ```
 
 === "Python SDK"
@@ -338,27 +338,27 @@ Use it to inform your response, citing sources where applicable:
 
 ```bash
 # Index a directory
-jarvis memory index ./docs/
+ultron memory index ./docs/
 
 # Index with custom chunking
-jarvis memory index ./notes/ --chunk-size 256 --chunk-overlap 32
+ultron memory index ./notes/ --chunk-size 256 --chunk-overlap 32
 
 # Search the memory store
-jarvis memory search "machine learning"
+ultron memory search "machine learning"
 
 # Search with more results
-jarvis memory search -k 10 "neural networks"
+ultron memory search -k 10 "neural networks"
 
 # Show memory statistics
-jarvis memory stats
+ultron memory stats
 ```
 
 ## SDK Usage
 
 ```python
-from ultron import Jarvis
+from ultron import Ultron
 
-j = Jarvis()
+j = Ultron()
 
 # Index documents
 result = j.memory.index("./docs/", chunk_size=512, chunk_overlap=64)

@@ -162,7 +162,7 @@ export function drawSphere(g: CanvasRenderingContext2D, mesh: Mesh, c: number, R
     const z = proj[a * 3 + 2];
     g.globalAlpha = 0.35 + 0.5 * (z + 1) / 2;
     g.beginPath();
-    g.arc(x, y, lw * (1.2 + z), 0, Math.PI * 2);
+    g.arc(x, y, Math.max(0, lw * (1.2 + z)), 0, Math.PI * 2); // far-side z can dip below -1.2
     g.fill();
   }
 

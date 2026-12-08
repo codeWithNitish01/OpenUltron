@@ -15,7 +15,7 @@ The configuration file lives at:
 ~/.openjarvis/config.toml
 ```
 
-Ultron creates the `~/.openjarvis/` directory and populates it with a default config when you run `jarvis init`.
+Ultron creates the `~/.openjarvis/` directory and populates it with a default config when you run `ultron init`.
 
 ## Relocating the Ultron directory
 
@@ -44,7 +44,7 @@ export OPENJARVIS_HOME=~/apps/openjarvis
 Confirm where your data lives with:
 
 ```bash
-jarvis config path
+ultron config path
 ```
 
 !!! note "Migration"
@@ -62,7 +62,7 @@ independently of the root, if you need to override just the config file path.
 ### First-Time Setup
 
 ```bash
-jarvis init
+ultron init
 ```
 
 This command:
@@ -76,7 +76,7 @@ This command:
 To overwrite an existing config:
 
 ```bash
-jarvis init --force
+ultron init --force
 ```
 
 !!! warning
@@ -360,7 +360,7 @@ policy = "heuristic"
 You can also override the router policy per-query via the CLI:
 
 ```bash
-jarvis ask --router heuristic "Hello"
+ultron ask --router heuristic "Hello"
 ```
 
 !!! note "Backward compatibility"
@@ -457,7 +457,7 @@ environment variable is present.
 
 ### `[server]` — API Server
 
-Controls the OpenAI-compatible API server started by `jarvis serve`.
+Controls the OpenAI-compatible API server started by `ultron serve`.
 
 ```toml
 [server]
@@ -479,14 +479,14 @@ workers = 1
 CLI options override config values:
 
 ```bash
-jarvis serve --host 127.0.0.1 --port 9000 --model qwen3:8b --agent simple
+ultron serve --host 127.0.0.1 --port 9000 --model qwen3:8b --agent simple
 ```
 
 ---
 
 ### `[analytics]` — Optional External Usage Analytics
 
-External analytics default to off. Interactive Bash installation and `jarvis
+External analytics default to off. Interactive Bash installation and `ultron
 init` ask whether to share: **Press Enter or Y to consent, or N to decline**.
 Unattended runs do not consent automatically; `--analytics` explicitly enables
 sharing and `--no-analytics` declines it.
@@ -496,7 +496,7 @@ sharing and `--no-analytics` declines it.
 enabled = false
 ```
 
-Use `jarvis config set analytics.enabled true` to enable sharing or `false` to
+Use `ultron config set analytics.enabled true` to enable sharing or `false` to
 disable it, then restart the server and reload the frontend. This setting is
 independent of local telemetry and leaderboard participation. See
 [Telemetry](../telemetry.md) for the event catalog and sharing details.
@@ -681,7 +681,7 @@ enforce_tool_confirmation = true
 
 ## Hardware Auto-Detection
 
-When you run `jarvis init`, Ultron probes your system to detect available hardware. The detection runs in this order:
+When you run `ultron init`, Ultron probes your system to detect available hardware. The detection runs in this order:
 
 ### GPU Detection
 
@@ -767,7 +767,7 @@ graph TD
 Start an MLX server with the same model ID used in the configuration:
 
 ```bash
-jarvis host mlx-community/Qwen2.5-7B-4bit --backend mlx --port 8080
+ultron host mlx-community/Qwen2.5-7B-4bit --backend mlx --port 8080
 ```
 
 ```toml
@@ -1105,19 +1105,19 @@ The `default_tools` name still works via a backward-compatible property.
 You can configure Ultron entirely from Python without a TOML file:
 
 ```python
-from ultron import Jarvis
+from ultron import Ultron
 from ultron.core.config import (
     AgentConfig,
     EngineConfig,
     IntelligenceConfig,
-    JarvisConfig,
+    UltronConfig,
     LearningConfig,
     OllamaEngineConfig,
     StorageConfig,
     ToolsConfig,
 )
 
-config = JarvisConfig(
+config = UltronConfig(
     engine=EngineConfig(
         default="ollama",
         ollama=OllamaEngineConfig(host="http://my-server:11434"),
@@ -1140,7 +1140,7 @@ config = JarvisConfig(
     ),
 )
 
-j = Jarvis(config=config)
+j = Ultron(config=config)
 response = j.ask("Hello")
 j.close()
 ```
@@ -1148,7 +1148,7 @@ j.close()
 Or load from a custom path:
 
 ```python
-j = Jarvis(config_path="/path/to/my-config.toml")
+j = Ultron(config_path="/path/to/my-config.toml")
 ```
 
 ---

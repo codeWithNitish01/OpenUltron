@@ -1,4 +1,4 @@
-"""``jarvis digest`` — display and play the morning digest."""
+"""``ultron digest`` — display and play the morning digest."""
 
 from __future__ import annotations
 
@@ -34,7 +34,7 @@ def _play_audio(audio_path: str) -> None:
 
     # Native Windows ships none of the players above (aplay/afplay/paplay are
     # Unix-only and ffplay needs a separate FFmpeg install), so fall back to
-    # in-process PortAudio playback — the same path `jarvis chat --voice` uses.
+    # in-process PortAudio playback — the same path `ultron chat --voice` uses.
     try:
         from ultron.speech.voice_io import play_audio_file
 
@@ -199,9 +199,9 @@ def digest(
         # Trigger on-demand generation
         console.print("[yellow]Generating fresh digest...[/yellow]")
         try:
-            from ultron.sdk import Jarvis
+            from ultron.sdk import Ultron
 
-            with Jarvis() as j:
+            with Ultron() as j:
                 j.ask("Generate my morning digest", agent="morning_digest")
         except Exception as exc:
             console.print(f"[red]Failed to generate digest: {exc}[/red]")

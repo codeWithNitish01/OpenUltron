@@ -6,7 +6,7 @@ import os
 import pytest
 
 from tests.tools.test_tool_registration import EXPECTED_TOOLS as EXPECTED_BUILTIN_TOOLS
-from ultron.core.config import JarvisConfig, load_config
+from ultron.core.config import UltronConfig, load_config
 from ultron.security.data_boundary_audit import (
     API_KEY_ENV_VARS,
     BROWSER_TOOLS,
@@ -117,10 +117,10 @@ def _ids(report):
 def _low_noise_config():
     """Baseline config with no warn/fail findings under an empty scan root.
 
-    JarvisConfig defaults include absolute store paths under the real
+    UltronConfig defaults include absolute store paths under the real
     OPENJARVIS_HOME; clear those so tests only see artifacts under tmp_path.
     """
-    config = JarvisConfig()
+    config = UltronConfig()
     config.analytics.enabled = False
     config.traces.enabled = False
     config.telemetry.enabled = False
@@ -169,7 +169,7 @@ def _low_noise_config():
 
 def test_missing_config_does_not_report_dataclass_defaults(tmp_path, monkeypatch):
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
-    config = JarvisConfig()
+    config = UltronConfig()
 
     report = build_data_boundary_report(config, tmp_path, config_loaded=False)
 
@@ -180,7 +180,7 @@ def test_missing_config_does_not_report_dataclass_defaults(tmp_path, monkeypatch
 
 
 def test_config_error_returns_fail_finding_without_crashing(tmp_path):
-    config = JarvisConfig()
+    config = UltronConfig()
 
     report = build_data_boundary_report(
         config,

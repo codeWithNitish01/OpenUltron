@@ -1,19 +1,19 @@
-"""Tests for JarvisAgentBackend skills_enabled / overlay_dir kwargs (Plan 2B)."""
+"""Tests for UltronAgentBackend skills_enabled / overlay_dir kwargs (Plan 2B)."""
 
 from __future__ import annotations
 
 from pathlib import Path
 
 
-class TestJarvisAgentBackendSkillsKwargs:
+class TestUltronAgentBackendSkillsKwargs:
     def test_default_skills_enabled_true(self):
-        from ultron.evals.backends.jarvis_agent import JarvisAgentBackend
+        from ultron.evals.backends.ultron_agent import UltronAgentBackend
 
         # Construction should not raise even if no model/engine is reachable
         # because we don't call generate(). The kwargs themselves should be
         # accepted and applied to the SystemBuilder config.
         try:
-            backend = JarvisAgentBackend(
+            backend = UltronAgentBackend(
                 engine_key="ollama",
                 agent_name="native_react",
                 tools=[],
@@ -27,10 +27,10 @@ class TestJarvisAgentBackendSkillsKwargs:
         assert backend._system.config.skills.enabled is True
 
     def test_skills_enabled_false_disables_skills(self):
-        from ultron.evals.backends.jarvis_agent import JarvisAgentBackend
+        from ultron.evals.backends.ultron_agent import UltronAgentBackend
 
         try:
-            backend = JarvisAgentBackend(
+            backend = UltronAgentBackend(
                 engine_key="ollama",
                 agent_name="native_react",
                 tools=[],
@@ -42,11 +42,11 @@ class TestJarvisAgentBackendSkillsKwargs:
         assert backend._system.skill_manager is None
 
     def test_overlay_dir_kwarg_applied_to_config(self, tmp_path: Path):
-        from ultron.evals.backends.jarvis_agent import JarvisAgentBackend
+        from ultron.evals.backends.ultron_agent import UltronAgentBackend
 
         custom = tmp_path / "custom-overlays"
         try:
-            backend = JarvisAgentBackend(
+            backend = UltronAgentBackend(
                 engine_key="ollama",
                 agent_name="native_react",
                 tools=[],
@@ -63,8 +63,8 @@ class TestJarvisAgentBackendSkillsKwargs:
         the new kwargs without raising TypeError."""
         import inspect
 
-        from ultron.evals.backends.jarvis_agent import JarvisAgentBackend
+        from ultron.evals.backends.ultron_agent import UltronAgentBackend
 
-        sig = inspect.signature(JarvisAgentBackend.__init__)
+        sig = inspect.signature(UltronAgentBackend.__init__)
         assert "skills_enabled" in sig.parameters
         assert "overlay_dir" in sig.parameters

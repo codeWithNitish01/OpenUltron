@@ -1,10 +1,10 @@
-"""Jarvis brain: chat via OmniRoute with Gmail tools, shared by voice + Telegram.
+"""Ultron brain: chat via OmniRoute with Gmail tools, shared by voice + Telegram.
 
 The model may *read* mail and *draft* mail. It can never send: a draft is
 held per conversation, and plain code sends it only when the user's very next
 message is a clear yes ("send", "yes", "haan bhej do"). Anything else discards
 it. Credentials come from GMAIL_ADDRESS / GMAIL_APP_PASSWORD (loaded from
-~/.openjarvis/cloud-keys.env by "Start Jarvis.cmd").
+~/.openjarvis/cloud-keys.env by "Start Ultron.cmd").
 """
 
 from __future__ import annotations
@@ -27,18 +27,18 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, Field
 
-from ultron.server.jarvis_safety import log_action, recent_actions, redact
+from ultron.server.ultron_safety import log_action, recent_actions, redact
 
 logger = logging.getLogger(__name__)
 
 OMNIROUTE = os.environ.get("OMNIROUTE_URL", "http://127.0.0.1:20128").rstrip("/")
-CLOUD_MODEL = "jarvis-free"
+CLOUD_MODEL = "ultron-free"
 LOCAL_URL = os.environ.get("OLLAMA_HOST", "http://localhost:11434").rstrip("/")
 LOCAL_MODEL = os.environ.get("OMNIROUTE_LOCAL_FALLBACK", "qwen3.5:2b")
 
 _YES = re.compile(
     r"^\s*(yes|yeah|yep|yup|ok(ay)?|sure|send( it| now)?|go ahead|confirm(ed)?|do it|"
-    r"haan?|ha|ji|bhej( do|o)?|haan bhej( do)?)\b[\s.!,]*(please|sir|jarvis)?[\s.!]*$",
+    r"haan?|ha|ji|bhej( do|o)?|haan bhej( do)?)\b[\s.!,]*(please|sir|ultron)?[\s.!]*$",
     re.I,
 )
 _NO = re.compile(r"^\s*(no|nope|nah|cancel|stop|don'?t|mat|nahi|rehne do)\b", re.I)
@@ -564,7 +564,7 @@ def _run_tool_raw(conv: str, name: str, args: dict[str, Any], said: str = "") ->
             )
         return f"Unknown tool {name}"
     except Exception as exc:
-        logger.warning("Jarvis tool %s failed: %s", name, exc)
+        logger.warning("Ultron tool %s failed: %s", name, exc)
         return f"Tool failed: {exc}"
 
 
@@ -659,7 +659,7 @@ _TEXT_CALL_START = re.compile(r"<(tool_call|function=)")
 # word on a GTX 1650), so plain pattern matching is the fast path. Patterns are
 # anchored to the whole sentence: anything longer or compound goes to the cloud.
 _FILLER = re.compile(
-    r"^\W*((hey|ok|okay)\s+)?(jarvis\W+)?(please\s+|can you\s+|could you\s+)?|\W*(please|jarvis|sir)?\W*$",
+    r"^\W*((hey|ok|okay)\s+)?(ultron\W+)?(please\s+|can you\s+|could you\s+)?|\W*(please|ultron|sir)?\W*$",
     re.I,
 )
 _N = r"(\d{1,3})\s*(%|percent)?"
@@ -800,7 +800,7 @@ _LIVE_Q = re.compile(
     re.I,
 )
 _ASK = re.compile(
-    r"^\W*((hey|ok|okay)\s+)?((ultron|jarvis)\W+)?((can|could|would|will) you\s+|please\s+)*"
+    r"^\W*((hey|ok|okay)\s+)?((ultron|ultron)\W+)?((can|could|would|will) you\s+|please\s+)*"
     r"((tell|show|give) me|let me know|find( out)?|check|look up|search( for| the web for)?)?\s*",
     re.I,
 )
@@ -875,10 +875,10 @@ def reply_stream(conv: str, messages: list[dict[str, Any]]):
     try:
         live = _prefetch(conv, last)
     except Exception:  # live data is a bonus; never block the answer
-        logger.exception("jarvis prefetch failed")
+        logger.exception("ultron prefetch failed")
         live = None
     if live and not re.search(r'Tool failed|"error"|:\n\[\]$', live):
-        logger.warning("jarvis prefetch -> %s", live[:160].replace("\n", " "))
+        logger.warning("ultron prefetch -> %s", live[:160].replace("\n", " "))
         convo.append(
             {
                 "role": "system",
@@ -956,7 +956,7 @@ def reply_stream(conv: str, messages: list[dict[str, Any]]):
                 args = {}
             result = _run_tool(conv, fn.get("name", ""), args, last)
             logger.warning(
-                "jarvis tool %s %s -> %s",
+                "ultron tool %s %s -> %s",
                 fn.get("name"),
                 json.dumps(args)[:200],
                 result[:160].replace("\n", " "),
@@ -996,20 +996,25 @@ class _ReplyRequest(BaseModel):
     messages: list[dict[str, Any]]
 
 
-jarvis_router = APIRouter()
+ultron_router = APIRouter()
 
 # CSRF guard (OWASP A01): this endpoint reads mail and can send an approved
 # draft, so a random website the user visits must not be able to drive it with
 # background requests. Browsers always send Origin on cross-site POSTs; only the
-# Jarvis UI's origins are accepted, and only as JSON (forces a CORS preflight).
+# Ultron UI's origins are accepted, and only as JSON (forces a CORS preflight).
 # The HUD moves off 5173 when another app holds it (the desktop launcher tries
 # 5173-5182), so all of those local ports are the UI's; nothing remote is.
+# A pinned ULTRON_HUD_PORT narrows it to that one port, so another local app's
+# UI (e.g. a dev server on 5173) can't drive Ultron.
+_HUD_PORT = os.environ.get("ULTRON_HUD_PORT", "")
 _HUD_ORIGINS = ",".join(
-    f"http://{h}:{p}" for h in ("127.0.0.1", "localhost") for p in range(5173, 5183)
+    f"http://{h}:{p}"
+    for h in ("127.0.0.1", "localhost")
+    for p in ([int(_HUD_PORT)] if _HUD_PORT.isdigit() else range(5173, 5183))
 )
 _ALLOWED_ORIGINS = {
     o.strip()
-    for o in os.environ.get("JARVIS_ALLOWED_ORIGINS", _HUD_ORIGINS).split(",")
+    for o in os.environ.get("ULTRON_ALLOWED_ORIGINS", _HUD_ORIGINS).split(",")
     if o.strip()
 }
 
@@ -1018,7 +1023,7 @@ _LOCAL_HOSTS = {"127.0.0.1", "localhost", "[::1]"}
 
 
 def _check(request: Request, json_body: bool = False) -> None:
-    """CSRF + DNS-rebinding guard for every Jarvis route.
+    """CSRF + DNS-rebinding guard for every Ultron route.
 
     A foreign Origin is refused (CSRF). The Host header must be this PC:
     a DNS-rebinding page would send its own domain as Host, and same-origin
@@ -1038,23 +1043,23 @@ def _check(request: Request, json_body: bool = False) -> None:
         raise HTTPException(status_code=415, detail="JSON required")
 
 
-@jarvis_router.get("/v1/jarvis/apps")
-def jarvis_apps(request: Request, day: str = "today") -> dict[str, Any]:
+@ultron_router.get("/v1/ultron/apps")
+def ultron_apps(request: Request, day: str = "today") -> dict[str, Any]:
     _check(request)
     from ultron.server import app_tracker
 
     return app_tracker.usage(day, 5)
 
 
-@jarvis_router.post("/v1/jarvis/reply")
-def jarvis_reply(req: _ReplyRequest, request: Request) -> dict[str, Any]:
+@ultron_router.post("/v1/ultron/reply")
+def ultron_reply(req: _ReplyRequest, request: Request) -> dict[str, Any]:
     _check(request, json_body=True)
     text, pending = reply(req.conversation_id, req.messages)
     return {"text": text, "draft_pending": pending}
 
 
-@jarvis_router.post("/v1/jarvis/reply/stream")
-def jarvis_reply_stream(req: _ReplyRequest, request: Request) -> StreamingResponse:
+@ultron_router.post("/v1/ultron/reply/stream")
+def ultron_reply_stream(req: _ReplyRequest, request: Request) -> StreamingResponse:
     """Plain-text stream of the answer, so speech can start on the first sentence."""
     _check(request, json_body=True)
 
@@ -1062,7 +1067,7 @@ def jarvis_reply_stream(req: _ReplyRequest, request: Request) -> StreamingRespon
         try:
             yield from reply_stream(req.conversation_id, req.messages)
         except Exception as exc:
-            logger.warning("Jarvis stream failed: %s", exc)
+            logger.warning("Ultron stream failed: %s", exc)
             yield " Sorry, something went wrong there."
 
     return StreamingResponse(
@@ -1076,8 +1081,8 @@ class _SpeakRequest(BaseModel):
     text: str = Field(max_length=1500)
 
 
-@jarvis_router.post("/v1/jarvis/speak")
-def jarvis_speak(req: _SpeakRequest, request: Request) -> Response:
+@ultron_router.post("/v1/ultron/speak")
+def ultron_speak(req: _SpeakRequest, request: Request) -> Response:
     """Ultron's voice for the HUD: Edge neural voice + metallic effect, as WAV."""
     _check(request, json_body=True)
     from ultron import ultron_voice
@@ -1094,14 +1099,14 @@ def jarvis_speak(req: _SpeakRequest, request: Request) -> Response:
     )
 
 
-@jarvis_router.get("/v1/jarvis/actions")
-def jarvis_actions(request: Request, limit: int = 100) -> dict[str, Any]:
+@ultron_router.get("/v1/ultron/actions")
+def ultron_actions(request: Request, limit: int = 100) -> dict[str, Any]:
     _check(request)
     return {"actions": recent_actions(limit)}
 
 
-@jarvis_router.get("/v1/jarvis/bugbounty")
-def jarvis_bugbounty(request: Request) -> dict[str, Any]:
+@ultron_router.get("/v1/ultron/bugbounty")
+def ultron_bugbounty(request: Request) -> dict[str, Any]:
     """Active bug-bounty session and its findings, for the HUD panel. Read-only."""
     _check(request)
     from ultron.server import bugbounty
@@ -1109,8 +1114,8 @@ def jarvis_bugbounty(request: Request) -> dict[str, Any]:
     return bugbounty.summary()
 
 
-@jarvis_router.get("/v1/jarvis/events")
-def jarvis_events(
+@ultron_router.get("/v1/ultron/events")
+def ultron_events(
     request: Request, client: str = "hud", listening: bool = False
 ) -> dict[str, Any]:
     """Reminders / morning brief waiting to be spoken. The HUD reports when it
@@ -1186,7 +1191,7 @@ if __name__ == "__main__":  # quick self-check of the confirmation rules
         f"{name} {json.dumps(args, sort_keys=True)}"
     )
     routes = {
-        "Jarvis, what's the time?": "It's",
+        "Ultron, what's the time?": "It's",
         "set volume to 40%": 'media_control {"action": "set_volume", "level": 40}',
         "volume down please": 'media_control {"action": "volume_down"}',
         "Next song.": 'media_control {"action": "next"}',

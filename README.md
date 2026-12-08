@@ -42,14 +42,14 @@ Most "personal" assistants send every word you say to someone else's server and 
 ## Features
 
 - 🎙️ **Hands-free voice.** Offline "Ultron" wake word + faster-whisper speech-to-text, a deep metallic voice (Edge neural TTS, or fully offline SAPI).
-- 🔴 **Floating orb + holographic HUD.** An always-on-top neural orb on your desktop, and a full-screen sci-fi HUD with live transcript at `/jarvis`.
+- 🔴 **Floating orb + holographic HUD.** An always-on-top neural orb on your desktop, and a full-screen sci-fi HUD with live transcript at `/ultron`.
 - ⚡ **Sub-second replies.** Instant local path for time, volume, media, brightness, lock and app launching (~0.1 s, no model call). Cloud replies stream sentence by sentence.
 - 🆓 **Free cloud brain.** NVIDIA Nemotron + OpenRouter `:free` models through [OmniRoute](https://github.com/cheaper-inference/OmniRoute), with automatic fallback between them.
 - 🏠 **Local fallback.** Any [Ollama](https://ollama.com) model (default `qwen3.5:2b`, runs on a 4 GB GPU).
 - 🧰 **Real tools.** Weather, web search, reminders + morning brief, Google Calendar, Gmail (read + draft), memory, files, clipboard, media keys, open/close apps, browser automation, "what's on my screen".
 - 📱 **Telegram bot.** Text or voice notes in, voice replies out, locked to your own chat.
 - 🛡️ **Safety built in.** Secret/OTP/card redaction before anything reaches a model, approval gates on side effects, an action log, CSRF + DNS-rebinding protection.
-- 🧪 **The whole OpenJarvis framework.** Agents, skills, presets, memory backends, evals and the learning loop are all still here via the `jarvis` CLI.
+- 🧪 **The whole OpenJarvis framework.** Agents, skills, presets, memory backends, evals and the learning loop are all still here via the `ultron` CLI.
 
 ---
 
@@ -109,7 +109,7 @@ Drop `--group desktop-native` if you do not have Rust installed; everything stil
    ollama run qwen3.5:2b "Say hi in five words"
    ```
 
-Want a different local model? Pull it and set `OMNIROUTE_LOCAL_FALLBACK=<model>` (step 5). The same model is used for "what's on my screen" unless you set `JARVIS_VISION_MODEL`.
+Want a different local model? Pull it and set `OMNIROUTE_LOCAL_FALLBACK=<model>` (step 5). The same model is used for "what's on my screen" unless you set `ULTRON_VISION_MODEL`.
 
 **Fully offline?** Skip steps 3–4. Ultron answers from Ollama whenever OmniRoute is unreachable. Expect slower replies (≈2–3 s to first word on a mid-range GPU vs. under 1 s on the cloud).
 
@@ -145,7 +145,7 @@ OmniRoute is a local OpenAI-compatible gateway. Ultron sends every chat to it, a
 
 2. Open the dashboard at **http://127.0.0.1:20128**.
 3. Under providers, add **NVIDIA** with your `nvapi-…` key, and **OpenRouter** with your `sk-or-…` key if you have one.
-4. Create a **combo** named exactly **`jarvis-free`** and add models in this order:
+4. Create a **combo** named exactly **`ultron-free`** and add models in this order:
    1. an NVIDIA Nemotron model (fast "lightning"/"nano" variants first, bigger ones second)
    2. one or two OpenRouter `:free` models
 5. Keep client API-key auth **off** for local use. Ultron calls OmniRoute from the same machine without a key.
@@ -166,7 +166,7 @@ NVIDIA_API_KEY=nvapi-xxxxxxxx
 OPENROUTER_API_KEY=sk-or-xxxxxxxx
 
 # Optional: your name. Swapped in on THIS PC only, never sent to a cloud model.
-JARVIS_CREATOR=YourName
+ULTRON_CREATOR=YourName
 
 # Optional: Telegram bot (get a token from @BotFather)
 TELEGRAM_BOT_TOKEN=
@@ -179,7 +179,7 @@ GMAIL_APP_PASSWORD=
 GOOGLE_CALENDAR_ICS=
 
 # Optional tuning
-JARVIS_HOME_CITY=
+ULTRON_HOME_CITY=
 OMNIROUTE_LOCAL_FALLBACK=qwen3.5:2b
 ```
 
@@ -187,7 +187,7 @@ Then set the model in `~/.openjarvis/config.toml`:
 
 ```toml
 [intelligence]
-default_model = "jarvis-free"
+default_model = "ultron-free"
 ```
 
 ---
@@ -197,18 +197,18 @@ default_model = "jarvis-free"
 **Windows (desktop app with the orb):**
 
 ```powershell
-.venv\Scripts\pythonw.exe -m ultron.jarvis_desktop --open
+.venv\Scripts\pythonw.exe -m ultron.ultron_desktop --open
 ```
 
-or double-click **`Start Jarvis.cmd`**. This starts OmniRoute and the Ultron server hidden, shows the tray icon and floating orb, and opens the HUD. Right-click the orb or tray icon for options (mute mic, private offline voice, quit).
+or double-click **`Start Ultron.cmd`**. This starts OmniRoute and the Ultron server hidden, shows the tray icon and floating orb, and opens the HUD. Right-click the orb or tray icon for options (mute mic, private offline voice, quit).
 
 **Any OS (server + HUD in the browser):**
 
 ```bash
-uv run jarvis gui
+uv run ultron gui
 ```
 
-Then open **http://localhost:5173/jarvis**.
+Then open **http://localhost:5173/ultron**.
 
 **Talk to it:** say **"Ultron"**, then your question. Or click the core in the HUD.
 
@@ -225,7 +225,7 @@ Then open **http://localhost:5173/jarvis**.
 | Empty replies from Nemotron | Leave `OMNIROUTE_REASONING` unset (default `none`). Reasoning mode spends the whole reply on hidden thinking. |
 | Provider keys "expired" after restart | Set a fixed `STORAGE_ENCRYPTION_KEY` in `~/.omniroute/.env` and re-enter the keys once. |
 | Slow first local reply | Normal: the model loads into memory once (10–20 s), then stays warm. |
-| `jarvis gui` won't start after an update | Close any open `jarvis chat` window (it locks `jarvis.exe`) and run `uv sync` again. |
+| `ultron gui` won't start after an update | Close any open `ultron chat` window (it locks `ultron.exe`) and run `uv sync` again. |
 
 Logs: `~/.openjarvis/desktop.log` (orb) and `~/.openjarvis/server.log` (server).
 
@@ -246,13 +246,13 @@ Full write-up: [SECURITY-ASSESSMENT.md](SECURITY-ASSESSMENT.md). Found a vulnera
 
 ## The framework underneath
 
-Everything from OpenJarvis is still available through the `jarvis` CLI:
+Everything from OpenJarvis is still available through the `ultron` CLI:
 
 ```bash
-uv run jarvis                     # chat in the terminal
-uv run jarvis init --preset deep-research --force
-uv run jarvis ask "Summarize this repo"
-uv run jarvis doctor              # check your setup
+uv run ultron                     # chat in the terminal
+uv run ultron init --preset deep-research --force
+uv run ultron ask "Summarize this repo"
+uv run ultron doctor              # check your setup
 ```
 
 Presets (`morning-digest-*`, `deep-research`, `code-assistant`, `scheduled-monitor`, `chat-simple`), skills, memory, agents and evals are documented in [`docs/`](docs/).
@@ -282,7 +282,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md). Good first contributions: new wake-word 
 
 **Is my voice sent to the cloud?** No. The wake word and speech-to-text run locally. Only the text of your question goes to the cloud model, and only if you configured one.
 
-**Why "Ultron" and not "Jarvis"?** Same idea, villain-red aesthetic. Internal module names (`openjarvis`, `/v1/jarvis/*`) are kept so upstream updates still merge cleanly.
+**Why "Ultron"?** A villain-red take on the personal assistant. The `openjarvis` import name is kept so upstream updates still merge cleanly.
 
 ---
 

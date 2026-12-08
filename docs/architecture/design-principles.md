@@ -103,9 +103,9 @@ Cloud engines (OpenAI, Anthropic, Google) are available through the optional `cl
 
 ```python
 # This works without any network connection
-from ultron import Jarvis
+from ultron import Ultron
 
-j = Jarvis(engine_key="ollama")  # Local Ollama server
+j = Ultron(engine_key="ollama")  # Local Ollama server
 response = j.ask("Hello")
 ```
 
@@ -134,10 +134,10 @@ The `recommend_engine()` function maps hardware to engines:
 | AMD datacenter (MI300, MI325, MI350, MI355) | `vllm` (high throughput) |
 | AMD consumer | `lemonade` (AMD GPU/NPU support) |
 
-This recommendation is written to `config.toml` during `jarvis init` and used as the default engine:
+This recommendation is written to `config.toml` during `ultron init` and used as the default engine:
 
 ```bash
-jarvis init --force
+ultron init --force
 # Detects hardware, writes ~/.openjarvis/config.toml with:
 # [engine]
 # default = "vllm"  # (for A100)
@@ -177,8 +177,8 @@ The `instrumented_generate()` wrapper handles all telemetry transparently:
 The `TelemetryAggregator` provides read-only queries over stored records:
 
 ```bash
-jarvis telemetry stats          # Aggregated statistics
-jarvis telemetry export --json  # Export all records
+ultron telemetry stats          # Aggregated statistics
+ultron telemetry export --json  # Export all records
 ```
 
 !!! note "Telemetry is best-effort"
@@ -190,12 +190,12 @@ jarvis telemetry export --json  # Export all records
 
 ## 6. Python-First
 
-Ultron provides a **clean Python API** through the `Jarvis` class. There is no framework lock-in -- the SDK is a standard Python package with dataclass-based types and no required web framework.
+Ultron provides a **clean Python API** through the `Ultron` class. There is no framework lock-in -- the SDK is a standard Python package with dataclass-based types and no required web framework.
 
 ```python
-from ultron import Jarvis
+from ultron import Ultron
 
-j = Jarvis()
+j = Ultron()
 response = j.ask("Hello")
 
 # Full control
@@ -228,7 +228,7 @@ Design choices that support this principle:
 
 ## 7. OpenAI-Compatible
 
-The API server (`jarvis serve`) implements the **OpenAI chat completions API format**, making Ultron a drop-in replacement for OpenAI in existing applications.
+The API server (`ultron serve`) implements the **OpenAI chat completions API format**, making Ultron a drop-in replacement for OpenAI in existing applications.
 
 Supported endpoints:
 

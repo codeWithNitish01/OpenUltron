@@ -71,14 +71,14 @@ def _is_control_token_only_args(raw_args: Any) -> bool:
 
 
 def _default_num_ctx() -> int:
-    """Default context window (tokens). Override with ``JARVIS_NUM_CTX``.
+    """Default context window (tokens). Override with ``ULTRON_NUM_CTX``.
 
     Raised above Ollama's 4k default so an image (which costs many tokens)
     plus a real conversation fit. 16k is comfortable for small models on a
     typical consumer GPU.
     """
     try:
-        return int(os.environ.get("JARVIS_NUM_CTX", "16384"))
+        return int(os.environ.get("ULTRON_NUM_CTX", "16384"))
     except ValueError:
         return 16384
 
@@ -100,12 +100,12 @@ def _ollama_request_options(
         options["num_ctx"] = _default_num_ctx()
     if kwargs.get("num_gpu") is not None:
         options["num_gpu"] = int(kwargs["num_gpu"])
-    elif os.environ.get("JARVIS_NUM_GPU"):
+    elif os.environ.get("ULTRON_NUM_GPU"):
         # Layers to offload to the GPU (large value = all). Lets the API
-        # server match `jarvis chat`'s "-1 = all layers" when Ollama's own
+        # server match `ultron chat`'s "-1 = all layers" when Ollama's own
         # estimate would otherwise split the model onto the CPU.
         try:
-            options["num_gpu"] = int(os.environ["JARVIS_NUM_GPU"])
+            options["num_gpu"] = int(os.environ["ULTRON_NUM_GPU"])
         except ValueError:
             pass
     return options

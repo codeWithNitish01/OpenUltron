@@ -1,4 +1,4 @@
-"""``jarvis gui`` — start and open the local graphical interface."""
+"""``ultron gui`` — start and open the local graphical interface."""
 
 from __future__ import annotations
 
@@ -487,7 +487,7 @@ def gui(frontend_port: int, api_port: int, no_server: bool, no_browser: bool) ->
     _check_frontend_port(frontend_port)
     _ensure_frontend_dependencies(frontend, npm)
 
-    # `jarvis start` exits non-zero when a daemon is already registered, so
+    # `ultron start` exits non-zero when a daemon is already registered, so
     # without this a perfectly healthy API turned into the misleading "Could
     # not start the Ultron API server." Adopt it instead.
     if not no_server and _api_healthy(api_port):
@@ -516,7 +516,7 @@ def gui(frontend_port: int, api_port: int, no_server: bool, no_browser: bool) ->
                 "run",
                 "--extra",
                 "desktop",
-                "jarvis",
+                "ultron",
                 "start",
                 "--port",
                 str(api_port),
@@ -566,7 +566,8 @@ def gui(frontend_port: int, api_port: int, no_server: bool, no_browser: bool) ->
                     handlers[signum] = previous
         owner.register()
         if not _wait_for_port(
-            process, "127.0.0.1", frontend_port, on_poll=owner.refresh
+            # Cold vite at login (next to OmniRoute + server start) can need >20 s.
+            process, "127.0.0.1", frontend_port, on_poll=owner.refresh, timeout=90
         ):
             raise click.ClickException(
                 "The graphical frontend did not start on the requested port."
@@ -600,7 +601,7 @@ def gui(frontend_port: int, api_port: int, no_server: bool, no_browser: bool) ->
                 "[red]The API server stopped or failed to start; "
                 "shutting down the frontend.[/red]\n"
                 f"  Check {DEFAULT_CONFIG_DIR / 'server.log'}, "
-                f"then run 'jarvis gui' again."
+                f"then run 'ultron gui' again."
             )
             raise SystemExit(1)
     except KeyboardInterrupt:

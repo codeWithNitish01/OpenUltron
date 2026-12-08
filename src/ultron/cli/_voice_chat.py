@@ -27,7 +27,7 @@ _LOCAL_TTS_BACKENDS = frozenset({"kokoro"})
 
 # Backend selection is shared with the API server and lives in
 # ultron.speech._tts_discovery. Importing that at module level would pull
-# the whole speech stack -- numpy included -- into every `jarvis` invocation,
+# the whole speech stack -- numpy included -- into every `ultron` invocation,
 # which tests/cli/test_cli.py guards against, so these aliases resolve lazily.
 _LAZY_TTS_NAMES = {
     "_TTS_BACKEND_ORDER": "TTS_BACKEND_ORDER",

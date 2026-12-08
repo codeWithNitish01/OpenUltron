@@ -31,14 +31,14 @@ describe('buildWsUrl', () => {
     localStorage.setItem(
       SETTINGS_KEY,
       JSON.stringify({
-        apiUrl: 'https://jarvis.example.com:8443',
+        apiUrl: 'https://ultron.example.com:8443',
         apiKey: 'secret+/=',
       }),
     );
 
     const url = new URL(buildWsUrl('agent/one'));
 
-    expect(url.origin).toBe('wss://jarvis.example.com:8443');
+    expect(url.origin).toBe('wss://ultron.example.com:8443');
     expect(url.pathname).toBe('/v1/agents/events');
     expect(url.searchParams.get('agent_id')).toBe('agent/one');
     expect(url.searchParams.has('token')).toBe(false);

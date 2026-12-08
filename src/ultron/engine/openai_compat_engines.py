@@ -50,7 +50,7 @@ class OpenAICompatEngine(_OpenAICompatibleEngine):
     """Generic engine for an explicitly-provided OpenAI-compatible endpoint.
 
     Deliberately NOT registered in ``EngineRegistry``: it is only ever
-    constructed with an explicit host (e.g. ``jarvis eval --base-url``), so
+    constructed with an explicit host (e.g. ``ultron eval --base-url``), so
     registering it would just add a useless localhost discovery probe and
     interact with the per-test registry wipe.
     """
@@ -71,7 +71,7 @@ class OmniRouteEngine(_OpenAICompatibleEngine):
     OmniRoute's ``/v1/models`` needs an OmniRoute client key even when
     ``REQUIRE_API_KEY=false`` lets ``/v1/chat/completions`` through, so this
     engine advertises the combos named in ``OMNIROUTE_MODELS`` (default
-    ``jarvis-free``) instead of listing, and probes the dashboard for health.
+    ``ultron-free``) instead of listing, and probes the dashboard for health.
     OmniRoute itself handles fallback across the combo's models.
     """
 
@@ -82,7 +82,7 @@ class OmniRouteEngine(_OpenAICompatibleEngine):
     def list_models(self) -> list[str]:
         import os
 
-        raw = os.environ.get("OMNIROUTE_MODELS", "jarvis-free")
+        raw = os.environ.get("OMNIROUTE_MODELS", "ultron-free")
         return [m.strip() for m in raw.split(",") if m.strip()]
 
     def health(self) -> bool:

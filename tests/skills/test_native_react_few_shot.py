@@ -71,7 +71,7 @@ class TestReactSystemPromptPlaceholder:
 class TestSystemBuilderCapturesFewShot:
     def test_skill_manager_examples_stored_on_system(self, tmp_path):
         """SystemBuilder.build() pulls examples from SkillManager and
-        stashes them on the JarvisSystem instance for _run_agent to
+        stashes them on the UltronSystem instance for _run_agent to
         forward to tool-using agents."""
 
         from ultron.skills.manager import SkillManager
@@ -115,7 +115,7 @@ class TestRunAgentForwardsExamples:
         from unittest.mock import patch
 
         from ultron.agents._stubs import AgentResult
-        from ultron.system import JarvisSystem
+        from ultron.system import UltronSystem
 
         captured_kwargs: dict = {}
 
@@ -128,8 +128,8 @@ class TestRunAgentForwardsExamples:
             def run(self, query, context=None, **kw):
                 return AgentResult(content="ok", turns=1)
 
-        # Build a minimal JarvisSystem with the captured examples
-        system = JarvisSystem.__new__(JarvisSystem)
+        # Build a minimal UltronSystem with the captured examples
+        system = UltronSystem.__new__(UltronSystem)
         system.config = MagicMock()
         system.config.intelligence.temperature = 0.0
         system.config.intelligence.max_tokens = 100

@@ -188,7 +188,7 @@ class TestBuildManagedSystemPrompt:
         )
 
         soul = tmp_path / "SOUL.md"
-        soul.write_text("You are Jarvis, a meticulous local-first assistant.")
+        soul.write_text("You are Ultron, a meticulous local-first assistant.")
         # Other persona files point at non-existent paths — only SOUL is set.
         return SimpleNamespace(
             memory_files=MemoryFilesConfig(soul_path=str(soul)),
@@ -224,7 +224,7 @@ class TestBuildManagedSystemPrompt:
     def test_matches_cli_builder_output(self, tmp_path):
         """Parity check: the helper produces exactly what a directly-
         constructed SystemPromptBuilder produces (same path the CLI uses),
-        so streaming chat and `jarvis ask` assemble the prompt identically.
+        so streaming chat and `ultron ask` assemble the prompt identically.
         """
         from ultron.core.config import MemoryFilesConfig, SystemPromptConfig
         from ultron.prompt.builder import SystemPromptBuilder

@@ -19,7 +19,7 @@ python examples/daily_digest/daily_digest.py --topics "finance,crypto" \
 
 ## How It Works
 
-The script creates a `Jarvis` instance configured with the `orchestrator` agent
+The script creates a `Ultron` instance configured with the `orchestrator` agent
 and two tools:
 
 - **web_search** -- searches the web for current news on each topic

@@ -30,10 +30,10 @@ if [[ -z "${ANTHROPIC_API_KEY:-}" ]]; then
     exit 2
 fi
 
-if ! command -v jarvis >/dev/null 2>&1; then
-    echo "error: 'jarvis' CLI not found on PATH" >&2
+if ! command -v ultron >/dev/null 2>&1; then
+    echo "error: 'ultron' CLI not found on PATH" >&2
     echo "  install with: pip install -e '.[inference-cloud]'" >&2
     exit 3
 fi
 
-exec jarvis chat --engine cloud --model "$MODEL" "$@"
+exec ultron chat --engine cloud --model "$MODEL" "$@"

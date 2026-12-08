@@ -110,7 +110,7 @@ class TestKnowledgeSearchTool:
     def test_no_store_falls_back_to_default_store(self, tmp_path, monkeypatch):
         """Built with no arguments, the tool searches the default store.
 
-        The server, ``jarvis ask`` and the SDK instantiate registry tools
+        The server, ``ultron ask`` and the SDK instantiate registry tools
         without arguments, while Data Sources and uploads write to the
         default ``KnowledgeStore()``. The tool used to answer "No knowledge
         store configured." although the documents were there.

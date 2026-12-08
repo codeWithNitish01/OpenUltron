@@ -196,7 +196,7 @@ def create_app(
     channel_bridge:
         Optional channel bridge for multi-platform messaging.
     config:
-        Optional JarvisConfig for other settings.
+        Optional UltronConfig for other settings.
     """
     original_engine = engine
     security_enabled = config is not None and getattr(
@@ -212,7 +212,7 @@ def create_app(
             for primitive in (capability_policy, rate_limiter, audit_logger)
         ):
             # Programmatic factory callers must receive the same config-driven
-            # enforcement as ``jarvis serve``. Explicitly injected primitives
+            # enforcement as ``ultron serve``. Explicitly injected primitives
             # remain authoritative; only missing pieces are derived.
             from ultron.security import setup_security
 
@@ -483,9 +483,9 @@ def create_app(
     app.include_router(research_router)
     app.include_router(analytics_router)
     from ultron.server import app_tracker, assistant_tools
-    from ultron.server.jarvis_brain import jarvis_router
+    from ultron.server.ultron_brain import ultron_router
 
-    app.include_router(jarvis_router)
+    app.include_router(ultron_router)
     app_tracker.start()  # Windows app-usage sampler (app names only, local DB)
     assistant_tools.start()  # reminders + daily morning brief
     include_all_routes(app)

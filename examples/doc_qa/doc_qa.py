@@ -56,7 +56,7 @@ def main() -> None:
     args = parser.parse_args()
 
     try:
-        from ultron import Jarvis
+        from ultron import Ultron
     except ImportError:
         print(
             "Error: openjarvis is not installed. "
@@ -71,10 +71,10 @@ def main() -> None:
     print("-" * 60)
 
     try:
-        j = Jarvis(model=args.model, engine_key=args.engine)
+        j = Ultron(model=args.model, engine_key=args.engine)
     except Exception as exc:
         print(
-            f"Error: could not initialize Jarvis -- {exc}\n\n"
+            f"Error: could not initialize Ultron -- {exc}\n\n"
             "Make sure your engine is running. For Ollama:\n"
             "  ollama serve\n"
             "  ollama pull qwen3:8b\n\n"

@@ -19,7 +19,7 @@ def ask_analytics_consent(host: str | None = None) -> bool:
         "environment metadata, and a random installation ID.\n"
         "Recipient: the Ultron team's PostHog analytics endpoint.\n"
         "Privacy details: https://codeWithNitish01.github.io/OpenUltron/telemetry/\n"
-        "You can disable sharing later: jarvis config set analytics.enabled false\n"
+        "You can disable sharing later: ultron config set analytics.enabled false\n"
         "(then restart the server and reload the app).\n"
         "Declining does not change Ultron functionality.",
         err=True,

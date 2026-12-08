@@ -1,4 +1,4 @@
-"""``jarvis bench`` — run inference benchmarks."""
+"""``ultron bench`` — run inference benchmarks."""
 
 from __future__ import annotations
 

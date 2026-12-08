@@ -1,4 +1,4 @@
-"""Jarvis Direct backend — engine-level inference for local and cloud models."""
+"""Ultron Direct backend — engine-level inference for local and cloud models."""
 
 from __future__ import annotations
 
@@ -9,14 +9,14 @@ from ultron.evals.backends._commit_util import openjarvis_commit
 from ultron.evals.core.backend import InferenceBackend
 
 
-class JarvisDirectBackend(InferenceBackend):
+class UltronDirectBackend(InferenceBackend):
     """Direct engine inference via SystemBuilder.
 
     Works for both local models (Ollama, vLLM, etc.) and cloud models
     (OpenAI, Anthropic, Google) via the CloudEngine.
     """
 
-    backend_id = "jarvis-direct"
+    backend_id = "ultron-direct"
     framework_name = "openjarvis"
 
     def __init__(
@@ -144,4 +144,4 @@ class JarvisDirectBackend(InferenceBackend):
         self._system.close()
 
 
-__all__ = ["JarvisDirectBackend"]
+__all__ = ["UltronDirectBackend"]

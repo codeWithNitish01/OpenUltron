@@ -10,9 +10,9 @@ Ready-to-use patterns for the most common Ultron tasks. Each snippet is self-con
 ## Ask a Question (3 lines)
 
 ```python
-from ultron import Jarvis
+from ultron import Ultron
 
-with Jarvis() as j:
+with Ultron() as j:
     print(j.ask("What is the capital of France?"))
 ```
 
@@ -20,10 +20,10 @@ with Jarvis() as j:
 
 ```python
 import asyncio
-from ultron import Jarvis
+from ultron import Ultron
 
 async def main():
-    with Jarvis() as j:
+    with Ultron() as j:
         async for token in j.ask_stream("Tell me a story"):
             print(token, end="", flush=True)
 
@@ -33,9 +33,9 @@ asyncio.run(main())
 ## Agent with Tools (5 lines)
 
 ```python
-from ultron import Jarvis
+from ultron import Ultron
 
-with Jarvis() as j:
+with Ultron() as j:
     result = j.ask_full(
         "Search the web for the latest Python release",
         agent="orchestrator",
@@ -47,9 +47,9 @@ with Jarvis() as j:
 ## Memory: Index + Search (6 lines)
 
 ```python
-from ultron import Jarvis
+from ultron import Ultron
 
-with Jarvis() as j:
+with Ultron() as j:
     j.memory.index("./docs/", chunk_size=512)
     results = j.memory.search("deployment options")
     for r in results:
@@ -68,12 +68,12 @@ tools = ["web_search", "think", "file_read"]
 prompt = "Research the given topic and write a summary."
 ```
 
-Run with: `jarvis compose run research_assistant "quantum computing advances"`
+Run with: `ultron compose run research_assistant "quantum computing advances"`
 
 ## API Server (1 command)
 
 ```bash
-jarvis serve --port 8000 --engine ollama --model qwen3:8b
+ultron serve --port 8000 --engine ollama --model qwen3:8b
 ```
 
 Any OpenAI-compatible client works against this endpoint.
@@ -108,9 +108,9 @@ class MyTool(BaseTool):
 ## Multi-Model Routing (5 lines)
 
 ```python
-from ultron import Jarvis
+from ultron import Ultron
 
-j = Jarvis()
+j = Ultron()
 # Router automatically selects the best model per query
 simple = j.ask("What is 2+2?")            # routes to fast/cheap model
 complex = j.ask("Analyze this research paper...")  # routes to capable model
@@ -120,9 +120,9 @@ j.close()
 ## Human-in-the-Loop Confirmation (6 lines)
 
 ```python
-from ultron import Jarvis
+from ultron import Ultron
 
-with Jarvis() as j:
+with Ultron() as j:
     result = j.ask_full(
         "Delete old log files in /tmp",
         agent="orchestrator",

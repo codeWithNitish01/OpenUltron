@@ -1,4 +1,4 @@
-"""Jarvis Agent backend — agent-level inference with tool calling."""
+"""Ultron Agent backend — agent-level inference with tool calling."""
 
 from __future__ import annotations
 
@@ -10,14 +10,14 @@ from ultron.evals.backends._commit_util import openjarvis_commit
 from ultron.evals.core.backend import InferenceBackend
 
 
-class JarvisAgentBackend(InferenceBackend):
-    """Agent-level inference via SystemBuilder + JarvisSystem.ask().
+class UltronAgentBackend(InferenceBackend):
+    """Agent-level inference via SystemBuilder + UltronSystem.ask().
 
     Supports tool calling via the agent harness. Works for both local
     and cloud models.
     """
 
-    backend_id = "jarvis-agent"
+    backend_id = "ultron-agent"
     framework_name = "openjarvis"
 
     def __init__(
@@ -63,7 +63,7 @@ class JarvisAgentBackend(InferenceBackend):
         # creates a GpuMonitor when building the InstrumentedEngine.
         if gpu_metrics:
             builder._config.telemetry.gpu_metrics = True
-        # Override the agent's per-run turn budget. JarvisConfig.agent.max_turns
+        # Override the agent's per-run turn budget. UltronConfig.agent.max_turns
         # defaults to 10, which is too low for thinking/reasoning models on
         # multi-step agentic benchmarks (Trinity-Large hit the cap on 25/50
         # GAIA tasks before this was configurable per-eval).
@@ -220,4 +220,4 @@ class JarvisAgentBackend(InferenceBackend):
         self._system.close()
 
 
-__all__ = ["JarvisAgentBackend"]
+__all__ = ["UltronAgentBackend"]

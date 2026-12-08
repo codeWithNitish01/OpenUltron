@@ -1,4 +1,4 @@
-"""Jarvis assistant tools: memory, reminders, calendar, morning brief, screen
+"""Ultron assistant tools: memory, reminders, calendar, morning brief, screen
 reading, media/volume/brightness, files, clipboard, lock and power.
 
 Same interface as pc_control: TOOLS, NAMES, run(name, args, said) and
@@ -37,18 +37,19 @@ from urllib.parse import quote
 import httpx
 import tomllib
 
-from ultron.server.jarvis_safety import _lock, db, looks_secret
+from ultron.core.paths import get_config_dir
+from ultron.server.ultron_safety import _lock, db, looks_secret
 
 logger = logging.getLogger(__name__)
 # httpx logs every request URL at INFO; Telegram URLs contain the bot token.
 logging.getLogger("httpx").setLevel(logging.WARNING)
 
 LOCAL_URL = os.environ.get("OLLAMA_HOST", "http://localhost:11434").rstrip("/")
-VISION_MODEL = os.environ.get("JARVIS_VISION_MODEL", "qwen3.5:2b")
+VISION_MODEL = os.environ.get("ULTRON_VISION_MODEL", "qwen3.5:2b")
 # Loading the model takes ~17-50 s; kept loaded it answers in ~5 s. It holds
 # ~2.7 GB of the GPU's 4 GB while loaded. ponytail: "-1" (always loaded) by
-# default; set JARVIS_VISION_KEEP=30m to free the GPU for games after 30 idle minutes.
-VISION_KEEP: Any = os.environ.get("JARVIS_VISION_KEEP", "-1")
+# default; set ULTRON_VISION_KEEP=30m to free the GPU for games after 30 idle minutes.
+VISION_KEEP: Any = os.environ.get("ULTRON_VISION_KEEP", "-1")
 VISION_KEEP = (
     int(VISION_KEEP) if VISION_KEEP.lstrip("-").isdigit() else VISION_KEEP
 )  # Ollama wants -1 as a number
@@ -247,7 +248,7 @@ def _telegram(text: str) -> None:
     token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
     try:
         cfg = tomllib.loads(
-            (Path.home() / ".openjarvis" / "config.toml").read_text(encoding="utf-8")
+            (get_config_dir() / "config.toml").read_text(encoding="utf-8")
         )
         chats = str(
             cfg.get("channel", {}).get("telegram", {}).get("allowed_chat_ids", "")
@@ -278,7 +279,7 @@ def _kv(key: str, value: str | None = None) -> str | None:
 
 def _scheduler() -> None:
     """Fire due reminders and the daily morning brief (checked every 15 s)."""
-    brief_at = os.environ.get("JARVIS_BRIEF_TIME", "08:00")
+    brief_at = os.environ.get("ULTRON_BRIEF_TIME", "08:00")
     while True:
         try:
             with _lock, db() as con:
@@ -302,16 +303,16 @@ def _scheduler() -> None:
                 and _kv("brief_sent") != today
             ):
                 _kv("brief_sent", today)
-                from ultron.server import jarvis_brain
+                from ultron.server import ultron_brain
 
-                text, _ = jarvis_brain.reply(
+                text, _ = ultron_brain.reply(
                     "brief", [{"role": "user", "content": "Give me my morning brief."}]
                 )
-                text = jarvis_brain.persona(text)
+                text = ultron_brain.persona(text)
                 push_event("brief", text)
                 _telegram(f"☀️ {text}")
         except Exception:
-            logger.warning("Jarvis scheduler error", exc_info=True)
+            logger.warning("Ultron scheduler error", exc_info=True)
         time.sleep(15)
 
 
@@ -325,7 +326,7 @@ def _warm_vision() -> None:
                 "keep_alive": VISION_KEEP,
                 "options": {
                     "num_ctx": 8192,
-                    "num_gpu": int(os.environ.get("JARVIS_NUM_GPU", "999")),
+                    "num_gpu": int(os.environ.get("ULTRON_NUM_GPU", "999")),
                 },
             },
             timeout=180,
@@ -335,9 +336,9 @@ def _warm_vision() -> None:
 
 
 def start() -> None:
-    threading.Thread(target=_scheduler, name="jarvis-scheduler", daemon=True).start()
+    threading.Thread(target=_scheduler, name="ultron-scheduler", daemon=True).start()
     threading.Thread(
-        target=_warm_vision, name="jarvis-warm-vision", daemon=True
+        target=_warm_vision, name="ultron-warm-vision", daemon=True
     ).start()
 
 
@@ -415,7 +416,7 @@ def read_screen(question: str) -> str:
             "keep_alive": VISION_KEEP,
             "options": {
                 "num_ctx": 8192,
-                "num_gpu": int(os.environ.get("JARVIS_NUM_GPU", "999")),
+                "num_gpu": int(os.environ.get("ULTRON_NUM_GPU", "999")),
             },
             "messages": [
                 {
@@ -665,13 +666,13 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
         return f"I've opened '{title}' for {_nice(start)} in Google Calendar. Ask the user to click Save there."
 
     if name == "morning_brief":
-        from ultron.server import jarvis_brain
+        from ultron.server import ultron_brain
 
         brief: dict[str, Any] = {"date": f"{datetime.now():%A %d %B}"}
-        city = str(args.get("city") or os.environ.get("JARVIS_HOME_CITY", "")).strip()
+        city = str(args.get("city") or os.environ.get("ULTRON_HOME_CITY", "")).strip()
         parts = {
-            "weather": (lambda: jarvis_brain.get_weather(city)) if city else None,
-            "email": lambda: jarvis_brain.check_email(3),
+            "weather": (lambda: ultron_brain.get_weather(city)) if city else None,
+            "email": lambda: ultron_brain.check_email(3),
             "calendar": lambda: calendar_events("today"),
             "news": lambda: [
                 {"title": n.get("title"), "source": n.get("source")}

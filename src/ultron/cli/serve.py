@@ -1,4 +1,4 @@
-"""``jarvis serve`` — OpenAI-compatible API server."""
+"""``ultron serve`` — OpenAI-compatible API server."""
 
 from __future__ import annotations
 
@@ -69,7 +69,7 @@ def _inject_serve_tool_deps(
     memory_backend: object = None,
     channel_backend: object = None,
 ) -> None:
-    """Inject runtime dependencies into resolved ``jarvis serve`` tools."""
+    """Inject runtime dependencies into resolved ``ultron serve`` tools."""
     if not tools:
         return
     from ultron.system.builder import SystemBuilder
@@ -93,7 +93,7 @@ def _build_serve_tools(
     channel_backend: object = None,
     managed_mcp_tools: list | None = None,
 ) -> list:
-    """Instantiate configured tools for ``jarvis serve`` and wire dependencies."""
+    """Instantiate configured tools for ``ultron serve`` and wire dependencies."""
     import ultron.tools  # noqa: F401  # trigger registration
     from ultron.core.registry import ToolRegistry
     from ultron.tools._paths import file_tool_kwargs
@@ -529,7 +529,7 @@ def serve(
             channel_backend=channel_bridge,
         )
 
-        from ultron.system import JarvisSystem
+        from ultron.system import UltronSystem
 
         channel_agent = config.channel.default_agent or agent_key or "simple"
 
@@ -553,7 +553,7 @@ def serve(
             except Exception as exc:
                 logger.warning("Channel tools failed to load: %s", exc)
 
-        _wire_system = JarvisSystem(
+        _wire_system = UltronSystem(
             config=config,
             bus=bus,
             engine=engine,
@@ -646,7 +646,7 @@ def serve(
             # session_store/channel_backend from the system (see
             # AgentExecutor), all of which are wired here.
             from ultron.sessions.session import SessionStore
-            from ultron.system import JarvisSystem
+            from ultron.system import UltronSystem
             from ultron.tools._stubs import ToolExecutor
 
             _sched_session_store = None
@@ -676,7 +676,7 @@ def serve(
                 else None
             )
 
-            system = JarvisSystem(
+            system = UltronSystem(
                 config=config,
                 bus=bus,
                 engine=engine,

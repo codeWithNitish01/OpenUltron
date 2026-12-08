@@ -9,7 +9,7 @@ import pytest
 from click.testing import CliRunner
 
 from ultron.cli import cli
-from ultron.core.config import JarvisConfig, SkillSourceConfig
+from ultron.core.config import UltronConfig, SkillSourceConfig
 from ultron.skills.sources.github import GitHubResolver
 from ultron.skills.sources.hermes import HermesResolver
 from ultron.skills.sources.openclaw import OpenClawResolver
@@ -113,7 +113,7 @@ def test_cache_cannot_satisfy_missing_skill(resolver, tmp_path, monkeypatch):
 
 def test_update_does_not_claim_refresh_succeeded(resolver):
     cached_skill(resolver)
-    cfg = JarvisConfig()
+    cfg = UltronConfig()
     cfg.skills.sources = [SkillSourceConfig(source=resolver.name)]
     with (
         patch("subprocess.run", side_effect=failed_pull),

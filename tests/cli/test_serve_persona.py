@@ -1,4 +1,4 @@
-"""Regression: ``jarvis serve`` must wire the ``SystemPromptBuilder`` into the
+"""Regression: ``ultron serve`` must wire the ``SystemPromptBuilder`` into the
 agent it constructs, so SOUL.md / MEMORY.md / USER.md reach the model over HTTP.
 
 ``cli/ask.py`` (and ``cli/chat_cmd.py`` and the managed-agent executor) have
@@ -55,7 +55,7 @@ def test_serve_wires_persona_builder_into_served_agent(
     from ultron.agents.operative import OperativeAgent
     from ultron.agents.orchestrator import OrchestratorAgent
     from ultron.agents.simple import SimpleAgent
-    from ultron.core.config import JarvisConfig
+    from ultron.core.config import UltronConfig
     from ultron.core.registry import AgentRegistry
 
     # Persona file with a unique sentinel we can grep for in the built prompt.
@@ -72,7 +72,7 @@ def test_serve_wires_persona_builder_into_served_agent(
     if not AgentRegistry.contains(agent_name):
         AgentRegistry.register_value(agent_name, agent_classes[agent_name])
 
-    config = JarvisConfig()
+    config = UltronConfig()
     config.server.host = "127.0.0.1"
     config.server.port = 8123
     config.intelligence.default_model = "test-model"

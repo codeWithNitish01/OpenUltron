@@ -4,7 +4,7 @@
 
 **Goal:** Implement the v1 `cpu-pearl` mining provider — decoupled CPU mining for Apple Silicon (and any non-CUDA host where Pearl's pure-Rust miner builds), wrapping upstream `pearl_mining.mine()` and Pearl's `pearl-gateway` as subprocess.
 
-**Architecture:** New provider `CpuPearlProvider` in `src/ultron/mining/cpu_pearl.py`, registered as `"cpu-pearl"` via `MinerRegistry`. The provider's `start()` launches two subprocesses: (1) Pearl's `pearl-gateway` Python service (talks to user's `pearld`), and (2) a small Python miner-loop that polls gateway for `getMiningInfo`, calls `pearl_mining.mine()`, and submits via `submitPlainProof`. Reuses Spec A's `MiningProvider` ABC, `MinerRegistry`, sidecar at `~/.openjarvis/runtime/mining.json`, telemetry adapter, and CLI surface (`jarvis mine init|start|stop|status|doctor`) — all unchanged.
+**Architecture:** New provider `CpuPearlProvider` in `src/ultron/mining/cpu_pearl.py`, registered as `"cpu-pearl"` via `MinerRegistry`. The provider's `start()` launches two subprocesses: (1) Pearl's `pearl-gateway` Python service (talks to user's `pearld`), and (2) a small Python miner-loop that polls gateway for `getMiningInfo`, calls `pearl_mining.mine()`, and submits via `submitPlainProof`. Reuses Spec A's `MiningProvider` ABC, `MinerRegistry`, sidecar at `~/.openjarvis/runtime/mining.json`, telemetry adapter, and CLI surface (`ultron mine init|start|stop|status|doctor`) — all unchanged.
 
 **Tech Stack:** Python 3.10+, `py-pearl-mining` (Rust+PyO3), `miner-base` (PyTorch), `pearl-gateway` (Python+JSON-RPC), `subprocess.Popen`, pytest with `unittest.mock`, ruff. References Pearl repo (`pearl-research-labs/pearl`) at a pinned commit/tag stored in `mining/_constants.py`.
 
@@ -1517,7 +1517,7 @@ will fail because none of the packages exist there. Until publication, build
 locally:
 
 ```bash
-jarvis mine init    # OJ will detect the missing wheels and offer to build
+ultron mine init    # OJ will detect the missing wheels and offer to build
                     # via the build-from-pin path; takes ~3-5 minutes on
                     # first run, mostly compiling Rust
 ```
@@ -1533,19 +1533,19 @@ jarvis mine init    # OJ will detect the missing wheels and offer to build
 
 ```bash
 # start mining
-jarvis mine start
+ultron mine start
 
 # check live status
-jarvis mine status
+ultron mine status
 
 # capability matrix (great when something goes wrong)
-jarvis mine doctor
+ultron mine doctor
 
 # stop mining
-jarvis mine stop
+ultron mine stop
 
 # tail logs
-jarvis mine logs -f
+ultron mine logs -f
 ```
 
 ## Reading `mine doctor`
@@ -1553,7 +1553,7 @@ jarvis mine logs -f
 Each row is one check. `✓` means the check passed; `✗` shows the actionable fix.
 
 ```
-$ jarvis mine doctor
+$ ultron mine doctor
 Hardware
   GPU vendor          apple                            ✓
   Apple chip          M2 Max                           ✓
@@ -1592,7 +1592,7 @@ Session
 
 | Symptom | Likely cause | Fix |
 |---|---|---|
-| `mine doctor` says `Pearl Python packages not installed` | Wheels not built yet | Run `jarvis mine init` |
+| `mine doctor` says `Pearl Python packages not installed` | Wheels not built yet | Run `ultron mine init` |
 | `pearl-gateway` log shows `connection refused` to `http://localhost:44107` | `pearld` not running | Start `pearld` per Pearl's README |
 | `mine status` shows `last_error: gateway metrics unreachable` | `pearl-gateway` crashed | Check `~/.openjarvis/logs/mining/pearl-gateway.log` |
 | Build fails with `error: linker 'cc' not found` | Xcode CLT not installed | `xcode-select --install` |

@@ -11,7 +11,7 @@ import pytest
 from click.testing import CliRunner
 
 from ultron.cli import cli
-from ultron.core.config import JarvisConfig
+from ultron.core.config import UltronConfig
 from ultron.core.events import EventBus, EventType
 from ultron.core.types import ToolResult
 
@@ -34,7 +34,7 @@ def skill_cli(tmp_path):
 
     ToolRegistry.register_value("calculator", CalculatorTool)
     ToolRegistry.register_value("shell_exec", ShellExecTool)
-    cfg = JarvisConfig()
+    cfg = UltronConfig()
     cfg.security.audit_log_path = str(tmp_path / "audit.db")
     cfg.security.capabilities.enabled = True
     cfg.security.capabilities.default_deny = True

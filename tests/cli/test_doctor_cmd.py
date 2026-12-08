@@ -1,4 +1,4 @@
-"""Tests for ``jarvis doctor`` CLI command."""
+"""Tests for ``ultron doctor`` CLI command."""
 
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ from ultron.cli.doctor_cmd import (
     _check_speech_backend,
     _run_all_checks,
 )
-from ultron.core.config import JarvisConfig
+from ultron.core.config import UltronConfig
 from ultron.core.registry import EngineRegistry
 
 
@@ -164,7 +164,7 @@ class TestCheckEngineProbing:
 
     def test_full_doctor_health_checks_each_engine_once(self) -> None:
         """All engine/model checks share one health snapshot (#766)."""
-        config = JarvisConfig()
+        config = UltronConfig()
         config.intelligence.default_model = "model-a"
         config.intelligence.preferred_engine = "alpha"
         config.engine.default = "alpha"
@@ -229,7 +229,7 @@ class TestCheckDefaultModel:
         assert "auto" in result.message.lower()
 
     def test_mlx_catalog_model_is_checked_by_repo_id(self) -> None:
-        mock_config = JarvisConfig()
+        mock_config = UltronConfig()
         mock_config.intelligence.default_model = "qwen3.5:4b"
         mock_config.intelligence.preferred_engine = "mlx"
         mock_config.engine.default = "mlx"
@@ -364,7 +364,7 @@ def test_doctor_skips_off_device_clients_before_construction(host, cloud, should
 
     EngineRegistry.register_value("test-endpoint", Engine)
     with patch("ultron.cli.doctor_cmd._ensure_engines_imported"):
-        probes = _probe_engines(JarvisConfig())
+        probes = _probe_engines(UltronConfig())
     _check_models(probes)
     assert probes["test-endpoint"].skipped is (not should_probe)
     assert len(constructed) == int(should_probe)
@@ -387,7 +387,7 @@ def test_remote_opt_in_and_cli_flag(probe_remote):
         patch("ultron.cli.doctor_cmd._ensure_engines_imported"),
         patch("ultron.engine._discovery._make_engine", return_value=engine) as make,
     ):
-        probes = _probe_engines(JarvisConfig(), probe_remote=probe_remote)
+        probes = _probe_engines(UltronConfig(), probe_remote=probe_remote)
     assert make.call_count == int(probe_remote)
     assert engine.health.call_count == int(probe_remote)
     assert probes["cloud"].skipped is (not probe_remote)
@@ -401,7 +401,7 @@ def test_remote_opt_in_and_cli_flag(probe_remote):
 def test_default_model_on_skipped_engine_is_unchecked_not_missing():
     from ultron.cli.doctor_cmd import _EngineProbe
 
-    config = JarvisConfig()
+    config = UltronConfig()
     config.engine.default = "nim"
     config.intelligence.default_model = "vendor/model"
     with patch("ultron.cli.doctor_cmd.load_config", return_value=config):
@@ -426,7 +426,7 @@ def test_nim_environment_host_controls_preflight(monkeypatch, env_host):
         patch("ultron.cli.doctor_cmd._ensure_engines_imported"),
         patch("ultron.engine._discovery._make_engine", return_value=engine) as make,
     ):
-        _probe_engines(JarvisConfig())
+        _probe_engines(UltronConfig())
     assert make.call_count == int("localhost" in env_host)
 
 
@@ -441,12 +441,12 @@ def test_actual_endpoint_is_checked_again_and_errors_do_not_expose_secrets():
         patch("ultron.cli.doctor_cmd._ensure_engines_imported"),
         patch("ultron.engine._discovery._make_engine", return_value=engine),
     ):
-        probes = _probe_engines(JarvisConfig())
+        probes = _probe_engines(UltronConfig())
         assert probes["test"].skipped is True
         engine.health.assert_not_called()
         engine._host = "http://localhost:8000"
         engine.health.side_effect = RuntimeError("secret-access-token")
-        probes = _probe_engines(JarvisConfig())
+        probes = _probe_engines(UltronConfig())
     assert probes["test"].engine is engine  # still owned for cleanup
     output = str(_check_engines(probes))
     assert "RuntimeError" in output

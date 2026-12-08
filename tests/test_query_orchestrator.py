@@ -9,7 +9,7 @@ from unittest.mock import patch
 import pytest
 
 from ultron.agents._stubs import AgentResult
-from ultron.core.config import JarvisConfig
+from ultron.core.config import UltronConfig
 from ultron.core.events import EventBus
 from ultron.core.types import Message, Role
 from ultron.system import QueryOrchestrator
@@ -39,7 +39,7 @@ class _FakeEngine:
 class _FakeSystem:
     """Minimum surface QueryOrchestrator reads — no subsystems wired."""
 
-    config: JarvisConfig = field(default_factory=JarvisConfig)
+    config: UltronConfig = field(default_factory=UltronConfig)
     bus: EventBus = field(default_factory=EventBus)
     engine: Any = None
     engine_key: str = "fake"
@@ -79,7 +79,7 @@ class TestAskDirectEngineMode:
 
     def test_uses_config_defaults_when_omitted(self):
         engine = _FakeEngine({"content": ""})
-        config = JarvisConfig()
+        config = UltronConfig()
         config.intelligence.temperature = 0.42
         config.intelligence.max_tokens = 77
         system = _FakeSystem(config=config, engine=engine)

@@ -343,13 +343,13 @@ class TestGemmaCppDiscovery:
         assert _HOST_MAP["gemma_cpp"] is None
 
     def test_make_engine_passes_config(self) -> None:
-        from ultron.core.config import GemmaCppEngineConfig, JarvisConfig
+        from ultron.core.config import GemmaCppEngineConfig, UltronConfig
         from ultron.core.registry import EngineRegistry
         from ultron.engine._discovery import _make_engine
         from ultron.engine.gemma_cpp import GemmaCppEngine
 
         EngineRegistry.register_value("gemma_cpp", GemmaCppEngine)
-        config = JarvisConfig()
+        config = UltronConfig()
         config.engine.gemma_cpp = GemmaCppEngineConfig(
             model_path="/cfg/model.sbs",
             tokenizer_path="/cfg/tokenizer.spm",

@@ -14,7 +14,7 @@ from ultron.core.events import EventBus
 
 @dataclass(slots=True)
 class FakeSystem:
-    """Lightweight stand-in for JarvisSystem — just engine + model."""
+    """Lightweight stand-in for UltronSystem — just engine + model."""
 
     engine: FakeEngine
     model: str = "fake-model"

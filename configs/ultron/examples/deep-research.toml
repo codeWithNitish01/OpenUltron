@@ -2,12 +2,12 @@
 # Copy to ~/.openjarvis/config.toml
 #
 # First index your documents:
-#   jarvis memory index ./docs/
-#   jarvis memory index ~/Documents/papers/
+#   ultron memory index ./docs/
+#   ultron memory index ~/Documents/papers/
 #
 # Then ask complex questions:
-#   jarvis ask --agent deep_research "Summarize all emails about Project X"
-#   jarvis ask --agent deep_research "What meetings did I have with Alice last month?"
+#   ultron ask --agent deep_research "Summarize all emails about Project X"
+#   ultron ask --agent deep_research "What meetings did I have with Alice last month?"
 
 [engine]
 default = "ollama"

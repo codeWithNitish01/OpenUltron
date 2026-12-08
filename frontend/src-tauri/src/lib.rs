@@ -7,7 +7,7 @@ use tauri_plugin_autostart::MacosLauncher;
 use tokio::sync::Mutex;
 
 const OLLAMA_PORT: u16 = 11434;
-const JARVIS_PORT: u16 = 8000;
+const ULTRON_PORT: u16 = 8000;
 #[cfg(not(all(target_os = "windows", target_arch = "aarch64")))]
 const DESKTOP_UV_SYNC_COMMAND: &str =
     "uv sync --extra desktop --extra inference-cloud --extra inference-google --group desktop-native";
@@ -114,9 +114,9 @@ struct BootPlan {
     model_to_pull: Option<String>,
     /// Optional `(engine_key, bare_host)` override for a custom endpoint,
     /// e.g. `("lmstudio", "http://localhost:1234")`. Written into
-    /// ~/.openjarvis/config.toml so `jarvis serve` picks it up.
+    /// ~/.openjarvis/config.toml so `ultron serve` picks it up.
     engine_host: Option<(String, String)>,
-    /// Args appended after `uv run jarvis serve --port <port>`.
+    /// Args appended after `uv run ultron serve --port <port>`.
     serve_args: Vec<String>,
 }
 
@@ -160,7 +160,7 @@ fn boot_plan(cfg: &InferenceConfig, ram_gb: f64) -> BootPlan {
                 .clone()
                 .filter(|h| !h.is_empty())
                 .map(|h| (engine.clone(), h));
-            // `model` may be empty if the config is malformed; `jarvis serve`
+            // `model` may be empty if the config is malformed; `ultron serve`
             // surfaces a clear error then (there is no universal default model
             // for an arbitrary endpoint).
             let model = cfg.model.clone().unwrap_or_default();
@@ -393,7 +393,7 @@ fn project_root_near_executable(exe: &std::path::Path) -> Option<std::path::Path
 }
 
 // ---------------------------------------------------------------------------
-// BackendManager — owns the Ollama + Jarvis server child processes
+// BackendManager — owns the Ollama + Ultron server child processes
 // ---------------------------------------------------------------------------
 
 struct ChildHandle {
@@ -418,10 +418,10 @@ fn spawn_owned_child(cmd: &mut tokio::process::Command) -> std::io::Result<tokio
     cmd.spawn()
 }
 
-/// Rolling buffer holding the most recent ~16 KB of jarvis stderr.
+/// Rolling buffer holding the most recent ~16 KB of ultron stderr.
 ///
 /// Populated by a background drainer task spawned at boot so the pipe
-/// never fills and back-pressures `jarvis serve`; consumed by the boot
+/// never fills and back-pressures `ultron serve`; consumed by the boot
 /// path when surfacing failure messages.
 type StderrTail = Arc<Mutex<Vec<u8>>>;
 
@@ -429,8 +429,8 @@ const STDERR_TAIL_LIMIT: usize = 16 * 1024;
 
 struct BackendManager {
     ollama: Option<ChildHandle>,
-    jarvis: Option<ChildHandle>,
-    jarvis_stderr_tail: StderrTail,
+    ultron: Option<ChildHandle>,
+    ultron_stderr_tail: StderrTail,
     boot_task: Option<tauri::async_runtime::JoinHandle<()>>,
 }
 
@@ -438,8 +438,8 @@ impl Default for BackendManager {
     fn default() -> Self {
         Self {
             ollama: None,
-            jarvis: None,
-            jarvis_stderr_tail: Arc::new(Mutex::new(Vec::new())),
+            ultron: None,
+            ultron_stderr_tail: Arc::new(Mutex::new(Vec::new())),
             boot_task: None,
         }
     }
@@ -454,10 +454,10 @@ impl BackendManager {
             // not-yet-registered child and cannot write config after reset.
             let _ = task.await;
         }
-        if let Some(ref mut h) = self.jarvis {
+        if let Some(ref mut h) = self.ultron {
             h.kill().await;
         }
-        self.jarvis = None;
+        self.ultron = None;
         if let Some(ref mut h) = self.ollama {
             h.kill().await;
         }
@@ -576,29 +576,29 @@ async fn endpoint_reachable(host: &str, timeout: Duration) -> bool {
     false
 }
 
-/// Outcome of waiting for `jarvis serve` to become healthy.
+/// Outcome of waiting for `ultron serve` to become healthy.
 ///
 /// Unlike [`wait_for_url`] this differentiates "server is up but degraded"
 /// (HTTP 503 — usually inference engine failed to load) from "server never
 /// came up" and from "child process died before serving anything", because
 /// each needs a different user-facing message.
 #[derive(Debug)]
-enum JarvisStartResult {
+enum UltronStartResult {
     /// `/health` returned 2xx.
     Ready,
     /// Server replied 503. The body is the actionable message (typically
     /// "engine not ready" or a model-load error).
     ServiceUnavailable(String),
-    /// The `jarvis serve` child exited before `/health` returned 2xx.
+    /// The `ultron serve` child exited before `/health` returned 2xx.
     EarlyExit { code: Option<i32>, stderr: String },
     /// Deadline elapsed without ever seeing 2xx or an early exit.
     Timeout,
 }
 
-/// Spawn a detached task that continuously drains `jarvis serve`'s
+/// Spawn a detached task that continuously drains `ultron serve`'s
 /// stderr into a rolling tail buffer.
 ///
-/// We MUST keep reading stderr for as long as the child runs — `jarvis
+/// We MUST keep reading stderr for as long as the child runs — `ultron
 /// serve` is chatty (engine load progress, request logs), and the OS
 /// pipe buffer is small (4 KB on Windows, 64 KB on Linux). Once full,
 /// the child's next stderr write blocks indefinitely and the server
@@ -608,7 +608,7 @@ enum JarvisStartResult {
 ///
 /// Returns immediately after spawning the task; the task ends naturally
 /// when the child closes stderr (i.e. exits).
-fn spawn_jarvis_stderr_drainer(mut stderr: tokio::process::ChildStderr, tail: StderrTail) {
+fn spawn_ultron_stderr_drainer(mut stderr: tokio::process::ChildStderr, tail: StderrTail) {
     use tokio::io::AsyncReadExt;
     tokio::spawn(async move {
         let mut buf = vec![0u8; 4096];
@@ -633,25 +633,25 @@ fn spawn_jarvis_stderr_drainer(mut stderr: tokio::process::ChildStderr, tail: St
 ///
 /// Safe to call at any time; returns an empty string before the
 /// drainer has seen any bytes. Trimmed.
-async fn read_jarvis_stderr_tail(backend: &SharedBackend) -> String {
-    let tail = backend.lock().await.jarvis_stderr_tail.clone();
+async fn read_ultron_stderr_tail(backend: &SharedBackend) -> String {
+    let tail = backend.lock().await.ultron_stderr_tail.clone();
     let bytes = tail.lock().await.clone();
     String::from_utf8_lossy(&bytes).trim().to_string()
 }
 
-/// Poll `jarvis serve` health, watching the child process state so we
+/// Poll `ultron serve` health, watching the child process state so we
 /// never wait 10 minutes for a process that crashed in the first second.
-async fn wait_for_jarvis_health(
+async fn wait_for_ultron_health(
     url: &str,
     timeout: Duration,
     backend: &SharedBackend,
-) -> JarvisStartResult {
+) -> UltronStartResult {
     let client = match reqwest::Client::builder()
         .timeout(Duration::from_secs(2))
         .build()
     {
         Ok(c) => c,
-        Err(_) => return JarvisStartResult::Timeout,
+        Err(_) => return UltronStartResult::Timeout,
     };
     let deadline = tokio::time::Instant::now() + timeout;
     loop {
@@ -661,14 +661,14 @@ async fn wait_for_jarvis_health(
         // the full HTTP timeout window.
         let exit_status = {
             let mut mgr = backend.lock().await;
-            match mgr.jarvis.as_mut() {
+            match mgr.ultron.as_mut() {
                 Some(h) => h.child.try_wait().ok().flatten(),
                 None => None,
             }
         };
         if let Some(status) = exit_status {
-            let stderr = read_jarvis_stderr_tail(backend).await;
-            return JarvisStartResult::EarlyExit {
+            let stderr = read_ultron_stderr_tail(backend).await;
+            return UltronStartResult::EarlyExit {
                 code: status.code(),
                 stderr,
             };
@@ -679,14 +679,14 @@ async fn wait_for_jarvis_health(
             Ok(resp) => {
                 let status = resp.status();
                 if status.is_success() {
-                    return JarvisStartResult::Ready;
+                    return UltronStartResult::Ready;
                 }
                 if status == reqwest::StatusCode::SERVICE_UNAVAILABLE {
                     // Server is up but the inference engine is not. This
                     // is a terminal-for-us state — polling won't change
                     // anything; the user has to fix their engine config.
                     let body = resp.text().await.unwrap_or_default();
-                    return JarvisStartResult::ServiceUnavailable(body);
+                    return UltronStartResult::ServiceUnavailable(body);
                 }
                 // Other non-2xx (e.g. 404 during a brief routing-table
                 // warmup window) — fall through and keep polling.
@@ -698,7 +698,7 @@ async fn wait_for_jarvis_health(
         }
 
         if tokio::time::Instant::now() >= deadline {
-            return JarvisStartResult::Timeout;
+            return UltronStartResult::Timeout;
         }
         tokio::time::sleep(Duration::from_millis(500)).await;
     }
@@ -1020,9 +1020,9 @@ async fn verify_openjarvis_rust_extension(
 
 fn port_owner_hint() -> String {
     if cfg!(target_os = "windows") {
-        format!("netstat -ano | findstr :{}", JARVIS_PORT)
+        format!("netstat -ano | findstr :{}", ULTRON_PORT)
     } else {
-        format!("lsof -i :{}", JARVIS_PORT)
+        format!("lsof -i :{}", ULTRON_PORT)
     }
 }
 
@@ -1036,13 +1036,13 @@ fn format_port_unavailable(port: u16, reason: &str) -> String {
     )
 }
 
-fn check_jarvis_port_available() -> Result<(), String> {
-    match std::net::TcpListener::bind(("127.0.0.1", JARVIS_PORT)) {
+fn check_ultron_port_available() -> Result<(), String> {
+    match std::net::TcpListener::bind(("127.0.0.1", ULTRON_PORT)) {
         Ok(listener) => {
             drop(listener);
             Ok(())
         }
-        Err(err) => Err(format_port_unavailable(JARVIS_PORT, &err.to_string())),
+        Err(err) => Err(format_port_unavailable(ULTRON_PORT, &err.to_string())),
     }
 }
 
@@ -1222,7 +1222,7 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
             ));
             return;
         }
-        // Point `jarvis serve` at the user's endpoint by writing the engine
+        // Point `ultron serve` at the user's endpoint by writing the engine
         // host into ~/.openjarvis/config.toml (the env var alone is shadowed by
         // the engine's non-empty default host in the Python layer).
         if let Some((engine, host)) = &plan.engine_host {
@@ -1240,7 +1240,7 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
         }
     }
 
-    // Phase 3: Start jarvis serve
+    // Phase 3: Start ultron serve
     {
         let mut s = status.lock().await;
         s.phase = "server".into();
@@ -1372,16 +1372,16 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
     //
     // The OLD behaviour was: any HTTP response (even 404) → `fuser -k 8000/tcp`
     // / `taskkill /PID /F`. That broke the legitimate case where a user had
-    // already started `jarvis serve` in a terminal and then launched the
+    // already started `ultron serve` in a terminal and then launched the
     // desktop app — the app killed their server, then raced to spawn its
     // own, sometimes losing the race and hanging.
     //
     // New behaviour, by response shape:
-    //   * 2xx /health        — healthy jarvis serve. Attach to it; skip the
+    //   * 2xx /health        — healthy ultron serve. Attach to it; skip the
     //                          uv-sync + spawn dance entirely. Done.
     //   * 503                — server is up but engine isn't ready. Surface
     //                          an actionable message; don't kill (matches
-    //                          our wait_for_jarvis_health 503 contract).
+    //                          our wait_for_ultron_health 503 contract).
     //   * any other status   — something else is listening on the port. Tell
     //                          the user via the error banner instead of
     //                          force-killing a foreign service.
@@ -1389,14 +1389,14 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
     //
     // TODO(#455 follow-up): validate /health response body before attaching
     // so a multi-user host can't trivially spoof us. Also accept a port
-    // override from config instead of hard-coding JARVIS_PORT.
+    // override from config instead of hard-coding ULTRON_PORT.
     {
         let client = reqwest::Client::builder()
             .timeout(Duration::from_secs(2))
             .build()
             .unwrap();
         match client
-            .get(format!("http://127.0.0.1:{}/health", JARVIS_PORT))
+            .get(format!("http://127.0.0.1:{}/health", ULTRON_PORT))
             .send()
             .await
         {
@@ -1407,7 +1407,7 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
                 // snapshot. Small sleep between to give the server room.
                 tokio::time::sleep(Duration::from_millis(500)).await;
                 let confirm = client
-                    .get(format!("http://127.0.0.1:{}/health", JARVIS_PORT))
+                    .get(format!("http://127.0.0.1:{}/health", ULTRON_PORT))
                     .send()
                     .await
                     .map(|r| r.status().is_success())
@@ -1427,7 +1427,7 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
                             let mut s = status.lock().await;
                             s.error = Some(format!(
                                 "An API server is already running on port {}, but OpenUltron cannot securely apply your new inference API key to a server it did not start. Stop that server, then try setup again.",
-                                JARVIS_PORT,
+                                ULTRON_PORT,
                             ));
                             return;
                         }
@@ -1453,7 +1453,7 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
                     let mut s = status.lock().await;
                     s.phase = "ready".into();
                     s.detail =
-                        format!("Connected to existing API server on port {}.", JARVIS_PORT,);
+                        format!("Connected to existing API server on port {}.", ULTRON_PORT,);
                     s.server_ready = true;
                     s.model_ready = true;
                     s.ollama_ready = true;
@@ -1465,9 +1465,9 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
                 s.error = Some(format!(
                     "An API server is already running on port {} but its \
                      inference engine isn't ready (HTTP 503). If this is your \
-                     `jarvis serve`, wait for it to finish loading and relaunch. \
+                     `ultron serve`, wait for it to finish loading and relaunch. \
                      Otherwise, stop that service or change the port.",
-                    JARVIS_PORT,
+                    ULTRON_PORT,
                 ));
                 return;
             }
@@ -1480,7 +1480,7 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
                     "Port {} is already in use by another service (it answered \
                      /health with HTTP {}). Stop that service or change the \
                      OpenUltron port, then relaunch.\n\nTo identify it:\n  {}",
-                    JARVIS_PORT,
+                    ULTRON_PORT,
                     resp.status(),
                     port_owner_hint(),
                 ));
@@ -1492,7 +1492,7 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
         }
     }
 
-    if let Err(err) = check_jarvis_port_available() {
+    if let Err(err) = check_ultron_port_available() {
         let mut s = status.lock().await;
         s.error = Some(err);
         return;
@@ -1512,9 +1512,9 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
     // Previously we ran `uv sync` with both stdout AND stderr piped to
     // /dev/null and discarded the exit code (`let _ = …`). When `uv sync`
     // failed — Windows path issues, network problems, lockfile conflicts —
-    // the user saw no error, the boot continued, `uv run jarvis serve`
+    // the user saw no error, the boot continued, `uv run ultron serve`
     // then ran in an under-provisioned venv, and the user waited the full
-    // 600s health-check window before getting "Jarvis server did not
+    // 600s health-check window before getting "Ultron server did not
     // become healthy in time" with no actionable detail (issue #331).
     //
     // Now: capture stderr, check the exit status, surface a useful error
@@ -1582,10 +1582,10 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
     let mut cmd = tokio::process::Command::new(&uv_bin);
     let mut serve_argv: Vec<String> = vec![
         "run".into(),
-        "jarvis".into(),
+        "ultron".into(),
         "serve".into(),
         "--port".into(),
-        JARVIS_PORT.to_string(),
+        ULTRON_PORT.to_string(),
     ];
     serve_argv.extend(plan.serve_args.iter().cloned());
     // If the Ollama pull fell back to a different tag than planned, serve the
@@ -1615,9 +1615,9 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
     for (key, value) in cloud_keys_for_inference(&cfg) {
         cmd.env(&key, &value);
     }
-    let jarvis_child = spawn_owned_child(&mut cmd);
+    let ultron_child = spawn_owned_child(&mut cmd);
 
-    match jarvis_child {
+    match ultron_child {
         Ok(mut child) => {
             // Start draining stderr immediately. If we wait until the
             // health check returns we risk filling the 4 KB Windows pipe
@@ -1625,17 +1625,17 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
             // it can bind its HTTP port — exactly the symptom in #309.
             let stderr_handle = child.stderr.take();
             let mut mgr = backend.lock().await;
-            let tail = mgr.jarvis_stderr_tail.clone();
-            mgr.jarvis = Some(ChildHandle { child });
+            let tail = mgr.ultron_stderr_tail.clone();
+            mgr.ultron = Some(ChildHandle { child });
             drop(mgr);
             if let Some(stderr) = stderr_handle {
-                spawn_jarvis_stderr_drainer(stderr, tail);
+                spawn_ultron_stderr_drainer(stderr, tail);
             }
         }
         Err(e) => {
             let mut s = status.lock().await;
             s.error = Some(format!(
-                "Could not start jarvis server: {}. \
+                "Could not start ultron server: {}. \
                  Make sure uv is installed (https://astral.sh/uv) and the OpenUltron repo is cloned at {}",
                 e,
                 root.display(),
@@ -1644,18 +1644,18 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
         }
     }
 
-    let server_url = format!("http://127.0.0.1:{}/health", JARVIS_PORT);
-    match wait_for_jarvis_health(&server_url, Duration::from_secs(600), &backend).await {
-        JarvisStartResult::Ready => {}
-        JarvisStartResult::ServiceUnavailable(body) => {
+    let server_url = format!("http://127.0.0.1:{}/health", ULTRON_PORT);
+    match wait_for_ultron_health(&server_url, Duration::from_secs(600), &backend).await {
+        UltronStartResult::Ready => {}
+        UltronStartResult::ServiceUnavailable(body) => {
             let mut s = status.lock().await;
             s.error = Some(format!(
-                "Jarvis server is running but the inference engine is not available \
+                "Ultron server is running but the inference engine is not available \
                  (HTTP 503). This usually means the configured model couldn't be loaded.\n\n\
-                 Check the server logs, or run 'uv run jarvis serve --port {}{}' \
+                 Check the server logs, or run 'uv run ultron serve --port {}{}' \
                  from {} to see the engine error.\n\n\
                  Server response:\n{}",
-                JARVIS_PORT,
+                ULTRON_PORT,
                 // Show the args actually passed (after `serve --port <port>`),
                 // including any post-fallback `--model` override.
                 match serve_argv.get(5..) {
@@ -1667,7 +1667,7 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
             ));
             return;
         }
-        JarvisStartResult::EarlyExit { code, stderr } => {
+        UltronStartResult::EarlyExit { code, stderr } => {
             // `None` here means the OS didn't expose an exit code — on
             // Unix that's a signal kill (SIGKILL/SIGSEGV/...), on Windows
             // it means the process was terminated externally (Task
@@ -1678,7 +1678,7 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
             let mut s = status.lock().await;
             s.error = Some(if stderr.is_empty() {
                 format!(
-                    "Jarvis server exited (code {}) before becoming ready.\n\n\
+                    "Ultron server exited (code {}) before becoming ready.\n\n\
                      No stderr output. Check that:\n\
                      1. uv is installed ({})\n\
                      2. The OpenUltron repo is at {}\n\
@@ -1689,18 +1689,18 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
                 )
             } else {
                 format!(
-                    "Jarvis server exited (code {}) before becoming ready.\n\nStderr:\n{}",
+                    "Ultron server exited (code {}) before becoming ready.\n\nStderr:\n{}",
                     code_str, stderr,
                 )
             });
             return;
         }
-        JarvisStartResult::Timeout => {
-            let stderr = read_jarvis_stderr_tail(&backend).await;
+        UltronStartResult::Timeout => {
+            let stderr = read_ultron_stderr_tail(&backend).await;
             let mut s = status.lock().await;
             s.error = Some(if stderr.is_empty() {
                 format!(
-                    "Jarvis server did not become ready within 10 minutes. Check that:\n\
+                    "Ultron server did not become ready within 10 minutes. Check that:\n\
                      1. uv is installed ({})\n\
                      2. The OpenUltron repo is at {}\n\
                      3. Run 'uv sync' in that directory",
@@ -1709,7 +1709,7 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
                 )
             } else {
                 format!(
-                    "Jarvis server did not become ready within 10 minutes.\n\nStderr:\n{}",
+                    "Ultron server did not become ready within 10 minutes.\n\nStderr:\n{}",
                     stderr,
                 )
             });
@@ -1745,7 +1745,7 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
 // ---------------------------------------------------------------------------
 
 fn api_base() -> String {
-    format!("http://127.0.0.1:{}", JARVIS_PORT)
+    format!("http://127.0.0.1:{}", ULTRON_PORT)
 }
 
 #[tauri::command]
@@ -1969,17 +1969,17 @@ async fn fetch_models(api_url: String) -> Result<serde_json::Value, String> {
 }
 
 #[tauri::command]
-async fn run_jarvis_command(args: Vec<String>) -> Result<String, String> {
+async fn run_ultron_command(args: Vec<String>) -> Result<String, String> {
     let uv_bin = resolve_bin("uv");
 
-    let mut cmd_args = vec!["run".to_string(), "jarvis".to_string()];
+    let mut cmd_args = vec!["run".to_string(), "ultron".to_string()];
     cmd_args.extend(args.iter().cloned());
 
     let mut cmd = tokio::process::Command::new(&uv_bin);
     cmd.args(&cmd_args);
-    // Run from the project root so `uv run jarvis` resolves the OpenUltron
+    // Run from the project root so `uv run ultron` resolves the OpenUltron
     // project regardless of the app's launch cwd. In a packaged install the
-    // cwd isn't the checkout, so without this `jarvis` isn't found and the
+    // cwd isn't the checkout, so without this `ultron` isn't found and the
     // backend never starts — the UI then shows "Failed to get response"
     // (see #531).
     if let Some(ref root) = find_project_root() {
@@ -1994,7 +1994,7 @@ async fn run_jarvis_command(args: Vec<String>) -> Result<String, String> {
         let output = cmd
             .output()
             .await
-            .map_err(|e| format!("Failed to launch jarvis: {}", e))?;
+            .map_err(|e| format!("Failed to launch ultron: {}", e))?;
         return if output.status.success() {
             Ok(String::from_utf8_lossy(&output.stdout).to_string())
         } else {
@@ -2002,7 +2002,7 @@ async fn run_jarvis_command(args: Vec<String>) -> Result<String, String> {
         };
     }
 
-    // `jarvis serve` is a long-running server that never exits. The old code
+    // `ultron serve` is a long-running server that never exits. The old code
     // used `.output()`, which waits for the process to exit and so hung this
     // command forever — the "Start" button never resolved (#531). Spawn it
     // detached instead, drain stderr (a full 4 KB Windows pipe can otherwise
@@ -2011,18 +2011,18 @@ async fn run_jarvis_command(args: Vec<String>) -> Result<String, String> {
         .stderr(std::process::Stdio::piped());
     let mut child = cmd
         .spawn()
-        .map_err(|e| format!("Failed to launch jarvis serve: {}", e))?;
+        .map_err(|e| format!("Failed to launch ultron serve: {}", e))?;
 
     let tail: StderrTail = Arc::new(Mutex::new(Vec::new()));
     if let Some(stderr) = child.stderr.take() {
-        spawn_jarvis_stderr_drainer(stderr, tail.clone());
+        spawn_ultron_stderr_drainer(stderr, tail.clone());
     }
 
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(2))
         .build()
         .map_err(|e| format!("Failed to build HTTP client: {}", e))?;
-    let url = format!("http://127.0.0.1:{}/health", JARVIS_PORT);
+    let url = format!("http://127.0.0.1:{}/health", ULTRON_PORT);
     let deadline = tokio::time::Instant::now() + Duration::from_secs(120);
 
     loop {
@@ -2031,7 +2031,7 @@ async fn run_jarvis_command(args: Vec<String>) -> Result<String, String> {
         if let Ok(Some(status)) = child.try_wait() {
             let stderr = String::from_utf8_lossy(tail.lock().await.as_slice()).into_owned();
             return Err(format!(
-                "jarvis serve exited (code {:?}) before becoming healthy:\n{}",
+                "ultron serve exited (code {:?}) before becoming healthy:\n{}",
                 status.code(),
                 stderr.trim()
             ));
@@ -2041,15 +2041,15 @@ async fn run_jarvis_command(args: Vec<String>) -> Result<String, String> {
                 // Leave the server running (the Child is detached on drop —
                 // kill_on_drop defaults to false); `stop` tears it down.
                 return Ok(format!(
-                    "jarvis serve is ready on http://127.0.0.1:{}",
-                    JARVIS_PORT
+                    "ultron serve is ready on http://127.0.0.1:{}",
+                    ULTRON_PORT
                 ));
             }
         }
         if tokio::time::Instant::now() >= deadline {
             return Err(format!(
-                "jarvis serve did not become healthy on port {} within 120s.",
-                JARVIS_PORT
+                "ultron serve did not become healthy on port {} within 120s.",
+                ULTRON_PORT
             ));
         }
         tokio::time::sleep(Duration::from_millis(500)).await;
@@ -2383,7 +2383,7 @@ async fn reload_cloud_keys_for_owned_backend(
     status: &SharedStatus,
     keys: Vec<(String, String)>,
 ) {
-    let reload_url = format!("http://127.0.0.1:{}/v1/cloud/reload", JARVIS_PORT);
+    let reload_url = format!("http://127.0.0.1:{}/v1/cloud/reload", ULTRON_PORT);
     reload_cloud_keys_for_owned_backend_at(backend, status, keys, &reload_url).await;
 }
 
@@ -2401,7 +2401,7 @@ async fn reload_cloud_keys_for_owned_backend_at(
     // child and let an unrelated process claim the port between the ownership
     // check and the credential POST.
     let mut manager = backend.lock().await;
-    let Some(handle) = manager.jarvis.as_mut() else {
+    let Some(handle) = manager.ultron.as_mut() else {
         return;
     };
     if !matches!(handle.child.try_wait(), Ok(None)) {
@@ -2892,7 +2892,7 @@ fn upsert_engine_host(existing: &str, engine: &str, host: &str) -> Result<String
 }
 
 /// Write the custom-endpoint host into ~/.openjarvis/config.toml so
-/// `jarvis serve` (which reads that file via load_config) points at it.
+/// `ultron serve` (which reads that file via load_config) points at it.
 /// The `<ENGINE>_HOST` env var is unreliable — it is shadowed by the engine's
 /// non-empty default host in the Python layer — so config.toml is the override.
 fn set_engine_host_in_config(engine: &str, host: &str) -> Result<(), String> {
@@ -3049,9 +3049,9 @@ mod native_overlay {
     /// Build the native overlay panel.  Call once during app setup.
     pub unsafe fn create(html: &str, api_port: u16) {
         // --- Custom NSPanel subclass that accepts keyboard input ------
-        if Class::get("JarvisOverlayPanel").is_none() {
+        if Class::get("UltronOverlayPanel").is_none() {
             let sup = Class::get("NSPanel").unwrap();
-            let mut decl = ClassDecl::new("JarvisOverlayPanel", sup).unwrap();
+            let mut decl = ClassDecl::new("UltronOverlayPanel", sup).unwrap();
             extern "C" fn yes(_: &Object, _: Sel) -> BOOL {
                 YES
             }
@@ -3063,9 +3063,9 @@ mod native_overlay {
         }
 
         // --- WKNavigationDelegate — re-apply transparency after load --
-        if Class::get("JarvisOverlayNavDelegate").is_none() {
+        if Class::get("UltronOverlayNavDelegate").is_none() {
             let sup = Class::get("NSObject").unwrap();
-            let mut decl = ClassDecl::new("JarvisOverlayNavDelegate", sup).unwrap();
+            let mut decl = ClassDecl::new("UltronOverlayNavDelegate", sup).unwrap();
             extern "C" fn did_finish(_: &Object, _: Sel, wv: *mut Object, _nav: *mut Object) {
                 unsafe {
                     force_transparent(wv);
@@ -3079,9 +3079,9 @@ mod native_overlay {
         }
 
         // --- WKScriptMessageHandler so JS can call hide() ------------
-        if Class::get("JarvisOverlayMsgHandler").is_none() {
+        if Class::get("UltronOverlayMsgHandler").is_none() {
             let sup = Class::get("NSObject").unwrap();
-            let mut decl = ClassDecl::new("JarvisOverlayMsgHandler", sup).unwrap();
+            let mut decl = ClassDecl::new("UltronOverlayMsgHandler", sup).unwrap();
             extern "C" fn on_msg(_: &Object, _: Sel, _ctrl: *mut Object, msg: *mut Object) {
                 unsafe {
                     let body: *mut Object = msg_send![msg, body];
@@ -3121,7 +3121,7 @@ mod native_overlay {
         // NSWindowStyleMaskNonactivatingPanel = 1 << 7
         let style: u64 = 1 << 7;
 
-        let cls = Class::get("JarvisOverlayPanel").unwrap();
+        let cls = Class::get("UltronOverlayPanel").unwrap();
         let panel: *mut Object = msg_send![cls, alloc];
         let panel: *mut Object = msg_send![panel,
             initWithContentRect: frame
@@ -3148,7 +3148,7 @@ mod native_overlay {
         let cfg: *mut Object = msg_send![cfg, init];
 
         // Attach message handler ("overlay" channel)
-        let hcls = Class::get("JarvisOverlayMsgHandler").unwrap();
+        let hcls = Class::get("UltronOverlayMsgHandler").unwrap();
         let handler: *mut Object = msg_send![hcls, alloc];
         let handler: *mut Object = msg_send![handler, init];
         let uc: *mut Object = msg_send![cfg, userContentController];
@@ -3167,7 +3167,7 @@ mod native_overlay {
         force_transparent(wv);
 
         // Set navigation delegate so we re-apply after page loads
-        let nav_cls = Class::get("JarvisOverlayNavDelegate").unwrap();
+        let nav_cls = Class::get("UltronOverlayNavDelegate").unwrap();
         let nav_del: *mut Object = msg_send![nav_cls, alloc];
         let nav_del: *mut Object = msg_send![nav_del, init];
         let _: () = msg_send![wv, setNavigationDelegate: nav_del];
@@ -3414,7 +3414,7 @@ pub fn run() {
             // Create native macOS overlay panel
             #[cfg(target_os = "macos")]
             unsafe {
-                native_overlay::create(include_str!("overlay.html"), JARVIS_PORT);
+                native_overlay::create(include_str!("overlay.html"), ULTRON_PORT);
             }
 
             // Register Cmd+Shift+Space to toggle the overlay
@@ -3461,7 +3461,7 @@ pub fn run() {
             search_memory,
             fetch_agents,
             fetch_models,
-            run_jarvis_command,
+            run_ultron_command,
             fetch_savings,
             submit_savings,
             transcribe_audio,

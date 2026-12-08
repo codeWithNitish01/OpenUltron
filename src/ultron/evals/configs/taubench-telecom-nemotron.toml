@@ -24,5 +24,5 @@ num_gpus = 4
 
 [[benchmarks]]
 name = "taubench"
-backend = "jarvis-direct"
+backend = "ultron-direct"
 split = "telecom"

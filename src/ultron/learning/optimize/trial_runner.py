@@ -110,9 +110,9 @@ class TrialRunner:
     def _build_run_config(self, trial: TrialConfig, recipe: Any) -> RunConfig:
         """Map recipe fields into a :class:`RunConfig`."""
         model = recipe.model or "default"
-        backend_name = "jarvis-direct"
+        backend_name = "ultron-direct"
         if recipe.agent_type is not None:
-            backend_name = "jarvis-agent"
+            backend_name = "ultron-agent"
 
         model_slug = model.replace("/", "-").replace(":", "-")
         output_path = str(

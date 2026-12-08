@@ -23,7 +23,7 @@ engine = "cloud"
 
 [[benchmarks]]
 name = "gaia"
-backend = "jarvis-agent"
+backend = "ultron-agent"
 agent = "monitor_operative"
 max_samples = 165
 tools = ["think", "calculator", "code_interpreter", "web_search", "file_read"]

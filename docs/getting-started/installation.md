@@ -61,7 +61,7 @@ If you prefer to run each step yourself:
 === "Step 3: Start backend"
 
     ```bash
-    uv run jarvis serve --port 8000
+    uv run ultron serve --port 8000
     ```
 
 === "Step 4: Start frontend"
@@ -145,24 +145,24 @@ Requires [Rust](https://rustup.rs/). Use a supported Python 3.11–3.13 interpre
 ### Verify
 
 ```bash
-jarvis --version
-# jarvis, version 0.1.0
+ultron --version
+# ultron, version 0.1.0
 ```
 
 ### First commands
 
 ```bash
-jarvis ask "What is the capital of France?"
+ultron ask "What is the capital of France?"
 
-jarvis ask --agent orchestrator --tools calculator "What is 137 * 42?"
+ultron ask --agent orchestrator --tools calculator "What is 137 * 42?"
 
-jarvis serve --port 8000
+ultron serve --port 8000
 
-jarvis doctor
+ultron doctor
 
-jarvis model list
+ultron model list
 
-jarvis chat
+ultron chat
 ```
 
 !!! info "Inference backend required"
@@ -173,7 +173,7 @@ jarvis chat
 
 ## Python SDK
 
-For programmatic access, the `Jarvis` class provides a high-level sync API.
+For programmatic access, the `Ultron` class provides a high-level sync API.
 
 ### Install
 
@@ -189,9 +189,9 @@ Requires [Rust](https://rustup.rs/). Use a supported Python 3.11–3.13 interpre
 ### Quick example
 
 ```python
-from ultron import Jarvis
+from ultron import Ultron
 
-j = Jarvis()
+j = Ultron()
 print(j.ask("Explain quicksort in two sentences."))
 j.close()
 ```
@@ -239,18 +239,18 @@ See the [Python SDK guide](../user-guide/python-sdk.md) for the full API referen
 
 Ultron has no special hardware requirements of its own — the CLI, server, and
 SDK run anywhere the software [Requirements](#requirements) below are met.
-`jarvis init` detects your CPU, RAM, and GPU, then recommends an inference engine
+`ultron init` detects your CPU, RAM, and GPU, then recommends an inference engine
 and local model for the generated config. You can choose a different engine during
 setup.
 
 ```bash
-jarvis init          # detect hardware, write a matching config
+ultron init          # detect hardware, write a matching config
 ```
 
 ### Recommended configurations
 
 These are the Qwen3.5 recommendations for `llamacpp`, `mlx`, `ollama`, `vllm`, and
-`sglang`. `jarvis init` can offer an already-running engine first, and your engine
+`sglang`. `ultron init` can offer an already-running engine first, and your engine
 choice can change the model. The bands use whole-number GB values and assume one
 GPU; the formulas below determine the exact result.
 
@@ -267,7 +267,7 @@ detection reports unified system memory as GPU memory.
 
 ### How the model is chosen
 
-`jarvis init` first computes usable memory:
+`ultron init` first computes usable memory:
 
 | Detected | Usable memory |
 |----------|---------------|
@@ -301,12 +301,12 @@ The detected GPU vendor and reported name select the engine:
 | AMD name containing MI300, MI325, MI350, or MI355 | `vllm` |
 | Other AMD (including Radeon) | `lemonade` |
 
-When `lemonade` is selected and usable memory is positive, `jarvis init` instead
+When `lemonade` is selected and usable memory is positive, `ultron init` instead
 recommends `Qwen3.6-35B-A3B-GGUF`. The Qwen3.5 tier and download tables above do
 not apply to that default.
 
 See [Setting Up an Inference Backend](#setting-up-an-inference-backend) for
-installing the engine `jarvis init` picks.
+installing the engine `ultron init` picks.
 
 ### Minimum
 
@@ -331,7 +331,7 @@ environment and whichever inference engine you install.
     These are defaults, not limits. The generated config records what was detected
     in a comment at the top of the file, and `default_model` under `[intelligence]`
     in `~/.openjarvis/config.toml` can be set to anything larger or smaller — see
-    the [Configuration guide](configuration.md). Re-run `jarvis init --force` to
+    the [Configuration guide](configuration.md). Re-run `ultron init --force` to
     re-detect and overwrite an existing config.
 
 ---
@@ -381,7 +381,7 @@ Ultron uses optional extras to keep the base installation lightweight.
 | Extra | Install Command | Description |
 |-------|----------------|-------------|
 | `desktop` | `uv sync --extra desktop` | Desktop/API server plus local speech input |
-| `server` | `uv sync --extra server` | OpenAI-compatible API server (`jarvis serve`) |
+| `server` | `uv sync --extra server` | OpenAI-compatible API server (`ultron serve`) |
 | `dev` | `uv sync --extra dev` | Development and testing tools |
 | `docs` | `uv sync --extra docs` | Documentation build tools |
 
@@ -407,7 +407,7 @@ The easiest way to get started. Handles model downloading and serving automatica
     ollama pull qwen3:0.6b
     ```
 
-3. Verify: `jarvis model list`
+3. Verify: `ultron model list`
 
 !!! tip "Best for: Apple Silicon Macs, consumer NVIDIA GPUs, CPU-only systems"
 

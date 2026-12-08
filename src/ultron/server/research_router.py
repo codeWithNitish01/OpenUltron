@@ -38,7 +38,7 @@ from ultron.agents.research_loop import (
 from ultron.connectors.embeddings import OllamaEmbedder
 from ultron.connectors.hybrid_search import HybridSearch
 from ultron.connectors.store import KnowledgeStore
-from ultron.core.config import DEFAULT_CONFIG_DIR, JarvisConfig, load_config
+from ultron.core.config import DEFAULT_CONFIG_DIR, UltronConfig, load_config
 from ultron.core.types import TelemetryRecord
 from ultron.engine._base import InferenceEngine
 from ultron.engine._discovery import get_engine
@@ -64,7 +64,7 @@ def _first_nonempty(*values: str) -> str:
 
 
 def _resolve_planner_config(
-    config: JarvisConfig,
+    config: UltronConfig,
     *,
     active_engine_key: str = "",
     active_model: str = "",
@@ -97,7 +97,7 @@ def _resolve_planner_config(
 
 
 def _build_planner_engine(
-    config: JarvisConfig,
+    config: UltronConfig,
     *,
     active_engine: InferenceEngine | None = None,
     active_engine_key: str = "",

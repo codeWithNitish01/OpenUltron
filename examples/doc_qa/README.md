@@ -22,7 +22,7 @@ python examples/doc_qa/doc_qa.py --docs-path ./papers --query "What are the main
 
 The script performs two steps:
 
-1. **Index** -- Uses `Jarvis.memory.index()` to chunk the documents at
+1. **Index** -- Uses `Ultron.memory.index()` to chunk the documents at
    `--docs-path` and store them in the memory backend. Each chunk is stored
    with its source path so answers can cite specific files.
 

@@ -1,4 +1,4 @@
-"""Jarvis data-leak guard and action log.
+"""Ultron data-leak guard and action log.
 
 redact() runs on every tool result before it reaches the cloud model, and on
 everything written to the action log. It hides API keys, tokens, private keys,
@@ -16,8 +16,9 @@ import re
 import sqlite3
 import threading
 import time
-from pathlib import Path
 from typing import Any
+
+from ultron.core.paths import get_config_dir
 
 HIDDEN = "[hidden]"
 
@@ -105,7 +106,7 @@ def looks_secret(text: str) -> bool:
 
 # -- action log ----------------------------------------------------------------
 
-DB_PATH = Path.home() / ".openjarvis" / "jarvis.db"
+DB_PATH = get_config_dir() / "ultron.db"
 _lock = threading.Lock()
 
 

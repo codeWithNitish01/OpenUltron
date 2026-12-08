@@ -19,7 +19,7 @@ python examples/security_scanner/security_scanner.py --path /home/user/app \
 
 ## How It Works
 
-The script creates a `Jarvis` instance configured with the `native_react` agent
+The script creates a `Ultron` instance configured with the `native_react` agent
 and four tools:
 
 - **shell_exec** -- runs shell commands to explore the project tree and search

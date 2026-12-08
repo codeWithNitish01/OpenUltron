@@ -227,7 +227,7 @@ def _unregister_mcp_client(app_state: Any, client: Any) -> None:
 
 class _LightweightSystem:
     """Minimal system facade for the executor — avoids rebuilding the
-    full JarvisSystem (which picks a random model from Ollama)."""
+    full UltronSystem (which picks a random model from Ollama)."""
 
     def __init__(
         self,

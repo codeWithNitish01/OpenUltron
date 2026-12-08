@@ -1,4 +1,4 @@
-"""``jarvis doctor`` — run diagnostic checks on the Ultron installation."""
+"""``ultron doctor`` — run diagnostic checks on the Ultron installation."""
 
 from __future__ import annotations
 
@@ -61,7 +61,7 @@ def _check_config_exists() -> CheckResult:
         "Config file",
         "warn",
         f"Not found at {DEFAULT_CONFIG_PATH}",
-        details="Run `jarvis init` to generate a config file.",
+        details="Run `ultron init` to generate a config file.",
     )
 
 
@@ -89,9 +89,9 @@ def _get_config() -> Any:
     try:
         return load_config()
     except Exception:
-        from ultron.core.config import JarvisConfig
+        from ultron.core.config import UltronConfig
 
-        return JarvisConfig()
+        return UltronConfig()
 
 
 def _is_local_endpoint(engine: Any) -> bool:

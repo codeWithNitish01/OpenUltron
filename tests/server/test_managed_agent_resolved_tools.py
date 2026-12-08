@@ -120,14 +120,14 @@ class _FinalOnlyEngine:
 
 @pytest.mark.asyncio
 async def test_sse_file_tools_keep_application_directory_policy(tmp_path, monkeypatch):
-    from ultron.core.config import JarvisConfig
+    from ultron.core.config import UltronConfig
     from ultron.server.agent_manager_routes import _stream_managed_agent
     from ultron.tools.file_read import FileReadTool
 
-    cfg = JarvisConfig()
+    cfg = UltronConfig()
     cfg.security.allowed_dirs = [str(tmp_path / "allowed")]
     cfg.tools.storage.enabled = False
-    monkeypatch.setattr("ultron.core.config.load_config", lambda: JarvisConfig())
+    monkeypatch.setattr("ultron.core.config.load_config", lambda: UltronConfig())
     ToolRegistry.register_value("file_read", FileReadTool)
     outside = tmp_path / "outside.txt"
     outside.write_text("OUTSIDE_DIRECTORY_SENTINEL")

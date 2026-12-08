@@ -1,4 +1,4 @@
-"""``jarvis operators`` — operator lifecycle management commands."""
+"""``ultron operators`` — operator lifecycle management commands."""
 
 from __future__ import annotations
 
@@ -264,7 +264,7 @@ def _find_manifest(operator_id: str):
 
 
 def _build_system_with_operators():
-    """Build a JarvisSystem with operators wired up."""
+    """Build a UltronSystem with operators wired up."""
     from ultron.operators.manager import OperatorManager
     from ultron.system import SystemBuilder
 

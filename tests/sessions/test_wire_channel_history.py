@@ -7,18 +7,18 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from ultron.core.config import JarvisConfig
+from ultron.core.config import UltronConfig
 from ultron.core.events import EventBus
 from ultron.core.types import Role
-from ultron.system import JarvisSystem
+from ultron.system import UltronSystem
 
 
 @pytest.fixture()
 def minimal_system():
     engine = MagicMock()
     engine.generate.return_value = {"content": "ok", "usage": {}}
-    return JarvisSystem(
-        config=JarvisConfig(),
+    return UltronSystem(
+        config=UltronConfig(),
         bus=EventBus(),
         engine=engine,
         engine_key="mock",

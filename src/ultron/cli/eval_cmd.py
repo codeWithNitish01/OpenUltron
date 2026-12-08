@@ -1,4 +1,4 @@
-"""``jarvis eval`` — evaluation framework CLI commands."""
+"""``ultron eval`` — evaluation framework CLI commands."""
 
 from __future__ import annotations
 
@@ -59,8 +59,8 @@ KNOWN_BENCHMARKS = {
 }
 
 KNOWN_BACKENDS = {
-    "jarvis-direct": "Engine-level inference (local or cloud)",
-    "jarvis-agent": "Agent-level inference with tool calling",
+    "ultron-direct": "Engine-level inference (local or cloud)",
+    "ultron-agent": "Agent-level inference with tool calling",
     "hermes": "Real Hermes Agent (Nous Research) via subprocess",
     "openclaw": "Real OpenClaw via Node subprocess",
     "terminalbench-native": (
@@ -138,13 +138,13 @@ def eval_list() -> None:
 @click.option(
     "--backend",
     "backend",
-    default="jarvis-direct",
+    default="ultron-direct",
     type=click.Choice(
-        ["jarvis-direct", "jarvis-agent", "hermes", "openclaw", "terminalbench-native"]
+        ["ultron-direct", "ultron-agent", "hermes", "openclaw", "terminalbench-native"]
     ),
     help=(
         "Inference backend. For hermes/openclaw, also pass --base-url and "
-        "--api-key (or set JARVIS_BACKEND_BASE_URL/JARVIS_BACKEND_API_KEY)."
+        "--api-key (or set ULTRON_BACKEND_BASE_URL/ULTRON_BACKEND_API_KEY)."
     ),
 )
 @click.option(
@@ -153,9 +153,9 @@ def eval_list() -> None:
     default=None,
     help=(
         "OpenAI-compatible endpoint for the model under eval. Required for "
-        "hermes/openclaw; for jarvis-direct/jarvis-agent/terminalbench-native "
+        "hermes/openclaw; for ultron-direct/ultron-agent/terminalbench-native "
         "it bypasses engine discovery and targets this URL directly "
-        "(env: JARVIS_BACKEND_BASE_URL)."
+        "(env: ULTRON_BACKEND_BASE_URL)."
     ),
 )
 @click.option(
@@ -165,14 +165,14 @@ def eval_list() -> None:
     help=(
         "API key for the --base-url endpoint, sent as a Bearer token. "
         "Required for hermes/openclaw; optional for first-party backends "
-        "(env: JARVIS_BACKEND_API_KEY)."
+        "(env: ULTRON_BACKEND_API_KEY)."
     ),
 )
 @click.option(
     "--agent",
     "agent_name",
     default=None,
-    help="Agent name for jarvis-agent backend.",
+    help="Agent name for ultron-agent backend.",
 )
 @click.option(
     "-e",
@@ -414,9 +414,9 @@ def eval_run(
         # OpenAI-compatible endpoint for the model under eval. Required for
         # hermes/openclaw (Spec §6.2); honored by first-party backends too on
         # this CLI path. Falls back to env vars so users can also set
-        # JARVIS_BACKEND_BASE_URL/JARVIS_BACKEND_API_KEY.
-        base_url=base_url or os.environ.get("JARVIS_BACKEND_BASE_URL"),
-        api_key=api_key or os.environ.get("JARVIS_BACKEND_API_KEY"),
+        # ULTRON_BACKEND_BASE_URL/ULTRON_BACKEND_API_KEY.
+        base_url=base_url or os.environ.get("ULTRON_BACKEND_BASE_URL"),
+        api_key=api_key or os.environ.get("ULTRON_BACKEND_API_KEY"),
     )
 
     try:

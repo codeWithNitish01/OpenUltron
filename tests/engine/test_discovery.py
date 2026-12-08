@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from unittest import mock
 
-from ultron.core.config import JarvisConfig
+from ultron.core.config import UltronConfig
 from ultron.core.registry import EngineRegistry
 from ultron.engine._base import InferenceEngine
 from ultron.engine._discovery import (
@@ -53,7 +53,7 @@ class TestDiscoverEngines:
         _reg("healthy", "healthy")
         _reg("sick", "sick")
 
-        cfg = JarvisConfig()
+        cfg = UltronConfig()
         with mock.patch(
             "ultron.engine._discovery._make_engine",
             side_effect=lambda k, c: _FakeEngine(healthy=(k == "healthy")),
@@ -66,7 +66,7 @@ class TestDiscoverEngines:
         _reg("a", "a")
         _reg("b", "b")
 
-        cfg = JarvisConfig()
+        cfg = UltronConfig()
         cfg.engine.default = "b"
         with mock.patch(
             "ultron.engine._discovery._make_engine",
@@ -108,7 +108,7 @@ class TestDiscoverEngines:
                     in_flight -= 1
                 return True
 
-        cfg = JarvisConfig()
+        cfg = UltronConfig()
         with mock.patch(
             "ultron.engine._discovery._make_engine",
             side_effect=lambda k, c: _SlowEngine(healthy=True),
@@ -142,7 +142,7 @@ class TestLiteLLMDiscovery:
         model.  Dropping that value while constructing the engine leaves the
         API and Web UI with an empty model list.
         """
-        cfg = JarvisConfig()
+        cfg = UltronConfig()
         cfg.intelligence.default_model = "groq/llama-3.3-70b-versatile"
         EngineRegistry.register_value("litellm", LiteLLMEngine)
 
@@ -156,7 +156,7 @@ class TestGetEngine:
         _reg("bad", "bad")
         _reg("good", "good")
 
-        cfg = JarvisConfig()
+        cfg = UltronConfig()
         cfg.engine.default = "bad"
 
         def _make(k, c):  # noqa: ANN001
@@ -174,7 +174,7 @@ class TestGetEngine:
         _reg("requested", "requested")
         _reg("running", "running")
 
-        cfg = JarvisConfig()
+        cfg = UltronConfig()
         cfg.engine.default = "requested"
 
         def _make(k, c):  # noqa: ANN001
@@ -190,7 +190,7 @@ class TestGetEngine:
         assert "Requested engine 'requested' is unavailable" in caplog.text
 
     def test_unknown_explicit_key_does_not_substitute(self, caplog) -> None:
-        cfg = JarvisConfig()
+        cfg = UltronConfig()
 
         result = get_engine(cfg, engine_key="not-registered")
 
@@ -205,7 +205,7 @@ class TestGetEngine:
         class _Cloud(_FakeEngine):
             is_cloud = True
 
-        cfg = JarvisConfig()
+        cfg = UltronConfig()
         cfg.engine.default = "bad-local"
 
         def _make(k, c):  # noqa: ANN001
@@ -231,7 +231,7 @@ class TestGetEngine:
         class _Cloud(_FakeEngine):
             is_cloud = True
 
-        cfg = JarvisConfig()
+        cfg = UltronConfig()
         cfg.engine.default = "bad-local"
 
         def _make(k, c):  # noqa: ANN001
@@ -262,7 +262,7 @@ class TestGetEngine:
             def can_serve(self, model: str) -> bool:
                 return model == "servable"
 
-        cfg = JarvisConfig()
+        cfg = UltronConfig()
         cfg.engine.default = "picky"
 
         def _make(k, c):  # noqa: ANN001
@@ -298,7 +298,7 @@ class TestGetEngine:
         _reg("ollama", "ollama")
         EngineRegistry.register_value("cloud", CloudEngine)
 
-        cfg = JarvisConfig()
+        cfg = UltronConfig()
         cfg.engine.default = "ollama"
 
         def _make(k, c):  # noqa: ANN001
@@ -331,7 +331,7 @@ class TestGetEngine:
         """model=None keeps the legacy behaviour: first healthy engine wins."""
         _reg("primary", "primary")
 
-        cfg = JarvisConfig()
+        cfg = UltronConfig()
         cfg.engine.default = "primary"
 
         with mock.patch(
@@ -356,7 +356,7 @@ class TestMiningSidecarEngineHandoff:
 
         monkeypatch.setattr(mining_const, "SIDECAR_PATH", written_sidecar)
 
-        cfg = JarvisConfig()
+        cfg = UltronConfig()
         with mock.patch(
             "ultron.engine._discovery._make_engine",
             side_effect=lambda k, c: _FakeEngine(healthy=True),
@@ -374,7 +374,7 @@ class TestMiningSidecarEngineHandoff:
         missing = tmp_path / "no-such-mining.json"
         monkeypatch.setattr(mining_const, "SIDECAR_PATH", missing)
 
-        cfg = JarvisConfig()
+        cfg = UltronConfig()
         with mock.patch(
             "ultron.engine._discovery._make_engine",
             side_effect=lambda k, c: _FakeEngine(healthy=True),
@@ -408,7 +408,7 @@ class TestMiningSidecarEngineHandoff:
 
         monkeypatch.setattr(mining_const, "SIDECAR_PATH", sidecar)
 
-        cfg = JarvisConfig()
+        cfg = UltronConfig()
         with mock.patch(
             "ultron.engine._discovery._make_engine",
             side_effect=lambda k, c: _FakeEngine(healthy=True),
@@ -423,7 +423,7 @@ def test_local_fallback_prefers_ollama_over_hosted_nim(monkeypatch):
 
     monkeypatch.delenv("NIM_HOST", raising=False)
     _reg("broken", "broken")
-    config = JarvisConfig()
+    config = UltronConfig()
     config.engine.default = "broken"
     nim = NIMEngine()
     local = _FakeEngine()

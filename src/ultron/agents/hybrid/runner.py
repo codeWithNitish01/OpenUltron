@@ -270,8 +270,8 @@ def _get_gaia_scorer():
     if _GAIA_SCORER is None:
         with _GAIA_SCORER_LOCK:
             if _GAIA_SCORER is None:
-                from ultron.evals.backends.jarvis_direct import (
-                    JarvisDirectBackend,
+                from ultron.evals.backends.ultron_direct import (
+                    UltronDirectBackend,
                 )
                 from ultron.evals.scorers.gaia_exact import GAIAScorer
 
@@ -279,7 +279,7 @@ def _get_gaia_scorer():
                     "OPENJARVIS_GAIA_JUDGE_MODEL", "gpt-5-mini-2025-08-07"
                 )
                 try:
-                    backend = JarvisDirectBackend(engine_key="cloud")
+                    backend = UltronDirectBackend(engine_key="cloud")
                 except Exception:  # noqa: BLE001
                     backend = None
                 _GAIA_SCORER = GAIAScorer(backend, judge_model)

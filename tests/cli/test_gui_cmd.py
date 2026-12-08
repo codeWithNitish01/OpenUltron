@@ -57,7 +57,7 @@ def test_gui_custom_ports_use_project_root_and_same_origin_proxy(
             "run",
             "--extra",
             "desktop",
-            "jarvis",
+            "ultron",
             "start",
             "--port",
             "8123",

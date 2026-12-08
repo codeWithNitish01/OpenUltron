@@ -20,7 +20,7 @@ except ImportError:
     pass
 
 try:
-    import ultron.agents.jarvis  # noqa: F401
+    import ultron.agents.ultron  # noqa: F401
 except ImportError:
     pass
 

@@ -487,12 +487,12 @@ class TestRewardTelemetryIntegration:
 
 
 class TestSDKImport:
-    """Verify Jarvis class is importable from openjarvis."""
+    """Verify Ultron class is importable from openjarvis."""
 
-    def test_jarvis_imports(self):
-        from ultron import Jarvis
+    def test_ultron_imports(self):
+        from ultron import Ultron
 
-        assert Jarvis is not None
+        assert Ultron is not None
 
 
 class TestSDKAskFlow:
@@ -501,12 +501,12 @@ class TestSDKAskFlow:
     def test_sdk_ask_e2e(self):
         from unittest.mock import patch
 
-        from ultron.core.config import JarvisConfig
-        from ultron.sdk import Jarvis
+        from ultron.core.config import UltronConfig
+        from ultron.sdk import Ultron
 
         engine = _make_engine("SDK response")
         with patch("ultron.sdk.get_engine", return_value=("mock", engine)):
-            j = Jarvis(config=JarvisConfig(), model="test-model")
+            j = Ultron(config=UltronConfig(), model="test-model")
             result = j.ask("Hello from integration test")
             assert result == "SDK response"
             j.close()
@@ -516,10 +516,10 @@ class TestSDKMemoryHandle:
     """SDK memory handle with SQLite backend."""
 
     def test_index_and_search(self, tmp_path):
-        from ultron.core.config import JarvisConfig
+        from ultron.core.config import UltronConfig
         from ultron.sdk import MemoryHandle
 
-        cfg = JarvisConfig()
+        cfg = UltronConfig()
         handle = MemoryHandle(cfg)
 
         mock_backend = MagicMock()
@@ -589,9 +589,9 @@ class TestFullPipeline:
         from unittest.mock import patch
 
         from ultron.agents._stubs import AgentResult
-        from ultron.core.config import JarvisConfig
+        from ultron.core.config import UltronConfig
         from ultron.core.registry import AgentRegistry
-        from ultron.sdk import Jarvis
+        from ultron.sdk import Ultron
 
         engine = _make_engine("Pipeline response")
 
@@ -611,11 +611,11 @@ class TestFullPipeline:
 
         AgentRegistry.register_value("pipeline-test", PipelineAgent)
 
-        cfg = JarvisConfig()
+        cfg = UltronConfig()
         cfg.telemetry.db_path = str(tmp_path / "telemetry.db")
 
         with patch("ultron.sdk.get_engine", return_value=("mock", engine)):
-            j = Jarvis(config=cfg, model="test-model")
+            j = Ultron(config=cfg, model="test-model")
             result = j.ask("Full pipeline test", agent="pipeline-test")
             assert result == "Pipeline response"
             j.close()

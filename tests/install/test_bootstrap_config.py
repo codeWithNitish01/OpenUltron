@@ -93,11 +93,11 @@ def test_handles_special_chars_in_model_name(tmp_openjarvis_home: Path) -> None:
     assert data["intelligence"]["default_model"] == weird_model
 
 
-def test_jarvis_config_has_install_provenance_fields() -> None:
+def test_ultron_config_has_install_provenance_fields() -> None:
     """Top-level provenance fields should be addressable as attributes."""
-    from ultron.core.config import JarvisConfig
+    from ultron.core.config import UltronConfig
 
-    cfg = JarvisConfig()
+    cfg = UltronConfig()
     assert hasattr(cfg, "installed_at")
     assert hasattr(cfg, "installer_version")
     assert cfg.installed_at == ""

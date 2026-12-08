@@ -1,4 +1,4 @@
-"""Tests for ``jarvis model pull`` multi-engine support."""
+"""Tests for ``ultron model pull`` multi-engine support."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from click.testing import CliRunner
 from rich.console import Console
 
 from ultron.cli.model import ollama_pull
-from ultron.core.config import JarvisConfig
+from ultron.core.config import UltronConfig
 
 
 class TestOllamaPull:
@@ -79,7 +79,7 @@ class TestPullCliMultiEngine:
             content=b'{"status":"pulling manifest"}\n{"error":"disk full"}\n',
         )
         with (
-            mock.patch("ultron.cli.model.load_config", return_value=JarvisConfig()),
+            mock.patch("ultron.cli.model.load_config", return_value=UltronConfig()),
             mock.patch("httpx.stream", return_value=closing(response)),
         ):
             result = CliRunner().invoke(

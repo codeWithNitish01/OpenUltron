@@ -31,7 +31,7 @@ def _streamed_content(events: list[str]) -> str:
 
 
 def test_stream_replays_grounded_agent_result_without_second_inference():
-    grounded_content = "My name is Jarvis. The tool reports 72 degrees."
+    grounded_content = "My name is Ultron. The tool reports 72 degrees."
     agent = MagicMock()
     agent._model = "configured-model"
     agent.run.return_value = AgentResult(

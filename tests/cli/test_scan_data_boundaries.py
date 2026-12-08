@@ -9,16 +9,16 @@ from pathlib import Path
 from click.testing import CliRunner
 
 from ultron.cli.scan_cmd import PrivacyScanner, ScanResult, scan
-from ultron.core.config import JarvisConfig
+from ultron.core.config import UltronConfig
 
 
 def _low_noise_config():
     """Baseline config with no warn/fail findings under an empty scan root.
 
-    JarvisConfig defaults include absolute store paths under the real
+    UltronConfig defaults include absolute store paths under the real
     OPENJARVIS_HOME; clear those so tests only see artifacts under tmp_path.
     """
-    config = JarvisConfig()
+    config = UltronConfig()
     config.analytics.enabled = False
     config.traces.enabled = False
     config.telemetry.enabled = False
@@ -268,7 +268,7 @@ def test_top_level_scan_data_boundaries_does_not_check_for_updates(
     import sys
 
     from ultron.cli import cli
-    from ultron.core.config import JarvisConfig
+    from ultron.core.config import UltronConfig
 
     called = {"value": False}
 
@@ -281,12 +281,12 @@ def test_top_level_scan_data_boundaries_does_not_check_for_updates(
     )
     monkeypatch.setattr(
         "ultron.cli.scan_cmd._load_data_boundary_config",
-        lambda: (JarvisConfig(), tmp_path, False, "", ""),
+        lambda: (UltronConfig(), tmp_path, False, "", ""),
     )
     monkeypatch.setattr(
         sys,
         "argv",
-        ["jarvis", "scan", "--data-boundaries", "--json"],
+        ["ultron", "scan", "--data-boundaries", "--json"],
     )
 
     result = CliRunner().invoke(cli, ["scan", "--data-boundaries", "--json"])
@@ -300,7 +300,7 @@ def test_update_check_skip_helper_is_precise():
 
     from ultron.cli import _should_skip_update_check
 
-    ctx = Context(Command("jarvis"))
+    ctx = Context(Command("ultron"))
     ctx.invoked_subcommand = "scan"
     assert _should_skip_update_check(ctx, ["scan", "--data-boundaries"])
 

@@ -24,25 +24,25 @@ engine = "ollama"
 
 [[benchmarks]]
 name = "email_triage"
-backend = "jarvis-direct"
+backend = "ultron-direct"
 max_samples = 30
 
 [[benchmarks]]
 name = "morning_brief"
-backend = "jarvis-direct"
+backend = "ultron-direct"
 max_samples = 15
 
 [[benchmarks]]
 name = "research_mining"
-backend = "jarvis-direct"
+backend = "ultron-direct"
 max_samples = 30
 
 [[benchmarks]]
 name = "knowledge_base"
-backend = "jarvis-direct"
+backend = "ultron-direct"
 max_samples = 30
 
 [[benchmarks]]
 name = "coding_task"
-backend = "jarvis-direct"
+backend = "ultron-direct"
 max_samples = 30

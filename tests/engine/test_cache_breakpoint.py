@@ -5,7 +5,7 @@ def test_anthropic_cache_breakpoint_added():
     from ultron.engine.cloud import _annotate_anthropic_cache
 
     messages = [
-        {"role": "system", "content": "You are Jarvis. ## Persona\nHelpful assistant."},
+        {"role": "system", "content": "You are Ultron. ## Persona\nHelpful assistant."},
         {"role": "user", "content": "Hello"},
     ]
     annotated = _annotate_anthropic_cache(messages)
@@ -31,7 +31,7 @@ def test_already_list_content_gets_cache_control():
     from ultron.engine.cloud import _annotate_anthropic_cache
 
     messages = [
-        {"role": "system", "content": [{"type": "text", "text": "You are Jarvis."}]},
+        {"role": "system", "content": [{"type": "text", "text": "You are Ultron."}]},
     ]
     annotated = _annotate_anthropic_cache(messages)
     assert annotated[0]["content"][0]["cache_control"] == {"type": "ephemeral"}

@@ -1,6 +1,6 @@
 # Data-boundary scan
 
-`jarvis scan --data-boundaries` reports application-level data boundaries in the
+`ultron scan --data-boundaries` reports application-level data boundaries in the
 current Ultron configuration. It complements the existing host/environment
 scan, which checks OS posture such as disk encryption, cloud-sync agents, remote
 access tools, and exposed engine ports.
@@ -11,10 +11,10 @@ scanner, a legal privacy assessment, a network monitor, or an OAuth-scope audit.
 ## Run the scan
 
 ```bash
-jarvis scan --data-boundaries
-jarvis scan --data-boundaries --json
-jarvis scan --data-boundaries --json --show-paths
-jarvis scan --data-boundaries --strict
+ultron scan --data-boundaries
+ultron scan --data-boundaries --json
+ultron scan --data-boundaries --json --show-paths
+ultron scan --data-boundaries --strict
 ```
 
 `--strict` exits with status code `1` when the report contains either a `fail`
@@ -24,9 +24,9 @@ conservative local-only posture.
 Without `--strict`, the command always exits `0` even when fail or warn findings
 are present. This is useful for exploratory review.
 
-On a fresh `jarvis init` configuration, common warn findings include
+On a fresh `ultron init` configuration, common warn findings include
 `server.host = "0.0.0.0"` and `telemetry.enabled = true`. Running
-`jarvis scan --data-boundaries --strict` after init therefore exits `1` until
+`ultron scan --data-boundaries --strict` after init therefore exits `1` until
 those defaults are tightened.
 
 Absolute paths and connector file basenames are redacted by default so JSON
@@ -68,7 +68,7 @@ Ultron home directory.
 ### A2A configuration and the built-in server
 
 A2A findings describe configuration, rather than a probe of mounted network
-routes. The current `jarvis serve` application does not mount the `A2AServer`
+routes. The current `ultron serve` application does not mount the `A2AServer`
 library's endpoints. Setting `[a2a] enabled = true` therefore does not add A2A
 discovery or task routes to that application.
 

@@ -228,7 +228,7 @@ def test_app_shutdown_stops_scheduler_before_closing_shared_mcp_clients() -> Non
 
     from fastapi.testclient import TestClient
 
-    from ultron.core.config import JarvisConfig
+    from ultron.core.config import UltronConfig
     from ultron.server.agent_manager_routes import _start_managed_worker
     from ultron.server.app import create_app
 
@@ -256,7 +256,7 @@ def test_app_shutdown_stops_scheduler_before_closing_shared_mcp_clients() -> Non
     mcp_client.close.side_effect = _close_mcp
     memory_backend.close.side_effect = lambda: events.append("memory")
     channel_bridge.disconnect.side_effect = lambda: events.append("channel")
-    config = JarvisConfig()
+    config = UltronConfig()
     config.analytics.enabled = False
     config.traces.enabled = False
 
@@ -302,7 +302,7 @@ def test_shutdown_interrupts_mcp_client_during_lazy_initialization() -> None:
 
     from fastapi.testclient import TestClient
 
-    from ultron.core.config import JarvisConfig
+    from ultron.core.config import UltronConfig
     from ultron.server.agent_manager_routes import (
         _get_mcp_tools,
         _start_managed_worker,
@@ -330,7 +330,7 @@ def test_shutdown_interrupts_mcp_client_during_lazy_initialization() -> None:
             initialize_released.set()
 
     client = _BlockingClient()
-    config = JarvisConfig()
+    config = UltronConfig()
     config.analytics.enabled = False
     config.traces.enabled = False
     app = create_app(MagicMock(), "test-model", config=config)
@@ -372,13 +372,13 @@ def test_app_shutdown_closes_lazily_created_memory_backend(monkeypatch) -> None:
 
     from fastapi.testclient import TestClient
 
-    from ultron.core.config import JarvisConfig
+    from ultron.core.config import UltronConfig
     from ultron.server import agent_manager_routes as routes
     from ultron.server.app import create_app
 
     backend = MagicMock()
     monkeypatch.setattr(routes, "_resolve_memory_backend", lambda config: backend)
-    config = JarvisConfig()
+    config = UltronConfig()
     config.analytics.enabled = False
     config.traces.enabled = False
     app = create_app(MagicMock(), "test-model", config=config)
@@ -398,7 +398,7 @@ def test_app_shutdown_keeps_owned_memory_open_for_live_worker(monkeypatch) -> No
 
     from fastapi.testclient import TestClient
 
-    from ultron.core.config import JarvisConfig
+    from ultron.core.config import UltronConfig
     from ultron.server import app as app_module
     from ultron.server.agent_manager_routes import _start_managed_worker
 
@@ -410,7 +410,7 @@ def test_app_shutdown_keeps_owned_memory_open_for_live_worker(monkeypatch) -> No
     shutdown_finished = threading.Event()
     shutdown_errors: list[BaseException] = []
     backend = MagicMock()
-    config = JarvisConfig()
+    config = UltronConfig()
     config.analytics.enabled = False
     config.traces.enabled = False
     app = app_module.create_app(
@@ -462,11 +462,11 @@ def test_app_shutdown_leaves_borrowed_memory_backend_open() -> None:
 
     from fastapi.testclient import TestClient
 
-    from ultron.core.config import JarvisConfig
+    from ultron.core.config import UltronConfig
     from ultron.server.app import create_app
 
     backend = MagicMock()
-    config = JarvisConfig()
+    config = UltronConfig()
     config.analytics.enabled = False
     config.traces.enabled = False
     app = create_app(

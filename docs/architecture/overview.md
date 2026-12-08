@@ -101,7 +101,7 @@ src/ultron/
     core/               Core infrastructure shared by all primitives
         registry.py         RegistryBase[T] and typed subclass registries
         types.py            Message, ModelSpec, Trace, TelemetryRecord, etc.
-        config.py           JarvisConfig, hardware detection, TOML loading
+        config.py           UltronConfig, hardware detection, TOML loading
         events.py           EventBus pub/sub system (EventType, Event)
 
     intelligence/       Intelligence primitive -- model definition & catalog
@@ -200,10 +200,10 @@ src/ultron/
         tools.py            MCP scheduler tools (schedule_task, list, pause, resume, cancel)
 
     cli/                CLI commands (Click-based)
-        ask.py              jarvis ask -- query the assistant
-        serve.py            jarvis serve -- start API server
+        ask.py              ultron ask -- query the assistant
+        serve.py            ultron serve -- start API server
 
-    sdk.py              Jarvis class -- high-level Python SDK
+    sdk.py              Ultron class -- high-level Python SDK
     mcp/                MCP (Model Context Protocol) layer
 ```
 

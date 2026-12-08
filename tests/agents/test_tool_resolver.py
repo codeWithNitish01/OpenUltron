@@ -157,12 +157,12 @@ def test_configured_tools_normalize_lists_and_comma_separated_strings(
 def test_managed_file_tools_use_application_policy(
     tmp_path, monkeypatch, custom_spec, invalid_policy
 ):
-    from ultron.core.config import JarvisConfig
+    from ultron.core.config import UltronConfig
     from ultron.tools.file_read import FileReadTool
 
-    cfg = JarvisConfig()
+    cfg = UltronConfig()
     cfg.security.allowed_dirs = None if invalid_policy else [str(tmp_path / "allowed")]
-    monkeypatch.setattr("ultron.core.config.load_config", lambda: JarvisConfig())
+    monkeypatch.setattr("ultron.core.config.load_config", lambda: UltronConfig())
     ToolRegistry.register_value("file_read", FileReadTool)
     entry = (
         {"type": "function", "function": {"name": "file_read"}}

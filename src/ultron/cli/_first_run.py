@@ -1,12 +1,12 @@
-"""Bare-`jarvis` first-run guard.
+"""Bare-`ultron` first-run guard.
 
-When the user types ``jarvis`` with no subcommand, route them to the
+When the user types ``ultron`` with no subcommand, route them to the
 chat command if a config exists, otherwise into the init wizard with
-the ``--from-bare-jarvis`` flag (which lets init suppress the
+the ``--from-bare-ultron`` flag (which lets init suppress the
 launch-chat prompt and auto-confirm downstream questions).
 
-On an interactive terminal, bare ``jarvis`` opens the model picker first
-(unless ``JARVIS_SKIP_MODEL_PICK=1``). Use ``jarvis --pick-model`` to
+On an interactive terminal, bare ``ultron`` opens the model picker first
+(unless ``ULTRON_SKIP_MODEL_PICK=1``). Use ``ultron --pick-model`` to
 force the picker even when that env is set.
 """
 
@@ -26,7 +26,7 @@ def check_and_route(ctx: click.Context) -> None:
     """Called from the root group when no subcommand is invoked.
 
     Returns None and does nothing if a subcommand is being invoked
-    (the user typed something specific like ``jarvis ask``).
+    (the user typed something specific like ``ultron ask``).
     """
     if ctx.invoked_subcommand is not None:
         return
@@ -37,7 +37,7 @@ def check_and_route(ctx: click.Context) -> None:
 
     if _cfg.DEFAULT_CONFIG_PATH.exists():
         pick_bare = bool(getattr(ctx, "obj", None) and ctx.obj.get("pick_model_bare"))
-        skip = (os.environ.get("JARVIS_SKIP_MODEL_PICK", "") or "").strip().lower() in (
+        skip = (os.environ.get("ULTRON_SKIP_MODEL_PICK", "") or "").strip().lower() in (
             "1",
             "true",
             "yes",
@@ -45,4 +45,4 @@ def check_and_route(ctx: click.Context) -> None:
         use_pick = pick_bare or (sys.stdin.isatty() and not skip)
         ctx.invoke(chat_cmd, pick_model=use_pick)
     else:
-        ctx.invoke(init_cmd, from_bare_jarvis=True)
+        ctx.invoke(init_cmd, from_bare_ultron=True)

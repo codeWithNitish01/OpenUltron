@@ -18,11 +18,11 @@ from ultron.cli._runtime_panel import (
     tty_wants_runtime_panel,
 )
 from ultron.cli.chat_cmd import chat
-from ultron.core.config import JarvisConfig
+from ultron.core.config import UltronConfig
 
 
-def _chat_patches(engine: MagicMock, config: JarvisConfig | None = None):
-    cfg = config or JarvisConfig()
+def _chat_patches(engine: MagicMock, config: UltronConfig | None = None):
+    cfg = config or UltronConfig()
     cfg.intelligence.default_model = "default-m"
     return (
         patch("ultron.cli.chat_cmd.load_config", return_value=cfg),
@@ -67,7 +67,7 @@ class TestModelSwitchBranches:
             assert interactive_pick_model(MagicMock(), engine) is None
 
     def test_resolve_falls_back_to_discovered_model(self) -> None:
-        cfg = JarvisConfig()
+        cfg = UltronConfig()
         cfg.intelligence.default_model = ""
         eng = MagicMock()
         with (
@@ -162,7 +162,7 @@ class TestChatPickerIntegration:
     def test_cloud_chat_never_receives_ollama_runtime_kwargs(self) -> None:
         engine = MagicMock()
         engine.generate.return_value = {"content": "ok"}
-        cfg = JarvisConfig()
+        cfg = UltronConfig()
         cfg.intelligence.default_model = "gpt-4o-mini"
         with (
             patch("ultron.cli.chat_cmd.load_config", return_value=cfg),
@@ -195,7 +195,7 @@ class TestChatPickerIntegration:
 
     def test_cloud_chat_rejects_ollama_runtime_flags(self) -> None:
         engine = MagicMock()
-        cfg = JarvisConfig()
+        cfg = UltronConfig()
         cfg.intelligence.default_model = "gpt-4o-mini"
         with (
             patch("ultron.cli.chat_cmd.load_config", return_value=cfg),
@@ -218,7 +218,7 @@ class TestChatPickerIntegration:
     def test_rich_markup_in_runtime_labels_is_rendered_literally(self) -> None:
         engine = MagicMock()
         engine.generate.return_value = {"content": "ok"}
-        cfg = JarvisConfig()
+        cfg = UltronConfig()
         cfg.intelligence.default_model = "default-m"
         with (
             patch("ultron.cli.chat_cmd.load_config", return_value=cfg),
@@ -253,7 +253,7 @@ class TestChatPickerIntegration:
 
         engine = MagicMock()
         engine.generate.return_value = {"content": "ok"}
-        cfg = JarvisConfig()
+        cfg = UltronConfig()
         cfg.intelligence.default_model = "gemma4:e4b"
         cfg.agent.default_agent = "native_react"
         p = _chat_patches(engine, cfg)
@@ -350,7 +350,7 @@ class TestChatPickerIntegration:
 
     def test_no_model_available_exits(self) -> None:
         engine = MagicMock()
-        cfg = JarvisConfig()
+        cfg = UltronConfig()
         cfg.intelligence.default_model = ""
         p = _chat_patches(engine, cfg)
         with (
@@ -375,7 +375,7 @@ class TestChatPickerIntegration:
         assert "No model available" in result.output
 
     def test_smart_preset_used_when_no_flag(self) -> None:
-        cfg = JarvisConfig()
+        cfg = UltronConfig()
         cfg.intelligence.model_chat = "preset-chat"
         eng = MagicMock()
         eng.generate.return_value = {"content": "x"}

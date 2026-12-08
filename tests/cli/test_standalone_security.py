@@ -9,7 +9,7 @@ from unittest.mock import MagicMock
 
 from click.testing import CliRunner
 
-from ultron.core.config import JarvisConfig
+from ultron.core.config import UltronConfig
 from ultron.security import SecurityContext
 
 
@@ -42,7 +42,7 @@ def test_deep_research_setup_chat_wires_security(monkeypatch):
         def run(self, text):
             return SimpleNamespace(content="done")
 
-    monkeypatch.setattr("ultron.core.config.load_config", lambda: JarvisConfig())
+    monkeypatch.setattr("ultron.core.config.load_config", lambda: UltronConfig())
     monkeypatch.setattr("ultron.engine.ollama.OllamaEngine", lambda: raw_engine)
     monkeypatch.setattr("ultron.security.setup_security", setup)
     monkeypatch.setattr("ultron.agents.deep_research.DeepResearchAgent", _Agent)
@@ -78,7 +78,7 @@ def test_imessage_foreground_wires_security(monkeypatch):
 
     monkeypatch.setattr("ultron.channels.imessage_daemon.is_running", lambda: False)
     monkeypatch.setattr("ultron.channels.imessage_daemon.run_daemon", run_daemon)
-    monkeypatch.setattr("ultron.core.config.load_config", lambda: JarvisConfig())
+    monkeypatch.setattr("ultron.core.config.load_config", lambda: UltronConfig())
     monkeypatch.setattr("ultron.engine.ollama.OllamaEngine", lambda: raw_engine)
     monkeypatch.setattr("ultron.security.setup_security", setup)
     monkeypatch.setattr("ultron.agents.deep_research.DeepResearchAgent", _Agent)
@@ -148,7 +148,7 @@ def test_slack_daemon_wires_security(monkeypatch, tmp_path):
 
     monkeypatch.setattr(slack_daemon, "_PID_FILE", str(tmp_path / "slack.pid"))
     monkeypatch.setattr(slack_daemon.signal, "signal", MagicMock())
-    monkeypatch.setattr("ultron.core.config.load_config", lambda: JarvisConfig())
+    monkeypatch.setattr("ultron.core.config.load_config", lambda: UltronConfig())
     monkeypatch.setattr("ultron.engine.ollama.OllamaEngine", lambda: raw_engine)
     monkeypatch.setattr("ultron.security.setup_security", setup)
     monkeypatch.setattr("ultron.agents.deep_research.DeepResearchAgent", _Agent)

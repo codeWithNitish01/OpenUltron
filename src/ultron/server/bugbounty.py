@@ -36,11 +36,13 @@ from urllib.parse import urlsplit
 
 import httpx
 
+from ultron.core.paths import get_config_dir
+
 logger = logging.getLogger(__name__)
 
-_DIR = Path.home() / ".openjarvis" / "bugbounty"
+_DIR = get_config_dir() / "bugbounty"
 _STATE = _DIR / "_state.json"
-_BIN = Path.home() / ".openjarvis" / "bin"  # locally-installed scanners live here too
+_BIN = get_config_dir() / "bin"  # locally-installed scanners live here too
 
 
 def _tool(name: str) -> str | None:

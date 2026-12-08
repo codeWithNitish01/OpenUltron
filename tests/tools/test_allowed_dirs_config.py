@@ -8,7 +8,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from ultron.core.config import JarvisConfig, load_config
+from ultron.core.config import UltronConfig, load_config
 from ultron.tools._paths import resolve_allowed_dirs
 from ultron.tools.file_read import FileReadTool
 from ultron.tools.file_write import FileWriteTool
@@ -31,7 +31,7 @@ def test_explicit_empty_list_does_not_load_ambient_config(monkeypatch):
 def test_invalid_directory_config_never_creates_an_unrestricted_tool(
     monkeypatch, tool_class, invalid
 ):
-    cfg = JarvisConfig()
+    cfg = UltronConfig()
     cfg.security.allowed_dirs = invalid
     monkeypatch.setattr("ultron.core.config.load_config", lambda: cfg)
     with pytest.raises(ValueError, match="allowed_dirs"):
@@ -59,7 +59,7 @@ def test_scalar_toml_policy_is_rejected_instead_of_allowing_root(tmp_path, monke
 
 
 def test_config_default_is_empty() -> None:
-    assert JarvisConfig().security.allowed_dirs == []
+    assert UltronConfig().security.allowed_dirs == []
 
 
 def test_config_allowed_dirs_restricts_file_read(tmp_path, monkeypatch) -> None:
@@ -69,7 +69,7 @@ def test_config_allowed_dirs_restricts_file_read(tmp_path, monkeypatch) -> None:
     outside = tmp_path / "outside.txt"
     outside.write_text("outside")
 
-    cfg = JarvisConfig()
+    cfg = UltronConfig()
     cfg.security.allowed_dirs = [str(inside)]
     monkeypatch.setattr("ultron.core.config.load_config", lambda *a, **k: cfg)
 
@@ -81,7 +81,7 @@ def test_config_allowed_dirs_restricts_file_read(tmp_path, monkeypatch) -> None:
 def test_config_allowed_dirs_restricts_file_write(tmp_path, monkeypatch) -> None:
     inside = tmp_path / "ok"
     inside.mkdir()
-    cfg = JarvisConfig()
+    cfg = UltronConfig()
     cfg.security.allowed_dirs = [str(inside)]
     monkeypatch.setattr("ultron.core.config.load_config", lambda *a, **k: cfg)
 
@@ -116,7 +116,7 @@ def test_active_config_controls_tools_instead_of_ambient_config(
         '[tools]\nenabled = "file_read,file_write"\n'
     )
     cfg = load_config(config_path)
-    ambient = JarvisConfig()
+    ambient = UltronConfig()
     monkeypatch.setattr("ultron.core.config.load_config", lambda *a, **kw: ambient)
     ToolRegistry.register_value("file_read", FileReadTool)
     ToolRegistry.register_value("file_write", FileWriteTool)
@@ -154,10 +154,10 @@ def test_invalid_active_policy_cannot_fall_back_to_valid_ambient_config(
 ):
     from ultron.core.registry import ToolRegistry
 
-    cfg = JarvisConfig()
+    cfg = UltronConfig()
     cfg.security.allowed_dirs = None
     cfg.tools.enabled = "file_read,file_write"
-    ambient = JarvisConfig()
+    ambient = UltronConfig()
     monkeypatch.setattr("ultron.core.config.load_config", lambda: ambient)
     ToolRegistry.register_value("file_read", FileReadTool)
     ToolRegistry.register_value("file_write", FileWriteTool)
@@ -181,10 +181,10 @@ def test_invalid_active_policy_cannot_fall_back_to_valid_ambient_config(
 def test_managed_route_constructor_uses_active_policy(tmp_path, monkeypatch):
     from ultron.server.agent_manager_routes import _instantiate_managed_tool
 
-    cfg = JarvisConfig()
+    cfg = UltronConfig()
     cfg.security.allowed_dirs = [str(tmp_path / "allowed")]
     state = SimpleNamespace(config=cfg, memory_backend=object())
-    monkeypatch.setattr("ultron.core.config.load_config", lambda: JarvisConfig())
+    monkeypatch.setattr("ultron.core.config.load_config", lambda: UltronConfig())
     outside = tmp_path / "outside.txt"
     outside.write_text("must stay outside")
     tool = _instantiate_managed_tool(

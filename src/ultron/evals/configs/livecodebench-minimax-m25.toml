@@ -32,5 +32,5 @@ num_gpus = 2
 
 [[benchmarks]]
 name = "livecodebench"
-backend = "jarvis-direct"
+backend = "ultron-direct"
 max_samples = 20

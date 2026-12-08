@@ -1,4 +1,4 @@
-"""Windows app-usage tracker for Jarvis ("what apps did I use today?").
+"""Windows app-usage tracker for Ultron ("what apps did I use today?").
 
 Every 5 s, records which app is in the foreground, unless the user has been
 idle for 2+ minutes. Only app names are stored (never window titles: they can
@@ -14,12 +14,13 @@ import sys
 import threading
 import time
 from datetime import date, timedelta
-from pathlib import Path
 from typing import Any
+
+from ultron.core.paths import get_config_dir
 
 logger = logging.getLogger(__name__)
 
-DB_PATH = Path.home() / ".openjarvis" / "app_usage.db"
+DB_PATH = get_config_dir() / "app_usage.db"
 INTERVAL_S = 5
 IDLE_LIMIT_S = 120
 
@@ -140,7 +141,7 @@ def start() -> None:
         if _started or sys.platform != "win32":
             return
         _started = True
-    threading.Thread(target=_loop, name="jarvis-app-tracker", daemon=True).start()
+    threading.Thread(target=_loop, name="ultron-app-tracker", daemon=True).start()
 
 
 def usage(day: str = "today", top: int = 10) -> dict[str, Any]:

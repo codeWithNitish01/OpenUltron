@@ -1,6 +1,6 @@
 """Shared helper for targeting an explicit OpenAI-compatible endpoint.
 
-Used by the first-party eval backends (jarvis-direct, jarvis-agent) when
+Used by the first-party eval backends (ultron-direct, ultron-agent) when
 ``--base-url`` is given: the eval must use exactly that endpoint, with no
 silent fallback to whatever other engine discovery happens to find.
 """
@@ -44,7 +44,7 @@ def build_endpoint_engine(
             f"(GET {host}/v1/models failed). Is an OpenAI-compatible server "
             "(e.g. `vllm serve`) running at that address? If it requires "
             "authentication (HTTP 401), pass --api-key or set "
-            "JARVIS_BACKEND_API_KEY."
+            "ULTRON_BACKEND_API_KEY."
         )
     return engine
 

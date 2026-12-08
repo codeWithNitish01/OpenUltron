@@ -1,4 +1,4 @@
-"""``jarvis init`` — detect hardware, generate config, write to disk."""
+"""``ultron init`` — detect hardware, generate config, write to disk."""
 
 from __future__ import annotations
 
@@ -29,7 +29,7 @@ from ultron.core.config import (
     recommend_model,
 )
 
-# Engines supported by ``jarvis init --engine``.
+# Engines supported by ``ultron init --engine``.
 _SUPPORTED_ENGINES = [
     "ollama",
     "vllm",
@@ -82,9 +82,9 @@ def _next_steps_text(engine: str, model: str = "") -> str:
             f"     ollama pull {pull_model}\n"
             "\n"
             "  3. Try it out:\n"
-            '     jarvis ask "Hello"\n'
+            '     ultron ask "Hello"\n'
             "\n"
-            "  Run `jarvis doctor` to verify your setup."
+            "  Run `ultron doctor` to verify your setup."
         ),
         "vllm": (
             "Next steps:\n"
@@ -94,9 +94,9 @@ def _next_steps_text(engine: str, model: str = "") -> str:
             "     vllm serve Qwen/Qwen3-4B\n"
             "\n"
             "  2. Try it out:\n"
-            '     jarvis ask "Hello"\n'
+            '     ultron ask "Hello"\n'
             "\n"
-            "  Run `jarvis doctor` to verify your setup."
+            "  Run `ultron doctor` to verify your setup."
         ),
         "llamacpp": (
             "Next steps:\n"
@@ -106,9 +106,9 @@ def _next_steps_text(engine: str, model: str = "") -> str:
             "     llama-server -m path/to/model.gguf\n"
             "\n"
             "  2. Try it out:\n"
-            '     jarvis ask "Hello"\n'
+            '     ultron ask "Hello"\n'
             "\n"
-            "  Run `jarvis doctor` to verify your setup."
+            "  Run `ultron doctor` to verify your setup."
         ),
         "sglang": (
             "Next steps:\n"
@@ -118,9 +118,9 @@ def _next_steps_text(engine: str, model: str = "") -> str:
             "     python -m sglang.launch_server --model-path Qwen/Qwen3-8B\n"
             "\n"
             "  2. Try it out:\n"
-            '     jarvis ask "Hello"\n'
+            '     ultron ask "Hello"\n'
             "\n"
-            "  Run `jarvis doctor` to verify your setup."
+            "  Run `ultron doctor` to verify your setup."
         ),
         "mlx": (
             "Next steps:\n"
@@ -130,9 +130,9 @@ def _next_steps_text(engine: str, model: str = "") -> str:
             "     mlx_lm.server --model mlx-community/Qwen2.5-7B-4bit\n"
             "\n"
             "  2. Try it out:\n"
-            '     jarvis ask "Hello"\n'
+            '     ultron ask "Hello"\n'
             "\n"
-            "  Run `jarvis doctor` to verify your setup."
+            "  Run `ultron doctor` to verify your setup."
         ),
         "lmstudio": (
             "Next steps:\n"
@@ -143,9 +143,9 @@ def _next_steps_text(engine: str, model: str = "") -> str:
             "  2. Load a model and start the local server (port 1234)\n"
             "\n"
             "  3. Try it out:\n"
-            '     jarvis ask "Hello"\n'
+            '     ultron ask "Hello"\n'
             "\n"
-            "  Run `jarvis doctor` to verify your setup."
+            "  Run `ultron doctor` to verify your setup."
         ),
         "exo": (
             "Next steps:\n\n"
@@ -153,8 +153,8 @@ def _next_steps_text(engine: str, model: str = "") -> str:
             "     pip install exo\n"
             "     exo\n\n"
             "  2. Try it out:\n"
-            '     jarvis ask "Hello"\n\n'
-            "  Run `jarvis doctor` to verify your setup."
+            '     ultron ask "Hello"\n\n'
+            "  Run `ultron doctor` to verify your setup."
         ),
         "nexa": (
             "Next steps:\n\n"
@@ -162,8 +162,8 @@ def _next_steps_text(engine: str, model: str = "") -> str:
             "     pip install nexaai\n"
             "     nexa server\n\n"
             "  2. Try it out:\n"
-            '     jarvis ask "Hello"\n\n'
-            "  Run `jarvis doctor` to verify your setup."
+            '     ultron ask "Hello"\n\n'
+            "  Run `ultron doctor` to verify your setup."
         ),
         "lemonade": (
             "Next steps:\n\n"
@@ -171,8 +171,8 @@ def _next_steps_text(engine: str, model: str = "") -> str:
             "     https://lemonade-server.ai/\n\n"
             "  2. Start the Lemonade server\n\n"
             "  3. Try it out:\n"
-            '     jarvis ask "Hello"\n\n'
-            "  Run `jarvis doctor` to verify your setup."
+            '     ultron ask "Hello"\n\n'
+            "  Run `ultron doctor` to verify your setup."
         ),
     }
     return steps.get(engine, steps["ollama"])
@@ -192,7 +192,7 @@ def _quick_privacy_check(console: Console) -> None:
             elif r.status == "fail":
                 console.print(f"  [red]\u2717[/red] {r.message}")
     console.print()
-    console.print("  Run [cyan]jarvis scan[/cyan] for a full environment audit.")
+    console.print("  Run [cyan]ultron scan[/cyan] for a full environment audit.")
 
 
 def _do_download(engine: str, model: str, spec, console: Console) -> None:
@@ -292,11 +292,11 @@ def _do_download(engine: str, model: str, spec, console: Console) -> None:
     help="Use a pre-built starter config instead of generating one.",
 )
 @click.option(
-    "--from-bare-jarvis",
+    "--from-bare-ultron",
     is_flag=True,
     default=False,
     hidden=True,
-    help="Run init non-interactively; called by the bare-jarvis first-run guard.",
+    help="Run init non-interactively; called by the bare-ultron first-run guard.",
 )
 @click.pass_context
 def init(
@@ -310,7 +310,7 @@ def init(
     host: Optional[str] = None,
     enable_digest: bool = False,
     preset: Optional[str] = None,
-    from_bare_jarvis: bool = False,
+    from_bare_ultron: bool = False,
     analytics: bool | None = None,
 ) -> None:
     """Detect hardware and generate ~/.openjarvis/config.toml."""
@@ -333,7 +333,7 @@ def init(
         if preset:
             console.print(
                 "Switching presets replaces the existing config. Re-run with "
-                f"[bold]jarvis init --preset {preset} --force[/bold] to confirm."
+                f"[bold]ultron init --preset {preset} --force[/bold] to confirm."
             )
         else:
             console.print("Use [bold]--force[/bold] to overwrite.")
@@ -353,7 +353,7 @@ def init(
             apply_analytics_choice(
                 preset_path.read_text(encoding="utf-8"),
                 analytics,
-                prompt=not from_bare_jarvis,
+                prompt=not from_bare_ultron,
             ),
             encoding="utf-8",
         )
@@ -362,7 +362,7 @@ def init(
         )
         console.print(
             "\n  Edit the config to customize, then run "
-            "[bold]jarvis doctor[/bold] to verify."
+            "[bold]ultron doctor[/bold] to verify."
         )
         return
 
@@ -384,8 +384,8 @@ def init(
     # Resolve engine: explicit flag > interactive selection > auto-detect
     if engine is None and config is None:
         recommended = recommend_engine(hw)
-        # Bare-jarvis cold path: use the recommended engine non-interactively.
-        if from_bare_jarvis:
+        # Bare-ultron cold path: use the recommended engine non-interactively.
+        if from_bare_ultron:
             engine = recommended
         else:
             console.print()
@@ -465,9 +465,9 @@ def init(
     DEFAULT_CONFIG_DIR.mkdir(parents=True, exist_ok=True)
     # ``--config`` selects an existing file to install; it is not an alternate
     # output path.  Always activate the selected/generated configuration at
-    # the canonical location that subsequent ``jarvis`` commands load.
+    # the canonical location that subsequent ``ultron`` commands load.
     toml_content = apply_analytics_choice(
-        toml_content, analytics, prompt=not from_bare_jarvis
+        toml_content, analytics, prompt=not from_bare_ultron
     )
     DEFAULT_CONFIG_PATH.write_text(toml_content, encoding="utf-8")
 
@@ -487,7 +487,7 @@ def init(
 enabled = true
 schedule = "0 7 * * *"
 timezone = "America/Los_Angeles"
-persona = "jarvis"
+persona = "ultron"
 honorific = "sir"
 tts_backend = "cartesia"
 voice_id = "c8f7835e-28a3-4f0c-80d7-c1302ac62aae"
@@ -512,8 +512,8 @@ sources = ["hackernews", "news_rss"]
         toml_content = target.read_text(encoding="utf-8")
         console.print(
             "[green]Morning Digest config added.[/green] "
-            "Run [bold]jarvis connect gdrive[/bold] to connect "
-            "Google services, then [bold]jarvis digest --fresh[/bold]."
+            "Run [bold]ultron connect gdrive[/bold] to connect "
+            "Google services, then [bold]ultron digest --fresh[/bold]."
         )
 
     console.print("[green]Config written successfully.[/green]")
@@ -522,7 +522,7 @@ sources = ["hackernews", "news_rss"]
     soul_path = DEFAULT_CONFIG_DIR / "SOUL.md"
     if not soul_path.exists():
         soul_path.write_text(
-            "# Agent Persona\n\nYou are Jarvis, a helpful personal AI assistant.\n",
+            "# Agent Persona\n\nYou are Ultron, a helpful personal AI assistant.\n",
             encoding="utf-8",
         )
 
@@ -554,14 +554,14 @@ sources = ["hackernews", "news_rss"]
             f"  [dim](selected for {avail:.0f} GB available memory)[/dim]"
         )
 
-        if not no_download and not from_bare_jarvis and spec:
+        if not no_download and not from_bare_ultron and spec:
             prompt = f"  Download {model} (~{size_gb:.1f} GB) now?"
             if click.confirm(prompt, default=True):
                 _do_download(selected_engine, model, spec, console)
             else:
                 console.print(
                     f"\n  Skipped. Download later with:\n"
-                    f"    [bold]jarvis model pull {model}[/bold]"
+                    f"    [bold]ultron model pull {model}[/bold]"
                 )
 
     if not skip_scan:

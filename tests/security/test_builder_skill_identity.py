@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
-from ultron.core.config import JarvisConfig
+from ultron.core.config import UltronConfig
 from ultron.core.types import ToolCall
 from ultron.security.capabilities import CapabilityPolicy
 from ultron.skills.executor import SkillExecutor
@@ -52,7 +52,7 @@ class _PipelineSkillManager:
 def test_builder_nested_skill_cannot_fall_back_to_default_identity(
     tmp_path, monkeypatch
 ) -> None:
-    config = JarvisConfig()
+    config = UltronConfig()
     config.telemetry.enabled = False
     config.traces.enabled = False
     config.skills.enabled = True

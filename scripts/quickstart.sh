@@ -285,13 +285,13 @@ info "Starting backend API server on port 8000..."
 if curl -sf http://localhost:8000/health &>/dev/null; then
   fail "An Ultron server is already running on port 8000. Stop it before re-running quickstart so updated environment variables are applied."
 fi
-uv run jarvis serve --port 8000 &>/dev/null &
+uv run ultron serve --port 8000 &>/dev/null &
 BACKEND_PID=$!
 CLEANUP_PIDS+=("$BACKEND_PID")
 sleep 3
 
 if ! kill -0 "$BACKEND_PID" 2>/dev/null; then
-  fail "Backend exited during startup. Run 'uv run jarvis serve --port 8000' to see the error."
+  fail "Backend exited during startup. Run 'uv run ultron serve --port 8000' to see the error."
 elif curl -sf http://localhost:8000/health &>/dev/null; then
   ok "Backend running at http://localhost:8000"
 else

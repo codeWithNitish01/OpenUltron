@@ -134,7 +134,7 @@ def _trace_to_transcript(trace: Any) -> List[Dict[str, Any]]:
 def _tool_results_to_transcript(
     tool_results: List[Dict[str, Any]],
 ) -> List[Dict[str, Any]]:
-    """Build transcript from JarvisAgentBackend tool_results list."""
+    """Build transcript from UltronAgentBackend tool_results list."""
     transcript: List[Dict[str, Any]] = []
     for tr in tool_results:
         tool_name = tr.get("tool_name", "unknown")

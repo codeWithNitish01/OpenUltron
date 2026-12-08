@@ -401,10 +401,10 @@ The Pearl `pearl-gateway` process is currently only documented as part of the Do
 ### 7.6 Exit criteria
 
 - [ ] `LlamaCppPearlMetalProvider` registered, detection matrix correct on M1/M2/M3/M4
-- [ ] `jarvis mine init` runs to completion on Apple Silicon
-- [ ] `jarvis mine start` launches subprocess + Pearl gateway on Mac
-- [ ] `jarvis mine status` returns valid `MiningStats` from a real Mac mining session
-- [ ] `jarvis mine doctor` produces honest, actionable output for Mac users
+- [ ] `ultron mine init` runs to completion on Apple Silicon
+- [ ] `ultron mine start` launches subprocess + Pearl gateway on Mac
+- [ ] `ultron mine status` returns valid `MiningStats` from a real Mac mining session
+- [ ] `ultron mine doctor` produces honest, actionable output for Mac users
 
 ## 8. Phase 4 — Verification & bringup
 
@@ -420,8 +420,8 @@ The Pearl `pearl-gateway` process is currently only documented as part of the Do
 
 For each chip in the matrix, run:
 
-1. `jarvis mine init` end-to-end
-2. `jarvis mine start` and run for ≥4 h continuous
+1. `ultron mine init` end-to-end
+2. `ultron mine start` and run for ≥4 h continuous
 3. Capture and publish: shares submitted, shares accepted, block-find time distribution, GPU temp, system load impact on normal use
 4. Run a parallel `lm-eval-harness` on the mining endpoint to assert inference quality is unaffected
 
@@ -471,7 +471,7 @@ Phase 0 answered most of these from the upstream code (annotations below). The r
 3. **(Answered — yes)** Does `py-pearl-mining` already expose enough of NoisyGEMM in Python that Phase 0-B becomes a thin wrapper? **Yes.** `pearl_mining.mine` runs the entire mining algorithm in pure Rust. Additionally, `miner-base.NoisyGemm` provides a PyTorch reference of the production NoisyGEMM. Phase 0-B's "build a reference oracle" deliverable is now a *thin OJ-side wrapper* that calls upstream — see §13 and `tools/pearl-reference-oracle/` (created in this session).
 4. **(Answered — likely yes; empirically verified for `py-pearl-mining`)** Is `pearl-gateway` cross-platform? Its `pyproject.toml` requires Python ≥ 3.10 and depends on `aiohttp`, `bitcoin-utils`, `blake3`, `numpy`, `prometheus-client`, `pybase64`, `pydantic`, `pyyaml`, `torch==2.11.0`, `py-pearl-mining` — all install on macOS arm64. Empirical install of the workspace was not run in this session; **action item for v1 implementation**: `uv sync` the workspace on macOS-15 and capture the build output.
 5. **(Open — coordination)** Does Pearl gate any difficulty / consensus parameters on hardware introspection? Code review found none. Confirm in Phase 0-A discussion.
-6. **(Open — measurement)** Minimum acceptable hashrate floor for `jarvis mine init` on Apple Silicon. The `MiningCapabilities.estimated_hashrate` field in Spec A §4.4 exists for this. v1 will populate from a calibration run during `mine init`. The *floor* is a policy decision, not a technical one — defer to user-research / community feedback once v1 ships.
+6. **(Open — measurement)** Minimum acceptable hashrate floor for `ultron mine init` on Apple Silicon. The `MiningCapabilities.estimated_hashrate` field in Spec A §4.4 exists for this. v1 will populate from a calibration run during `mine init`. The *floor* is a policy decision, not a technical one — defer to user-research / community feedback once v1 ships.
 7. **(Open — coordination)** Upstream contribution / CLA / LICENSE. Pearl is ISC; OJ is Apache-2.0; both are permissive and combine cleanly. **CLA TBD via Phase 0-A discussion**, but for v1 this is moot — OJ contributes no code into Pearl's tree, only consumes their published Python packages.
 8. **(Answered — yes)** Apple Silicon CI on GitHub Actions: `macos-14` / `macos-15` runners are arm64 and can install `py-pearl-mining` via the wheel build verified in §1.5.4. OJ's CI can run mining unit tests. Mining the *real* network in CI is still out of scope.
 9. **(Answered — `"llamacpp"`)** OJ's llama.cpp engine_id is `"llamacpp"` (single token, no hyphen). Confirmed at `src/ultron/engine/openai_compat_engines.py:9` and `src/ultron/engine/_discovery.py:18`. Update §7.3 capability detection to use this key. *(For v1 in §13, this only matters if we add an "informational" mining-aware hint to the existing llamacpp engine — v1 does not require any plugin into the engine.)*
@@ -534,7 +534,7 @@ This section defines the v1 design that ships in weeks rather than months. v1 is
 ```
                       Ultron user (Apple Silicon)
                      ┌────────────────────────────────┐
-                     │  jarvis mine start              │
+                     │  ultron mine start              │
                      │      ↓                          │
                      │  CpuPearlProvider (this spec)   │
                      │      ↓ subprocess.Popen         │
@@ -650,7 +650,7 @@ The `m / n / k / rank` shape can be tuned per Phase 0-A measurement (or per chip
 ### 13.7 Doctor surface (Apple Silicon)
 
 ```
-$ jarvis mine doctor
+$ ultron mine doctor
 Hardware
   GPU vendor          apple                            ✓
   Apple chip          M2 Max                           ✓
@@ -687,8 +687,8 @@ Each row maps to a check function in `mining/_discovery.py`. The "est. share/h" 
 ### 13.9 v1 exit criteria
 
 - [ ] `mining-pearl-cpu` extra installs cleanly on macOS arm64 (M1, M2, M3, M4 — at minimum the chip the spec author owns)
-- [ ] `jarvis mine init` completes successfully on macOS arm64
-- [ ] `jarvis mine start` launches gateway + miner subprocesses; sidecar valid; `mine status` reports live data
+- [ ] `ultron mine init` completes successfully on macOS arm64
+- [ ] `ultron mine start` launches gateway + miner subprocesses; sidecar valid; `mine status` reports live data
 - [ ] `mine doctor` produces honest, actionable output for Mac users
 - [ ] At least one block found on Pearl testnet from at least one Apple Silicon variant
 - [ ] User-facing doc `docs/user-guide/mining-apple-silicon.md` ships, including the honest hashrate caveat

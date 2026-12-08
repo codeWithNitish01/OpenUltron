@@ -170,13 +170,13 @@ channel-gmail = [
 ]
 browser = [
     "playwright>=1.40",
-    # Windows UI Automation: lets Jarvis find and really click buttons in any
+    # Windows UI Automation: lets Ultron find and really click buttons in any
     # desktop app (and the browser's own prompts), not just inside web pages.
     "uiautomation>=2.0.20; sys_platform == 'win32'",
 ]
-# Background Jarvis desktop app: tray icon, offline "hey Jarvis" wake word,
+# Background Ultron desktop app: tray icon, offline "hey Ultron" wake word,
 # screenshots for local screen reading, calendar feed, natural voice.
-jarvis-desktop = [
+ultron-desktop = [
     "pystray>=0.19",
     "pillow>=10.0",
     "openwakeword>=0.6",
@@ -228,7 +228,7 @@ docs = [
 
 
 [project.scripts]
-jarvis = "ultron.cli:main"
+ultron = "ultron.cli:main"
 openjarvis-eval = "ultron.evals.cli:main"
 
 # Version is derived from git tags by hatch-vcs (see #526). For source/editable
@@ -282,7 +282,7 @@ exclude = [
 "src/ultron/channels/whatsapp_baileys_bridge" = "_node_modules/whatsapp_baileys_bridge"
 "scripts/install" = "_install_scripts"
 "deploy/windows" = "_deploy/windows"
-# Starter presets for `jarvis init --preset` live outside the package in the
+# Starter presets for `ultron init --preset` live outside the package in the
 # source tree; bundle a copy so installed wheels can find them.
 "configs/ultron/examples" = "ultron/presets"
 
@@ -323,10 +323,10 @@ select = ["E", "F", "I", "W"]
 "src/ultron/agents/research_loop.py" = ["E501"]
 # Ultron's assistant modules (voice orb, brain, PC/browser tools) carry long
 # prompt strings, regexes and colour tables.
-"src/ultron/jarvis_desktop.py" = ["E501"]
+"src/ultron/ultron_desktop.py" = ["E501"]
 "src/ultron/ultron_voice.py" = ["E501"]
-"src/ultron/server/{jarvis_brain,assistant_tools,bugbounty,pc_control,browser_control,desktop_control,jarvis_safety,app_tracker}.py" = ["E501"]
-"src/ultron/agents/jarvis.py" = ["E501"]
+"src/ultron/server/{ultron_brain,assistant_tools,bugbounty,pc_control,browser_control,desktop_control,ultron_safety,app_tracker}.py" = ["E501"]
+"src/ultron/agents/ultron.py" = ["E501"]
 "src/ultron/channels/telegram.py" = ["E501"]
 "src/ultron/engine/openai_compat_engines.py" = ["E501"]
 "tests/analytics/test_{opt_in,preferences}.py" = ["E501"]

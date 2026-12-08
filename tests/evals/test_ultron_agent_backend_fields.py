@@ -1,13 +1,13 @@
-"""Verify JarvisAgentBackend.generate_full returns the spec §6.2 extended fields."""
+"""Verify UltronAgentBackend.generate_full returns the spec §6.2 extended fields."""
 
 from __future__ import annotations
 
 from unittest.mock import MagicMock, patch
 
 
-class TestJarvisAgentExtendedFields:
+class TestUltronAgentExtendedFields:
     def test_generate_full_includes_framework_and_commit(self) -> None:
-        from ultron.evals.backends.jarvis_agent import JarvisAgentBackend
+        from ultron.evals.backends.ultron_agent import UltronAgentBackend
 
         with patch("ultron.system.SystemBuilder") as MockSB:
             mock_system = MagicMock()
@@ -30,7 +30,7 @@ class TestJarvisAgentExtendedFields:
             # MagicMock that tolerates arbitrary attribute access.
             builder_instance._config = MagicMock()
 
-            backend = JarvisAgentBackend(model="qwen-9b")
+            backend = UltronAgentBackend(model="qwen-9b")
             result = backend.generate_full(
                 "task",
                 model="qwen-9b",

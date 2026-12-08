@@ -1,11 +1,11 @@
-"""Regression tests for tool selection during ``jarvis serve`` startup."""
+"""Regression tests for tool selection during ``ultron serve`` startup."""
 
 from __future__ import annotations
 
 import pytest
 
 from ultron.cli.serve import _resolve_allowed_tools, _resolve_server_cors_origins
-from ultron.core.config import JarvisConfig
+from ultron.core.config import UltronConfig
 
 
 @pytest.mark.parametrize(
@@ -16,7 +16,7 @@ from ultron.core.config import JarvisConfig
     ],
 )
 def test_tools_enabled_is_used_by_serve(configured):
-    config = JarvisConfig()
+    config = UltronConfig()
     config.tools.enabled = configured
 
     allowed, explicit = _resolve_allowed_tools(config)
@@ -26,7 +26,7 @@ def test_tools_enabled_is_used_by_serve(configured):
 
 
 def test_tools_enabled_takes_precedence_over_legacy_agent_tools():
-    config = JarvisConfig()
+    config = UltronConfig()
     config.tools.enabled = "file_read"
     config.agent.tools = "calculator"
 
@@ -37,7 +37,7 @@ def test_tools_enabled_takes_precedence_over_legacy_agent_tools():
 
 
 def test_agent_tools_remains_a_backward_compatible_fallback():
-    config = JarvisConfig()
+    config = UltronConfig()
     config.agent.tools = "file_read"
 
     allowed, explicit = _resolve_allowed_tools(config)
@@ -47,7 +47,7 @@ def test_agent_tools_remains_a_backward_compatible_fallback():
 
 
 def test_serve_defaults_tools_when_no_selection_is_configured():
-    allowed, explicit = _resolve_allowed_tools(JarvisConfig())
+    allowed, explicit = _resolve_allowed_tools(UltronConfig())
 
     assert allowed == {"think", "calculator", "web_search"}
     assert explicit is False
@@ -147,7 +147,7 @@ def test_build_serve_tools_wires_memory_llm_and_channel_deps():
 
     _repopulate_cli_registries()
 
-    config = JarvisConfig()
+    config = UltronConfig()
     config.agent.tools = (
         "memory_store,memory_retrieve,memory_search,memory_index,"
         "retrieval,llm,channel_send"
@@ -203,12 +203,12 @@ def test_serve_injects_memory_and_channel_backends_into_resolved_tools(
 
     from ultron.cli import cli
     from ultron.core.registry import MemoryRegistry
-    from ultron.system import JarvisSystem
+    from ultron.system import UltronSystem
 
     serve_mod = importlib.import_module("ultron.cli.serve")
     _repopulate_cli_registries()
 
-    config = JarvisConfig()
+    config = UltronConfig()
     config.agent.tools = "memory_store,memory_search,retrieval,channel_send"
     config.server.agent = "orchestrator"
     config.agent_manager.enabled = True
@@ -257,7 +257,7 @@ def test_serve_injects_memory_and_channel_backends_into_resolved_tools(
     def _capture_wire(self, channel):
         captured["channel_system"] = self
 
-    monkeypatch.setattr(JarvisSystem, "wire_channel", _capture_wire)
+    monkeypatch.setattr(UltronSystem, "wire_channel", _capture_wire)
     create_app = MagicMock(return_value=MagicMock())
 
     with (

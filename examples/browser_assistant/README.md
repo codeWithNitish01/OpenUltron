@@ -19,7 +19,7 @@ python examples/browser_assistant/browser_assistant.py --query "Compare AWS vs G
 
 ## How It Works
 
-The script creates a `Jarvis` instance configured with the `orchestrator` agent
+The script creates a `Ultron` instance configured with the `orchestrator` agent
 and three tools:
 
 - **browser** -- navigates to web pages and extracts content

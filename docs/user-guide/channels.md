@@ -194,32 +194,32 @@ channel.connect()
 
 ## CLI Commands
 
-The `jarvis channel` subcommand group provides quick access to channel operations.
+The `ultron channel` subcommand group provides quick access to channel operations.
 
 ### List Channels
 
 ```bash
-jarvis channel list
+ultron channel list
 ```
 
 ### Send a Message
 
 ```bash
 # Send to a channel by name
-jarvis channel send telegram "Build completed successfully"
+ultron channel send telegram "Build completed successfully"
 ```
 
 ### Show Status
 
 ```bash
-jarvis channel status
+ultron channel status
 ```
 
 ---
 
 ## API Server Endpoints
 
-When `jarvis serve` is running, three channel endpoints are available. Channels must be configured and enabled in `[channel]` for these endpoints to return data.
+When `ultron serve` is running, three channel endpoints are available. Channels must be configured and enabled in `[channel]` for these endpoints to return data.
 
 ### `GET /v1/channels`
 
@@ -466,15 +466,15 @@ export SENDBLUE_API_SECRET_KEY="your_secret"
 export SENDBLUE_FROM_NUMBER="+16452468235"
 
 # Check channel status
-jarvis channel status --channel-type sendblue
+ultron channel status --channel-type sendblue
 
 # Send a message
-jarvis channel send sendblue "+15551234567" "Hello from Jarvis!"
+ultron channel send sendblue "+15551234567" "Hello from Ultron!"
 ```
 
 ### Server Restart Behavior
 
-SendBlue bindings are **automatically restored on server restart**. When `jarvis serve` starts:
+SendBlue bindings are **automatically restored on server restart**. When `ultron serve` starts:
 
 1. The server checks the database for existing SendBlue channel bindings
 2. Re-creates the `SendBlueChannel` instance with stored credentials
@@ -541,7 +541,7 @@ If `ready` is `false`, the Messaging tab shows a "Disconnected" badge with a "Re
 from ultron.channels.whatsapp_baileys import WhatsAppBaileysChannel
 
 channel = WhatsAppBaileysChannel(
-    assistant_name="Jarvis",           # (1)!
+    assistant_name="Ultron",           # (1)!
     assistant_has_own_number=False,    # (2)!
 )
 channel.connect()  # spawns the Node.js bridge subprocess
@@ -601,7 +601,7 @@ channel.disconnect()
 | Parameter                  | Type       | Default     | Description                                            |
 |----------------------------|------------|-------------|--------------------------------------------------------|
 | `auth_dir`                 | `str`      | `~/.openjarvis/whatsapp_baileys_bridge/auth` | Baileys auth state directory |
-| `assistant_name`           | `str`      | `"Jarvis"`  | Display name for the assistant                         |
+| `assistant_name`           | `str`      | `"Ultron"`  | Display name for the assistant                         |
 | `assistant_has_own_number` | `bool`     | `False`     | Whether the assistant has a dedicated WhatsApp number  |
 | `bus`                      | `EventBus` | `None`      | Event bus for publishing channel events                |
 
@@ -632,7 +632,7 @@ WhatsApp Baileys channel settings live in the `[channel.whatsapp_baileys]` subse
 ```toml title="~/.openjarvis/config.toml"
 [channel.whatsapp_baileys]
 auth_dir = "/home/user/.openjarvis/whatsapp_baileys_bridge/auth"
-assistant_name = "Jarvis"
+assistant_name = "Ultron"
 assistant_has_own_number = false
 ```
 

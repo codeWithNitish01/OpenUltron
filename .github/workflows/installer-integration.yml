@@ -62,21 +62,21 @@ jobs:
             test -d ~/.openjarvis/.venv
             test -f ~/.openjarvis/config.toml
             test -f ~/.openjarvis/.state/install-state.json
-            test -L ~/.local/bin/jarvis
+            test -L ~/.local/bin/ultron
           '
 
-      - name: Verify jarvis --version
-        run: su testuser -c '~/.local/bin/jarvis --version'
+      - name: Verify ultron --version
+        run: su testuser -c '~/.local/bin/ultron --version'
 
-      - name: Verify jarvis doctor exits 0
-        run: su testuser -c '~/.local/bin/jarvis doctor'
+      - name: Verify ultron doctor exits 0
+        run: su testuser -c '~/.local/bin/ultron doctor'
 
       - name: Verify uninstall is clean
         run: |
           su testuser -c '
-            ~/.local/bin/jarvis-uninstall --yes
+            ~/.local/bin/ultron-uninstall --yes
             test ! -d ~/.openjarvis
-            test ! -L ~/.local/bin/jarvis
+            test ! -L ~/.local/bin/ultron
           '
 
   macos:
@@ -105,16 +105,16 @@ jobs:
           test -d ~/.openjarvis/src
           test -d ~/.openjarvis/.venv
           test -f ~/.openjarvis/config.toml
-          test -L ~/.local/bin/jarvis
+          test -L ~/.local/bin/ultron
 
-      - name: Verify jarvis --version
-        run: ~/.local/bin/jarvis --version
+      - name: Verify ultron --version
+        run: ~/.local/bin/ultron --version
 
-      - name: Verify jarvis doctor exits 0
-        run: ~/.local/bin/jarvis doctor
+      - name: Verify ultron doctor exits 0
+        run: ~/.local/bin/ultron doctor
 
       - name: Verify uninstall is clean
         run: |
-          ~/.local/bin/jarvis-uninstall --yes
+          ~/.local/bin/ultron-uninstall --yes
           test ! -d ~/.openjarvis
-          test ! -L ~/.local/bin/jarvis
+          test ! -L ~/.local/bin/ultron

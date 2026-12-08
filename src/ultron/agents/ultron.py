@@ -1,7 +1,7 @@
-"""JarvisAgent — routes channel messages (Telegram) through the Jarvis brain.
+"""UltronAgent — routes channel messages (Telegram) through the Ultron brain.
 
 The brain adds Gmail (read + approval-gated send) and live data tools on top
-of the OmniRoute cloud combo; see ``ultron.server.jarvis_brain``.
+of the OmniRoute cloud combo; see ``ultron.server.ultron_brain``.
 """
 
 from __future__ import annotations
@@ -12,15 +12,15 @@ from ultron.agents._stubs import AgentContext, AgentResult, BaseAgent
 from ultron.core.registry import AgentRegistry
 
 
-@AgentRegistry.register("jarvis")
-class JarvisAgent(BaseAgent):
-    agent_id = "jarvis"
+@AgentRegistry.register("ultron")
+class UltronAgent(BaseAgent):
+    agent_id = "ultron"
 
     def run(
         self, input: str, context: Optional[AgentContext] = None, **kwargs: Any
     ) -> AgentResult:
         from ultron.engine._openai_compat import messages_to_dicts
-        from ultron.server.jarvis_brain import reply
+        from ultron.server.ultron_brain import reply
 
         self._emit_turn_start(input)
         messages = messages_to_dicts(self._build_messages(input, context))
@@ -33,4 +33,4 @@ class JarvisAgent(BaseAgent):
         return AgentResult(content=text, turns=1)
 
 
-__all__ = ["JarvisAgent"]
+__all__ = ["UltronAgent"]

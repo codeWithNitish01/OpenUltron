@@ -120,11 +120,11 @@ def _oj_result_to_tau2_msg(result: dict):
 
 
 # ---------------------------------------------------------------------------
-# Jarvis-powered tau2 agent
+# Ultron-powered tau2 agent
 # ---------------------------------------------------------------------------
 
 
-class JarvisHalfDuplexAgent:
+class UltronHalfDuplexAgent:
     """A tau2 HalfDuplexAgent backed by Ultron's inference engine.
 
     Replaces tau2's built-in LLMAgent while keeping the same interface
@@ -311,7 +311,7 @@ class TauBenchTaskEnv:
             try:
                 environment = build_environment(domain)
 
-                agent = JarvisHalfDuplexAgent(
+                agent = UltronHalfDuplexAgent(
                     tools=environment.get_tools(),
                     domain_policy=environment.get_policy(),
                     engine=self._system.engine,

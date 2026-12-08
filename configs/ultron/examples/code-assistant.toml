@@ -2,9 +2,9 @@
 # Copy to ~/.openjarvis/config.toml
 #
 # Usage:
-#   jarvis ask "Write a Python script that parses CSV files"
-#   jarvis ask "Read main.py and explain the architecture"
-#   jarvis ask --agent orchestrator "Find and fix the bug in test_utils.py"
+#   ultron ask "Write a Python script that parses CSV files"
+#   ultron ask "Read main.py and explain the architecture"
+#   ultron ask --agent orchestrator "Find and fix the bug in test_utils.py"
 
 [engine]
 default = "ollama"

@@ -6,7 +6,7 @@ import { authHeaders, synthesizeSpeech, transcribeAudio } from '../lib/api';
 import { drawSphere, fire, makeMesh } from '../lib/neuralSphere';
 
 /**
- * Jarvis voice mode — a holographic HUD around a reactive core.
+ * Ultron voice mode — a holographic HUD around a reactive core.
  * Loop: listen (browser VAD) -> transcribe -> stream reply (OmniRoute cloud
  * combo, local model as backup) -> speak sentence by sentence -> listen.
  * Rings are SVG rotated by CSS (GPU, crisp at any DPI); only the voice
@@ -14,7 +14,7 @@ import { drawSphere, fire, makeMesh } from '../lib/neuralSphere';
  */
 
 type Phase = 'idle' | 'listening' | 'thinking' | 'speaking';
-type Line = { role: 'user' | 'jarvis' | 'system'; text: string; meta?: string };
+type Line = { role: 'user' | 'ultron' | 'system'; text: string; meta?: string };
 
 const ACCENTS = {
   ultron: { label: 'Ultron red', c: '#ff2a1f' },
@@ -46,14 +46,14 @@ type Settings = {
   browserVoice: string; // '' = best British voice available
   kokoroVoice: string;
   rate: number;
-  model: 'jarvis-free' | 'qwen3.5:2b';
+  model: 'ultron-free' | 'qwen3.5:2b';
   replyStyle: 'short' | 'detailed';
   callMe: string;
   creator: string; // used only on this PC, never sent to the cloud model
   wakeWord: boolean;
   sensitivity: number; // 1 (noisy room) .. 5 (quiet room)
   pauseMs: number; // silence that ends your sentence
-  bargeIn: boolean; // talking while Jarvis speaks interrupts it
+  bargeIn: boolean; // talking while Ultron speaks interrupts it
 };
 
 const DEFAULTS: Settings = {
@@ -64,7 +64,7 @@ const DEFAULTS: Settings = {
   browserVoice: '',
   kokoroVoice: 'bm_george',
   rate: 1.05,
-  model: 'jarvis-free',
+  model: 'ultron-free',
   replyStyle: 'short',
   callMe: 'sir',
   creator: '',
@@ -80,14 +80,14 @@ const MAX_UTTERANCE_MS = 20000;
 const IDLE_RECORDER_RESET_MS = 12000;
 const HISTORY_LIMIT = 12;
 const FOLLOW_UP_MS = 30000; // wake word needed again after 30 s of quiet
-// Saying just one of these while Jarvis talks stops it, with no reply.
-const STOP_WORDS = /^\s*(ok(ay)?\s+)?((jarvis|ultron)\s+)?(stop|wait|hold on|enough|shut up|quiet|ruko|bas|chup)\b[\s.!,]*(jarvis|ultron|please)?[\s.!]*$/i;
+// Saying just one of these while Ultron talks stops it, with no reply.
+const STOP_WORDS = /^\s*(ok(ay)?\s+)?((ultron|ultron)\s+)?(stop|wait|hold on|enough|shut up|quiet|ruko|bas|chup)\b[\s.!,]*(ultron|ultron|please)?[\s.!]*$/i;
 const THRESHOLDS = [0.035, 0.026, 0.018, 0.012, 0.008];
 
 function loadSettings(): Settings {
   try {
-    const saved = JSON.parse(localStorage.getItem('jarvis.settings') || '{}');
-    // Jarvis -> Ultron: move old saved settings onto Ultron's voice and colour once.
+    const saved = JSON.parse(localStorage.getItem('ultron.settings') || '{}');
+    // Ultron -> Ultron: move old saved settings onto Ultron's voice and colour once.
     if (saved.ultron !== 2) Object.assign(saved, { ultron: 2, engine: 'ultron', accent: 'ultron' });
     return { ...DEFAULTS, ...saved };
   } catch {
@@ -171,7 +171,7 @@ async function* streamTokens(url: string, body: object, signal: AbortSignal, hea
 
 /** Ultron's voice from the local server (deep neural voice + metallic effect). */
 async function ultronSpeech(text: string, signal?: AbortSignal): Promise<Blob> {
-  const r = await fetch('/v1/jarvis/speak', {
+  const r = await fetch('/v1/ultron/speak', {
     method: 'POST',
     headers: authHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify({ text: text.slice(0, 1500) }),
@@ -194,7 +194,7 @@ function pickBrowserVoice(name: string): SpeechSynthesisVoice | undefined {
   );
 }
 
-export function JarvisPage() {
+export function UltronPage() {
   const navigate = useNavigate();
   const [settings, setSettings] = useState<Settings>(loadSettings);
   const settingsRef = useRef(settings);
@@ -204,7 +204,7 @@ export function JarvisPage() {
   const [actions, setActions] = useState<Action[] | null>(null);
   const openActions = useCallback(() => {
     setActions([]);
-    fetch('/v1/jarvis/actions?limit=150', { headers: authHeaders() })
+    fetch('/v1/ultron/actions?limit=150', { headers: authHeaders() })
       .then((r) => (r.ok ? r.json() : { actions: [] }))
       .then((d) => setActions(d.actions))
       .catch(() => setActions([]));
@@ -222,7 +222,7 @@ export function JarvisPage() {
   // Active bug-bounty session + findings, refreshed often (they grow during recon).
   useEffect(() => {
     const load = () =>
-      fetch('/v1/jarvis/bugbounty', { headers: authHeaders() })
+      fetch('/v1/ultron/bugbounty', { headers: authHeaders() })
         .then((r) => (r.ok ? r.json() : null))
         .then((d) => d && setBounty(d))
         .catch(() => undefined);
@@ -234,7 +234,7 @@ export function JarvisPage() {
   // Today's top apps from the local tracker, refreshed each minute.
   useEffect(() => {
     const load = () =>
-      fetch('/v1/jarvis/apps', { headers: authHeaders() })
+      fetch('/v1/ultron/apps', { headers: authHeaders() })
         .then((r) => (r.ok ? r.json() : null))
         .then((d) => d && setApps(d.apps.slice(0, 3)))
         .catch(() => undefined);
@@ -267,7 +267,7 @@ export function JarvisPage() {
   const heardRef = useRef<(said: string) => void>(() => {});
   const awakeRef = useRef(0); // follow-ups skip the wake word until this time
   const spokenRef = useRef(''); // reply currently being spoken (echo filter)
-  const spokeAtRef = useRef(0); // when Jarvis last finished speaking
+  const spokeAtRef = useRef(0); // when Ultron last finished speaking
   const netErrRef = useRef(0); // consecutive "network" errors from the recognizer
   const bargeRef = useRef<() => void>(() => {}); // stop speaking + listen (set below)
   const [awakeUntil, setAwakeUntil] = useState(0);
@@ -277,7 +277,7 @@ export function JarvisPage() {
     setSettings((s) => {
       const next = { ...s, ...patch };
       try {
-        localStorage.setItem('jarvis.settings', JSON.stringify(next));
+        localStorage.setItem('ultron.settings', JSON.stringify(next));
       } catch {
         /* private mode: settings just don't persist */
       }
@@ -319,14 +319,14 @@ export function JarvisPage() {
   );
 
   /**
-   * True when *heard* is most likely Jarvis's own voice coming back through
+   * True when *heard* is most likely Ultron's own voice coming back through
    * the mic: it overlaps the reply being spoken (or just spoken).
    * ponytail: word-overlap heuristic; headphones avoid echo entirely.
    */
   const isEcho = useCallback((heard: string): boolean => {
     const recent = phaseRef.current === 'speaking' || phaseRef.current === 'thinking' || Date.now() - spokeAtRef.current < 1500;
     if (!recent) return false;
-    // After Jarvis stops, a short answer like "send"/"cancel" is the user,
+    // After Ultron stops, a short answer like "send"/"cancel" is the user,
     // even though the draft read-back contains those words.
     if (phaseRef.current === 'listening' && /^\s*(send|yes|yeah|ok|cancel|no|nope|haan|nahi|stop)\b/i.test(heard)) return false;
     const reply: string[] = spokenRef.current.toLowerCase().match(/[a-z0-9']+/g) ?? [];
@@ -342,7 +342,7 @@ export function JarvisPage() {
   }, []);
 
   /**
-   * Cut Jarvis's own words out of what was heard, keeping the user's. isEcho
+   * Cut Ultron's own words out of what was heard, keeping the user's. isEcho
    * judges the whole utterance, so when you talk over the tail of a reply the
    * mix ("…I said bug bounty. Could you please repeat the request…") slips
    * through. Any run of 3+ words that also runs in the reply is echo.
@@ -368,7 +368,7 @@ export function JarvisPage() {
 
   /**
    * Always-on browser speech recognition (Edge: Azure, Chrome: Google): one
-   * continuous session for as long as the mic is on, also while Jarvis talks.
+   * continuous session for as long as the mic is on, also while Ultron talks.
    * Words accumulate until you pause for `pauseMs`, so a short breath mid-
    * sentence doesn't cut you off. Returns false when unsupported (→ Whisper).
    */
@@ -411,7 +411,7 @@ export function JarvisPage() {
       }
       netErrRef.current = 0;
       setHeardLive(live);
-      // Barge-in: stop Jarvis the moment you start talking over it, not after
+      // Barge-in: stop Ultron the moment you start talking over it, not after
       // your sentence ends. Two words (or "stop"/"wait") so a cough doesn't.
       const p = phaseRef.current;
       if ((p === 'speaking' || p === 'thinking') && settingsRef.current.bargeIn) {
@@ -422,7 +422,7 @@ export function JarvisPage() {
     };
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     r.onerror = (e: any) => {
-      console.warn('[jarvis] speech recognition error:', e.error, e.message);
+      console.warn('[ultron] speech recognition error:', e.error, e.message);
       if (!['no-speech', 'aborted'].includes(e.error)) {
         setLog((l) => [...l, { role: 'system', text: `Speech recognition: ${e.error}${e.message ? ` (${e.message})` : ''}` }]);
       }
@@ -453,11 +453,11 @@ export function JarvisPage() {
       window.setTimeout(() => startRecognitionRef.current(), retryMs);
       retryMs = 0;
     };
-    r.onstart = () => console.info('[jarvis] speech recognition listening', r.lang);
+    r.onstart = () => console.info('[ultron] speech recognition listening', r.lang);
     try {
       r.start();
     } catch (e) {
-      console.warn('[jarvis] speech recognition failed to start:', e);
+      console.warn('[ultron] speech recognition failed to start:', e);
       return false;
     }
     recogRef.current = r;
@@ -584,14 +584,14 @@ export function JarvisPage() {
 
       let full = '';
       let pending = '';
-      say({ role: 'jarvis', text: '' });
+      say({ role: 'ultron', text: '' });
       // Show and voice text as it arrives, one finished sentence at a time.
       const feed = (delta: string) => {
         full += delta;
         pending += delta;
         const shown = cleanForSpeech(full, s.creator);
         spokenRef.current = shown;
-        setLog((l) => [...l.slice(0, -1), { role: 'jarvis', text: shown }]);
+        setLog((l) => [...l.slice(0, -1), { role: 'ultron', text: shown }]);
         let m: RegExpMatchArray | null;
         while ((m = pending.match(/^([\s\S]*?[.!?…])(\s+)/))) {
           speak(m[1]);
@@ -603,14 +603,14 @@ export function JarvisPage() {
       // answering, we fall back to plain streaming chat below.
       if (s.model !== LOCAL_MODEL) {
         try {
-          const r = await fetch('/v1/jarvis/reply/stream', {
+          const r = await fetch('/v1/ultron/reply/stream', {
             method: 'POST',
             headers: authHeaders({ 'Content-Type': 'application/json' }),
             body: JSON.stringify({ conversation_id: 'voice', messages }),
             signal: abort.signal,
           });
           if (!r.ok || !r.body) throw new Error(`brain ${r.status}`);
-          setStats((st) => ({ ...st, served: 'Jarvis brain · cloud + live data' }));
+          setStats((st) => ({ ...st, served: 'Ultron brain · cloud + live data' }));
           const reader = r.body.getReader();
           const dec = new TextDecoder();
           for (;;) {
@@ -661,7 +661,7 @@ export function JarvisPage() {
       const runId = ++runIdRef.current;
       const s = settingsRef.current;
       const shown = cleanForSpeech(text, s.creator);
-      say({ role: 'jarvis', text: shown });
+      say({ role: 'ultron', text: shown });
       spokenRef.current = shown;
       go('speaking');
       for (const part of shown.match(/[^.!?…]+[.!?…]*\s*/g) || [shown]) {
@@ -685,7 +685,7 @@ export function JarvisPage() {
   useEffect(() => {
     const id = setInterval(() => {
       const listening = streamRef.current ? 1 : 0;
-      fetch(`/v1/jarvis/events?client=hud&listening=${listening}`, { headers: authHeaders() })
+      fetch(`/v1/ultron/events?client=hud&listening=${listening}`, { headers: authHeaders() })
         .then((r) => (r.ok ? r.json() : null))
         .then((d) => {
           for (const ev of d?.events ?? []) {
@@ -702,14 +702,14 @@ export function JarvisPage() {
   const handleHeard = useCallback(
     async (raw: string) => {
       let said = raw.trim();
-      console.info('[jarvis] heard:', JSON.stringify(said));
-      // Always listening: speaking over Jarvis interrupts it (echo of its own
+      console.info('[ultron] heard:', JSON.stringify(said));
+      // Always listening: speaking over Ultron interrupts it (echo of its own
       // voice was already filtered out by the recognizer).
       if (phaseRef.current === 'thinking' || phaseRef.current === 'speaking') {
         if (!settingsRef.current.bargeIn) return;
         interrupt();
       }
-      // "stop" / "wait" just silences Jarvis (already done above); no reply.
+      // "stop" / "wait" just silences Ultron (already done above); no reply.
       if (STOP_WORDS.test(said)) return resume();
       const ignore = (why: string) => {
         if (said) setLog((l) => [...l, { role: 'system', text: `Ignored “${said}” (${why}).` }]);
@@ -718,10 +718,10 @@ export function JarvisPage() {
       // Whisper hallucinates short filler on near-silence; ignore it.
       if (said.length < 2 || /^(thank you\.?|you\.?|bye\.?|\.+)$/i.test(said)) return ignore('sounded like noise');
       if (settingsRef.current.wakeWord) {
-        // ponytail: fuzzy list of how speech-to-text tends to mishear "Jarvis".
-        const WAKE = /\b(ultron|ultrons|ultran|altron|alltron|all tron|ul tron|ultra on|jarvis)\b/i;
+        // ponytail: fuzzy list of how speech-to-text tends to mishear "Ultron".
+        const WAKE = /\b(ultron|ultrons|ultran|altron|alltron|all tron|ul tron|ultra on)\b/i;
         // Only the first question needs the wake word; follow-ups within
-        // FOLLOW_UP_MS of Jarvis finishing a reply are heard directly.
+        // FOLLOW_UP_MS of Ultron finishing a reply are heard directly.
         const awake = Date.now() < awakeRef.current;
         if (!awake && !WAKE.test(said)) return ignore('no “Ultron” wake word — turn it off in Settings to talk freely');
         said = said.replace(new RegExp(`^.*?${WAKE.source}[,.!?]?\\s*`, 'i'), '') || 'Yes?';
@@ -739,7 +739,7 @@ export function JarvisPage() {
   const finishUtterance = useCallback(async () => {
     go('thinking');
     const blob = await stopRecorder();
-    console.info('[jarvis] utterance recorded:', blob?.size ?? 0, 'bytes');
+    console.info('[ultron] utterance recorded:', blob?.size ?? 0, 'bytes');
     if (!blob || blob.size < 2000) return resume();
     try {
       const { text } = await transcribeAudio(blob, 'utterance.webm');
@@ -975,7 +975,7 @@ export function JarvisPage() {
             {log.length === 0 && <p className="jv-hint">Press Space or tap the core, then speak. You can also type below.</p>}
             {log.map((l, i) => (
               <p key={i} className={`jv-line jv-${l.role}`}>
-                <b>{l.role === 'user' ? 'You' : l.role === 'jarvis' ? 'Ultron' : 'System'}</b>
+                <b>{l.role === 'user' ? 'You' : l.role === 'ultron' ? 'Ultron' : 'System'}</b>
                 {l.text || <span className="jv-dots" aria-label="thinking">···</span>}
               </p>
             ))}
@@ -1007,7 +1007,7 @@ export function JarvisPage() {
           <h2>System</h2>
           <dl>
             <dt>Brain</dt>
-            <dd>{settings.model === 'jarvis-free' ? 'Cloud · auto-fallback' : 'Local only'}</dd>
+            <dd>{settings.model === 'ultron-free' ? 'Cloud · auto-fallback' : 'Local only'}</dd>
             <dt>Answered by</dt>
             <dd title={stats.served}>{stats.served}</dd>
             <dt>First word</dt>
@@ -1123,7 +1123,7 @@ export function JarvisPage() {
             <label>
               Brain
               <select value={settings.model} onChange={(e) => update({ model: e.target.value as Settings['model'] })}>
-                <option value="jarvis-free">Cloud first (fast, free, auto-fallback)</option>
+                <option value="ultron-free">Cloud first (fast, free, auto-fallback)</option>
                 <option value="qwen3.5:2b">Local only (private, slower)</option>
               </select>
             </label>
@@ -1265,7 +1265,7 @@ const CSS = `
 .jv-log-body{overflow-y:auto;display:flex;flex-direction:column;gap:12px;padding-right:6px;scrollbar-width:thin;scrollbar-color:var(--line) transparent}
 .jv-line{margin:0;font-size:15px;line-height:1.55}
 .jv-line b{display:block;font:600 11px/1.6 "Cascadia Mono",Consolas,monospace;letter-spacing:.2em;text-transform:uppercase;color:var(--muted)}
-.jv-jarvis b{color:var(--acc)}
+.jv-ultron b{color:var(--acc)}
 .jv-system{color:#ffb4a8;font-size:13px}
 .jv-hint{margin:0;color:var(--muted);font-size:14px}
 .jv-dots{animation:jv-blink 1s steps(2) infinite}

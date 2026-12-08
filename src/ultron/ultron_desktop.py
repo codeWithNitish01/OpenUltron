@@ -1,14 +1,14 @@
-"""Jarvis desktop app: a tray icon that keeps Jarvis running in the background
+"""Ultron desktop app: a tray icon that keeps Ultron running in the background
 and always listening for "Ultron".
 
-Run:  .venv\\Scripts\\pythonw.exe -m ultron.jarvis_desktop
+Run:  .venv\\Scripts\\pythonw.exe -m ultron.ultron_desktop
 (the tray menu can also make it start with Windows).
 
 Privacy by design:
 - Microphone audio never leaves this PC. The wake word (openWakeWord) and
   speech-to-text (faster-whisper) both run locally. Only the sentence you say
-  after "Ultron" is sent, as text, to the Jarvis server on 127.0.0.1.
-- After a reply Jarvis listens for a follow-up for a few seconds only, so
+  after "Ultron" is sent, as text, to the Ultron server on 127.0.0.1.
+- After a reply Ultron listens for a follow-up for a few seconds only, so
   nearby conversation isn't transcribed and sent to the cloud.
 - "Private voice" in the tray speaks with the offline Windows voice, so reply
   text isn't sent to Microsoft's online neural voice either.
@@ -36,19 +36,21 @@ from pathlib import Path
 import httpx
 import numpy as np
 
+from ultron.core.paths import get_config_dir
+
 ROOT = Path(__file__).resolve().parents[2]
-HOME_DIR = Path.home() / ".openjarvis"
+HOME_DIR = get_config_dir()
 KEYS = HOME_DIR / "cloud-keys.env"
 SETTINGS = HOME_DIR / "desktop.json"
 API = "http://127.0.0.1:8000"
 HUD_PORT = 5173  # ensure_services moves API/HUD to free ports if other apps hold these
-HUD = "http://localhost:5173/jarvis"  # vite binds IPv6 localhost; 127.0.0.1 gives a network error
+HUD = "http://localhost:5173/ultron"  # vite binds IPv6 localhost; 127.0.0.1 gives a network error
 SR = 16000
 CHUNK = 1280  # 80 ms, openWakeWord's frame size
 NOWIN = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 
-log = logging.getLogger("jarvis.desktop")
+log = logging.getLogger("ultron.desktop")
 
 _DEFAULTS = {
     "listening": True,
@@ -83,7 +85,7 @@ _VIRTUAL = re.compile(
 def load_settings() -> dict:
     try:
         s = {**_DEFAULTS, **json.loads(SETTINGS.read_text(encoding="utf-8"))}
-        if s["voice"] == "en-GB-RyanNeural":  # the old Jarvis voice -> Ultron's
+        if s["voice"] == "en-GB-RyanNeural":  # the old Ultron voice -> Ultron's
             s["voice"] = ""
         return s
     except (OSError, ValueError):
@@ -95,11 +97,11 @@ def save_settings(s: dict) -> None:
 
 
 def load_env() -> None:
-    """Same environment as 'Start Jarvis.cmd' (keys stay in memory, never logged)."""
+    """Same environment as 'Start Ultron.cmd' (keys stay in memory, never logged)."""
     for k, v in {
         "OMNIROUTE_SERVER_HOST": "127.0.0.1",
-        "JARVIS_NUM_CTX": "8192",
-        "JARVIS_NUM_GPU": "999",
+        "ULTRON_NUM_CTX": "8192",
+        "ULTRON_NUM_GPU": "999",
         "UV_NO_SYNC": "1",
     }.items():
         os.environ.setdefault(k, v)
@@ -160,11 +162,11 @@ def _pick_port(first: int, ours, env: str) -> int:
 
 
 def _api_port() -> int:
-    return _pick_port(8000, _is_ultron, "JARVIS_API_PORT")
+    return _pick_port(8000, _is_ultron, "ULTRON_API_PORT")
 
 
 def ensure_services() -> None:
-    """Start OmniRoute and the Jarvis server (hidden) unless already running."""
+    """Start OmniRoute and the Ultron server (hidden) unless already running."""
     global API, HUD, HUD_PORT
     out = open(HOME_DIR / "desktop-services.log", "ab")  # noqa: SIM115 -- lives as long as the children
     if not _port_open(20128):
@@ -181,8 +183,8 @@ def ensure_services() -> None:
         )
     port = _api_port()
     API = f"http://127.0.0.1:{port}"
-    HUD_PORT = _pick_port(5173, _is_hud, "JARVIS_HUD_PORT")
-    HUD = f"http://localhost:{HUD_PORT}/jarvis"
+    HUD_PORT = _pick_port(5173, _is_hud, "ULTRON_HUD_PORT")
+    HUD = f"http://localhost:{HUD_PORT}/ultron"
     if (port, HUD_PORT) != (8000, 5173):
         log.info(
             "Default ports are used by another app; Ultron uses API %d, HUD %d",
@@ -195,7 +197,7 @@ def ensure_services() -> None:
         _CHILDREN.append(
             subprocess.Popen(
                 [
-                    str(ROOT / ".venv" / "Scripts" / "jarvis.exe"),
+                    str(ROOT / ".venv" / "Scripts" / "ultron.exe"),
                     "gui",
                     "--no-browser",
                     "--api-port",
@@ -236,11 +238,11 @@ def set_autostart(on: bool) -> None:
         if on:
             exe = ROOT / ".venv" / "Scripts" / "pythonw.exe"
             winreg.SetValueEx(
-                k, "Jarvis", 0, winreg.REG_SZ, f'"{exe}" -m ultron.jarvis_desktop'
+                k, "Ultron", 0, winreg.REG_SZ, f'"{exe}" -m ultron.ultron_desktop'
             )
         else:
             try:
-                winreg.DeleteValue(k, "Jarvis")
+                winreg.DeleteValue(k, "Ultron")
             except FileNotFoundError:
                 pass
 
@@ -250,7 +252,7 @@ def autostart_on() -> bool:
 
     try:
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as k:
-            winreg.QueryValueEx(k, "Jarvis")
+            winreg.QueryValueEx(k, "Ultron")
             return True
     except OSError:
         return False
@@ -271,8 +273,8 @@ class Mouth:
         self.busy = False
         self.last_spoke = 0.0
         self._sapi = None
-        threading.Thread(target=self._synth, daemon=True, name="jarvis-voice").start()
-        threading.Thread(target=self._loop, daemon=True, name="jarvis-mouth").start()
+        threading.Thread(target=self._synth, daemon=True, name="ultron-voice").start()
+        threading.Thread(target=self._loop, daemon=True, name="ultron-mouth").start()
 
     def say(self, text: str) -> None:
         if re.search(r"[a-z0-9]", text, re.I):
@@ -354,7 +356,7 @@ def _persona(text: str) -> str:
     from ultron.engine.openai_compat_engines import OmniRouteEngine
 
     text = OmniRouteEngine._persona(text)
-    creator = os.environ.get("JARVIS_CREATOR", "").strip()
+    creator = os.environ.get("ULTRON_CREATOR", "").strip()
     if creator:  # swapped in on this PC only, right before speaking
         text = re.sub(
             r"\bcreated by (my|your) creator\b",
@@ -392,7 +394,7 @@ class Brain:
         try:
             with httpx.stream(
                 "POST",
-                f"{API}/v1/jarvis/reply/stream",
+                f"{API}/v1/ultron/reply/stream",
                 timeout=180,
                 json={"conversation_id": "desktop", "messages": messages},
             ) as r:
@@ -456,7 +458,7 @@ def list_mics() -> list[str]:
 
 
 class Ears:
-    def __init__(self, app: JarvisApp):
+    def __init__(self, app: UltronApp):
         self.app = app
         self.restart = threading.Event()
 
@@ -467,7 +469,7 @@ class Ears:
         # first moment of every burst of speech (~0.3 s on an idle CPU), then base.en hears the rest.
         wake = WhisperModel("tiny.en", device="cpu", compute_type="int8", cpu_threads=2)
         stt = WhisperModel(
-            os.environ.get("JARVIS_DESKTOP_STT", "base.en"),
+            os.environ.get("ULTRON_DESKTOP_STT", "base.en"),
             device="cpu",
             compute_type="int8",
         )
@@ -594,7 +596,7 @@ class Ears:
         audio = np.concatenate(frames).astype(np.float32) / 32768.0
         self.app.set_state("thinking")
         # beam 5 + the words Ultron hears most: as fast as greedy here, fewer mishearings
-        # ("bug boundary"). For more accuracy set JARVIS_DESKTOP_STT=small (about 4x slower on CPU).
+        # ("bug boundary"). For more accuracy set ULTRON_DESKTOP_STT=small (about 4x slower on CPU).
         segs, _ = stt.transcribe(
             audio,
             language="en",
@@ -643,11 +645,11 @@ def open_hud() -> None:
         # the default port, so check the page itself, not just that the port is open.
         url = HUD
         for _ in range(120):
-            env = os.environ.get("JARVIS_HUD_PORT", "")
+            env = os.environ.get("ULTRON_HUD_PORT", "")
             ports = [int(env)] if env.isdigit() else range(5173, 5183)
             port = next((p for p in ports if _is_hud(p)), None)
             if port:
-                url = f"http://localhost:{port}/jarvis"
+                url = f"http://localhost:{port}/ultron"
                 break
             time.sleep(1)
         if EDGE:  # fixed exe paths, arg lists, no shell (semgrep false positive)
@@ -658,7 +660,7 @@ def open_hud() -> None:
         else:
             webbrowser.open(url)
 
-    threading.Thread(target=go, daemon=True, name="jarvis-open-hud").start()
+    threading.Thread(target=go, daemon=True, name="ultron-open-hud").start()
 
 
 _MESH: dict = {}
@@ -789,7 +791,7 @@ def orb_frames(rgb, size: int = 96, n: int = 48, active: bool = False):
 
 
 class Widget:
-    """Small always-on-top orb: dim when idle, bright while you talk to Jarvis. Click = open Jarvis, drag = move."""
+    """Small always-on-top orb: dim when idle, bright while you talk to Ultron. Click = open Ultron, drag = move."""
 
     KEY = "#010203"  # this colour is see-through on Windows
     ALPHA = {
@@ -805,7 +807,7 @@ class Widget:
     ACTIVE = ("hearing", "thinking", "speaking", "follow")
     SIZE = 96
 
-    def __init__(self, app: JarvisApp):
+    def __init__(self, app: UltronApp):
         import tkinter as tk
 
         self.app = app
@@ -868,7 +870,7 @@ class Widget:
                     "error",
                 ):
                     self.pil[st] = orb_frames(
-                        JarvisApp.COLORS[st], self.SIZE, active=st in self.ACTIVE
+                        UltronApp.COLORS[st], self.SIZE, active=st in self.ACTIVE
                     )
             except Exception:
                 log.exception("Orb rendering failed")
@@ -939,7 +941,7 @@ class Widget:
 # -- tray app -----------------------------------------------------------------------------------
 
 
-class JarvisApp:
+class UltronApp:
     COLORS = {
         "idle": (255, 40, 30),
         "follow": (255, 90, 40),
@@ -993,7 +995,7 @@ class JarvisApp:
         while True:
             try:
                 d = httpx.get(
-                    f"{API}/v1/jarvis/events", params={"client": "desktop"}, timeout=5
+                    f"{API}/v1/ultron/events", params={"client": "desktop"}, timeout=5
                 ).json()
                 self.hud_listening = bool(d.get("hud_listening"))
                 for ev in d.get("events", []):
@@ -1077,8 +1079,8 @@ class JarvisApp:
     def _boot(self) -> None:
         self.set_state("starting")
         ensure_services()
-        threading.Thread(target=self._events, daemon=True, name="jarvis-events").start()
-        threading.Thread(target=self.ears.run, daemon=True, name="jarvis-ears").start()
+        threading.Thread(target=self._events, daemon=True, name="ultron-events").start()
+        threading.Thread(target=self.ears.run, daemon=True, name="ultron-ears").start()
         self.mouth.say("Ultron online.")
 
     def run(self) -> None:
@@ -1090,7 +1092,7 @@ class JarvisApp:
             "Ultron: starting up",
             self.menu(),
         )
-        threading.Thread(target=self._boot, daemon=True, name="jarvis-boot").start()
+        threading.Thread(target=self._boot, daemon=True, name="ultron-boot").start()
         self.icon.run_detached()  # tray runs in the background; the widget needs the main thread
         Widget(self).run()
 
@@ -1104,7 +1106,7 @@ def main() -> None:
     )
     logging.getLogger("httpx").setLevel(logging.WARNING)  # no line per 4-second poll
     # One copy only (a second one would answer every question twice).
-    ctypes.windll.kernel32.CreateMutexW(None, False, "Local\\JarvisDesktop")
+    ctypes.windll.kernel32.CreateMutexW(None, False, "Local\\UltronDesktop")
     if ctypes.windll.kernel32.GetLastError() == 183:  # ERROR_ALREADY_EXISTS
         if "--open" in sys.argv:  # already running: the shortcut just opens the window
             open_hud()
@@ -1118,9 +1120,9 @@ def main() -> None:
     if "--open" in sys.argv:
         open_hud()
     try:
-        JarvisApp().run()
+        UltronApp().run()
     except Exception:
-        log.exception("Jarvis desktop crashed")
+        log.exception("Ultron desktop crashed")
         raise
 
 

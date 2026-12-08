@@ -101,7 +101,7 @@ The installer will:
 
 ```powershell
 cd "$env:LOCALAPPDATA\Ultron\src"
-uv run jarvis serve
+uv run ultron serve
 ```
 
 Open `http://127.0.0.1:8000/health` to verify.
@@ -112,7 +112,7 @@ If you skipped the prompt during install, register the auto-start task
 manually:
 
 ```powershell
-$srv = "$env:LOCALAPPDATA\Ultron\src\deploy\windows\jarvis-service.ps1"
+$srv = "$env:LOCALAPPDATA\Ultron\src\deploy\windows\ultron-service.ps1"
 powershell -ExecutionPolicy Bypass -File $srv install
 ```
 

@@ -1,4 +1,4 @@
-"""Regression tests for #263 — ``jarvis serve`` must build the system once.
+"""Regression tests for #263 — ``ultron serve`` must build the system once.
 
 serve.py used to construct all heavy components inline and then call
 ``SystemBuilder(config).build()`` a second time inside the scheduler block,
@@ -7,7 +7,7 @@ the channel and re-creating the agent manager — ~30-40s of redundant work.
 
 These tests pin the fix:
 
-1. ``SystemBuilder.build`` is never called during ``jarvis serve`` startup
+1. ``SystemBuilder.build`` is never called during ``ultron serve`` startup
    (the duplicate build is gone).
 2. The ``AgentExecutor`` still receives a system exposing the attributes it
    actually reads: ``tool_executor``, ``session_store``, ``memory_backend``,
@@ -103,17 +103,17 @@ def _run_serve(
     security_primitives=None,
     channel_backend=None,
 ):
-    """Invoke ``jarvis serve`` with all heavy/blocking pieces stubbed out.
+    """Invoke ``ultron serve`` with all heavy/blocking pieces stubbed out.
 
     Returns the CliRunner result. The server is never actually started
     (``run_server`` is a no-op) and no real engine is contacted.
     """
-    from ultron.core.config import JarvisConfig
+    from ultron.core.config import UltronConfig
     from ultron.core.registry import MemoryRegistry
 
     _repopulate_registries()
 
-    config = JarvisConfig()
+    config = UltronConfig()
     # Keep the scheduler block alive (it owns the executor wiring under test)
     # while pointing every store at the temp dir.
     config.agent_manager.enabled = True
@@ -184,7 +184,7 @@ def test_serve_does_not_call_systembuilder_build(tmp_path, monkeypatch):
     """The redundant second full build is gone (#263)."""
     build_spy = MagicMock(
         side_effect=AssertionError(
-            "SystemBuilder.build() must not run during `jarvis serve` startup "
+            "SystemBuilder.build() must not run during `ultron serve` startup "
             "— it is the duplicate build #263 removed."
         )
     )
@@ -277,14 +277,14 @@ def test_executor_receives_required_system_attrs(tmp_path, monkeypatch):
 
 
 def test_channel_system_receives_remote_security_primitives(tmp_path, monkeypatch):
-    from ultron.system import JarvisSystem
+    from ultron.system import UltronSystem
 
     captured = {}
 
     def _capture_wire(self, channel):
         captured["system"] = self
 
-    monkeypatch.setattr(JarvisSystem, "wire_channel", _capture_wire)
+    monkeypatch.setattr(UltronSystem, "wire_channel", _capture_wire)
     policy = object()
     limiter = object()
     audit = object()

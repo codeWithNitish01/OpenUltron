@@ -1,26 +1,26 @@
-"""Config-driven fluent builder that wires up a JarvisSystem."""
+"""Config-driven fluent builder that wires up a UltronSystem."""
 
 from __future__ import annotations
 
 import logging
 from typing import Any, List, Optional
 
-from ultron.core.config import JarvisConfig, load_config
+from ultron.core.config import UltronConfig, load_config
 from ultron.core.events import EventBus, get_event_bus
 from ultron.core.paths import get_config_dir
 from ultron.engine._stubs import InferenceEngine
-from ultron.system.core import JarvisSystem
+from ultron.system.core import UltronSystem
 from ultron.tools._stubs import BaseTool, ToolExecutor
 
 logger = logging.getLogger(__name__)
 
 
 class SystemBuilder:
-    """Config-driven fluent builder for JarvisSystem."""
+    """Config-driven fluent builder for UltronSystem."""
 
     def __init__(
         self,
-        config: Optional[JarvisConfig] = None,
+        config: Optional[UltronConfig] = None,
         *,
         config_path: Optional[Any] = None,
     ) -> None:
@@ -60,7 +60,7 @@ class SystemBuilder:
         """Inject a pre-built engine instance, bypassing engine discovery.
 
         Used by callers that must target one exact endpoint (e.g.
-        ``jarvis eval --base-url``). ``build()`` health-checks the instance
+        ``ultron eval --base-url``). ``build()`` health-checks the instance
         and raises a loud error if it is unreachable — it never silently
         substitutes a different discovered engine.
         """
@@ -112,8 +112,8 @@ class SystemBuilder:
         self._bus = bus
         return self
 
-    def build(self) -> JarvisSystem:
-        """Construct a fully wired JarvisSystem."""
+    def build(self) -> UltronSystem:
+        """Construct a fully wired UltronSystem."""
         # Discovery state belongs to one build only.  Once a system is
         # returned, that system owns the clients and adapters captured below;
         # retaining them here would make a reused builder hand closed clients
@@ -139,7 +139,7 @@ class SystemBuilder:
         self._mcp_clients = []
         self._mcp_tools = []
 
-    def _build(self) -> JarvisSystem:
+    def _build(self) -> UltronSystem:
         """Build one system using fresh, build-local MCP discovery state."""
         config = self._config
         bus = self._bus or get_event_bus()
@@ -331,7 +331,7 @@ class SystemBuilder:
             except Exception as exc:
                 logger.warning("Failed to initialize speech backend: %s", exc)
 
-        system = JarvisSystem(
+        system = UltronSystem(
             config=config,
             bus=bus,
             engine=engine,
@@ -367,10 +367,10 @@ class SystemBuilder:
             system.agent_executor.set_system(system)
         return system
 
-    def _resolve_engine(self, config: JarvisConfig):
+    def _resolve_engine(self, config: UltronConfig):
         # An explicitly injected engine instance always wins and is never
         # silently replaced: when the caller pinned an endpoint (e.g.
-        # ``jarvis eval --base-url``) and it is down, substituting whatever
+        # ``ultron eval --base-url``) and it is down, substituting whatever
         # other engine discovery finds would silently run against the wrong
         # model server. Fail loudly instead.
         if self._engine_instance is not None:
@@ -408,7 +408,7 @@ class SystemBuilder:
             )
         return engine, resolved_key
 
-    def _resolve_model(self, config: JarvisConfig, engine: InferenceEngine) -> str:
+    def _resolve_model(self, config: UltronConfig, engine: InferenceEngine) -> str:
         if self._model:
             return self._model
         if config.intelligence.default_model:
@@ -647,7 +647,7 @@ class SystemBuilder:
             return None
 
     @staticmethod
-    def _setup_learning_orchestrator(config: JarvisConfig):
+    def _setup_learning_orchestrator(config: UltronConfig):
         if not config.learning.training_enabled:
             return None
         try:

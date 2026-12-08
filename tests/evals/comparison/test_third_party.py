@@ -114,7 +114,7 @@ class TestVerifyCommitPin:
             pinned_commit="abc123",
             runner_script="x",
         )
-        monkeypatch.setenv("JARVIS_ALLOW_COMMIT_DRIFT", "1")
+        monkeypatch.setenv("ULTRON_ALLOW_COMMIT_DRIFT", "1")
         with patch("subprocess.run") as mock_run:
             mock_run.return_value.stdout = "deadbeef\n"
             mock_run.return_value.returncode = 0

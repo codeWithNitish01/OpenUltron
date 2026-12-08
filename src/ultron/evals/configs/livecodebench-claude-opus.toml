@@ -26,5 +26,5 @@ provider = "anthropic"
 
 [[benchmarks]]
 name = "livecodebench"
-backend = "jarvis-direct"
+backend = "ultron-direct"
 max_samples = 100

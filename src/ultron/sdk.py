@@ -8,11 +8,11 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 import ultron
-from ultron.core.config import JarvisConfig, load_config
+from ultron.core.config import UltronConfig, load_config
 from ultron.core.events import EventBus
 from ultron.core.types import Message, Role
 from ultron.engine._discovery import get_engine
-from ultron.system import JarvisSystem, SystemBuilder
+from ultron.system import UltronSystem, SystemBuilder
 from ultron.telemetry.instrumented_engine import InstrumentedEngine
 from ultron.telemetry.store import TelemetryStore
 
@@ -22,7 +22,7 @@ logger = logging.getLogger(__name__)
 class MemoryHandle:
     """Proxy for memory operations. Lazily initializes backend."""
 
-    def __init__(self, config: JarvisConfig) -> None:
+    def __init__(self, config: UltronConfig) -> None:
         self._config = config
         self._backend: Any = None
 
@@ -121,14 +121,14 @@ class MemoryHandle:
         self.close()
 
 
-class Jarvis:
+class Ultron:
     """High-level Ultron SDK.
 
     Usage::
 
-        from ultron import Jarvis
+        from ultron import Ultron
 
-        with Jarvis() as j:
+        with Ultron() as j:
             response = j.ask("Hello, what can you do?")
             print(response)
 
@@ -136,7 +136,7 @@ class Jarvis:
         import asyncio
 
         async def main():
-            j = Jarvis()
+            j = Ultron()
             async for token in j.ask_stream("Tell me a joke"):
                 print(token, end="", flush=True)
             j.close()
@@ -144,7 +144,7 @@ class Jarvis:
         asyncio.run(main())
 
         # Or without context manager:
-        j = Jarvis()
+        j = Ultron()
         response = j.ask("Hello")
         j.close()
     """
@@ -152,7 +152,7 @@ class Jarvis:
     def __init__(
         self,
         *,
-        config: Optional[JarvisConfig] = None,
+        config: Optional[UltronConfig] = None,
         config_path: Optional[str] = None,
         engine_key: Optional[str] = None,
         model: Optional[str] = None,
@@ -185,7 +185,7 @@ class Jarvis:
                 logger.warning("Failed to initialize telemetry store: %s", exc)
 
     @property
-    def config(self) -> JarvisConfig:
+    def config(self) -> UltronConfig:
         """Return the active configuration."""
         return self._config
 
@@ -667,11 +667,11 @@ class Jarvis:
             finally:
                 self._engine = None
 
-    def __enter__(self) -> Jarvis:
+    def __enter__(self) -> Ultron:
         return self
 
     def __exit__(self, *exc: Any) -> None:
         self.close()
 
 
-__all__ = ["Jarvis", "JarvisSystem", "MemoryHandle", "SystemBuilder"]
+__all__ = ["Ultron", "UltronSystem", "MemoryHandle", "SystemBuilder"]

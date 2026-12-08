@@ -185,10 +185,10 @@ class TestClientPersistence:
 def test_builder_retains_full_mcp_pool_for_managed_agents() -> None:
     """Global primary-agent filters must not trim managed-agent MCP tools."""
 
-    from ultron.core.config import JarvisConfig
+    from ultron.core.config import UltronConfig
     from ultron.system import SystemBuilder
 
-    config = JarvisConfig()
+    config = UltronConfig()
     config.tools.mcp.servers = json.dumps(
         [{"name": "test", "url": "http://localhost:8080/mcp"}]
     )
@@ -218,10 +218,10 @@ def test_builder_retains_full_mcp_pool_for_managed_agents() -> None:
 def test_builder_wires_security_context_into_internal_mcp_server() -> None:
     """The builder's MCP construction site must not drop dispatch gates."""
 
-    from ultron.core.config import JarvisConfig
+    from ultron.core.config import UltronConfig
     from ultron.system import SystemBuilder
 
-    config = JarvisConfig()
+    config = UltronConfig()
     config.security.allowed_dirs = ["/sandbox"]
     policy = object()
     limiter = object()
@@ -252,10 +252,10 @@ def test_builder_wires_security_context_into_internal_mcp_server() -> None:
 def test_builder_global_mcp_disable_prevents_discovery() -> None:
     """A global MCP disable is honored by every managed-agent entry path."""
 
-    from ultron.core.config import JarvisConfig
+    from ultron.core.config import UltronConfig
     from ultron.system import SystemBuilder
 
-    config = JarvisConfig()
+    config = UltronConfig()
     config.tools.mcp.enabled = False
     config.tools.mcp.servers = json.dumps(
         [{"name": "disabled", "url": "http://localhost:8080/mcp"}]
@@ -281,7 +281,7 @@ def test_builder_global_mcp_disable_prevents_discovery() -> None:
 def test_builder_resolves_external_file_from_config_directory(tmp_path) -> None:
     """SystemBuilder consumes file-backed MCP config on the primary path."""
 
-    from ultron.core.config import JarvisConfig
+    from ultron.core.config import UltronConfig
     from ultron.system import SystemBuilder
 
     server_file = tmp_path / "mcp-servers.json"
@@ -289,7 +289,7 @@ def test_builder_resolves_external_file_from_config_directory(tmp_path) -> None:
         '[{"name": "file-server", "url": "http://localhost:8080/mcp"}]',
         encoding="utf-8",
     )
-    config = JarvisConfig()
+    config = UltronConfig()
     config.tools.mcp.servers = server_file.name
     config._config_dir = tmp_path
     builder = SystemBuilder(config)
@@ -314,10 +314,10 @@ def test_builder_resolves_external_file_from_config_directory(tmp_path) -> None:
 def test_reused_builder_transfers_only_current_build_mcp_state() -> None:
     """Each built system exclusively owns its own MCP clients and tools."""
 
-    from ultron.core.config import JarvisConfig
+    from ultron.core.config import UltronConfig
     from ultron.system import SystemBuilder
 
-    config = JarvisConfig()
+    config = UltronConfig()
     config.telemetry.enabled = False
     config.traces.enabled = False
     config.skills.enabled = False

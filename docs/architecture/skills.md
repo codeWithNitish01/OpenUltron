@@ -183,7 +183,7 @@ Optimized few-shot examples flow through:
 
 ```
 SkillManager.get_few_shot_examples()
-  → system._skill_few_shot_examples (stashed on JarvisSystem)
+  → system._skill_few_shot_examples (stashed on UltronSystem)
     → _run_agent() → agent_kwargs["skill_few_shot_examples"]
       → ToolUsingAgent._skill_few_shot_examples
         → native_react.run() → REACT_SYSTEM_PROMPT.format(skill_examples=...)

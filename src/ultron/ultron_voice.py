@@ -1,6 +1,6 @@
 """Ultron's voice: a deep Edge neural voice plus a metallic, layered effect.
 
-Used by the desktop app, the HUD (/v1/jarvis/speak) and Telegram voice notes.
+Used by the desktop app, the HUD (/v1/ultron/speak) and Telegram voice notes.
 ponytail: plain numpy/scipy filters (comb + doubling + ring mod), no DSP library.
 Tune with ULTRON_VOICE / ULTRON_PITCH / ULTRON_FX (0 = clean, 1 = default, 2 = heavy).
 """

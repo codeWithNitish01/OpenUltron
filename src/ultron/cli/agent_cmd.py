@@ -1,4 +1,4 @@
-"""``jarvis agents`` — persistent agent lifecycle management."""
+"""``ultron agents`` — persistent agent lifecycle management."""
 
 from __future__ import annotations
 
@@ -56,7 +56,7 @@ def list_agents() -> None:
         agents = mgr.list_agents()
         if not agents:
             console.print(
-                "[dim]No agents found. Create one with: jarvis agents create[/dim]"
+                "[dim]No agents found. Create one with: ultron agents create[/dim]"
             )
             return
         table = Table(title="Managed Agents")
@@ -332,7 +332,7 @@ def templates() -> None:
 
 
 def _get_system():
-    """Build a JarvisSystem for CLI commands that need scheduler/executor."""
+    """Build a UltronSystem for CLI commands that need scheduler/executor."""
     from ultron.system import SystemBuilder
 
     try:
@@ -343,7 +343,7 @@ def _get_system():
 
 
 def _get_scheduler_and_executor(system=None):
-    """Get scheduler + executor from a JarvisSystem instance."""
+    """Get scheduler + executor from a UltronSystem instance."""
     if system is None:
         system = _get_system()
     return system.agent_scheduler, system.agent_executor, system
@@ -532,7 +532,7 @@ def run_agent(agent_id):
     if not instruction and not pending:
         click.echo(
             "Agent has no instruction set. Use "
-            f"'jarvis agents ask {agent_id} <message>' to set one.",
+            f"'ultron agents ask {agent_id} <message>' to set one.",
             err=True,
         )
         raise SystemExit(1)

@@ -473,7 +473,7 @@ def build_data_boundary_report(
             potential_data_path="configuration defaults -> data-boundary report",
             evidence="config_loaded = false",
             recommendation=(
-                "Run `jarvis init` before relying on config-derived checks. "
+                "Run `ultron init` before relying on config-derived checks. "
                 "Local store and environment checks still run."
             ),
         )

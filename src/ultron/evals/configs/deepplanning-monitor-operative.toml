@@ -33,7 +33,7 @@ num_gpus = 2
 
 [[benchmarks]]
 name = "deepplanning"
-backend = "jarvis-agent"
+backend = "ultron-agent"
 agent = "monitor_operative"
 max_samples = 50
 tools = [

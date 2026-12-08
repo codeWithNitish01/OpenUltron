@@ -7,10 +7,10 @@ search:
 
 # Quick Start
 
-!!! tip "Running `jarvis` commands"
-    Every `jarvis ...` example below assumes you have either activated the project venv
+!!! tip "Running `ultron` commands"
+    Every `ultron ...` example below assumes you have either activated the project venv
     (`source .venv/bin/activate`) or are prefixing each command with `uv run`. A bare
-    `jarvis init --preset ...` from a fresh clone will fail with `command not found`.
+    `ultron init --preset ...` from a fresh clone will fail with `command not found`.
 
 ## What You Can Build
 
@@ -19,24 +19,24 @@ Ultron is a modular AI assistant framework. Here's what developers build with it
 === "Chat with Any Model"
 
     ```bash
-    jarvis ask "Explain quantum entanglement" -m qwen3.5:4b   # use qwen3.5:9b or larger on GPU
+    ultron ask "Explain quantum entanglement" -m qwen3.5:4b   # use qwen3.5:9b or larger on GPU
     ```
 
 === "Agent + Tools"
 
     ```bash
-    jarvis ask --agent orchestrator --tools calculator,web_search "What is the GDP of France in USD?"
+    ultron ask --agent orchestrator --tools calculator,web_search "What is the GDP of France in USD?"
     ```
 
 === "Index Docs & Ask"
 
     ```bash
-    jarvis memory index ./docs/
-    jarvis ask "How do I configure the engine?"
+    ultron memory index ./docs/
+    ultron ask "How do I configure the engine?"
     ```
 
     !!! warning "Requires the Rust extension"
-        `jarvis memory index` and `jarvis memory search` import `openjarvis_rust`. If you
+        `ultron memory index` and `ultron memory search` import `openjarvis_rust`. If you
         skipped the `uv run maturin develop -m rust/crates/ultron-python/Cargo.toml`
         step in [Installation](installation.md), these commands fail with
         `ModuleNotFoundError: No module named 'openjarvis_rust'`. Build the extension
@@ -45,15 +45,15 @@ Ultron is a modular AI assistant framework. Here's what developers build with it
 === "5-Line Python SDK"
 
     ```python
-    from ultron import Jarvis
-    with Jarvis() as j:
+    from ultron import Ultron
+    with Ultron() as j:
         print(j.ask("Hello!"))
     ```
 
 === "API Server"
 
     ```bash
-    jarvis serve --port 8000
+    ultron serve --port 8000
     # Now use any OpenAI-compatible client
     ```
 
@@ -61,35 +61,35 @@ Ultron is a modular AI assistant framework. Here's what developers build with it
 
     ```bash
     cp configs/ultron/examples/morning-digest-mac.toml ~/.openjarvis/config.toml
-    jarvis connect gdrive       # one OAuth flow for Gmail, Calendar, Tasks
-    CARTESIA_API_KEY="..." jarvis digest --fresh
+    ultron connect gdrive       # one OAuth flow for Gmail, Calendar, Tasks
+    CARTESIA_API_KEY="..." ultron digest --fresh
     # Plays a spoken daily briefing with your email, calendar, health, and news
     ```
 
 === "Deep Research"
 
     ```bash
-    jarvis init --preset deep-research --force
-    jarvis memory index ~/Documents/papers/
-    jarvis ask "Summarize all documents about transformer architectures"
+    ultron init --preset deep-research --force
+    ultron memory index ~/Documents/papers/
+    ultron ask "Summarize all documents about transformer architectures"
     # Multi-hop search across your indexed docs with citations
     ```
 
 === "Code Assistant"
 
     ```bash
-    jarvis init --preset code-assistant --force
-    jarvis ask "Write a Python script that parses CSV files"
+    ultron init --preset code-assistant --force
+    ultron ask "Write a Python script that parses CSV files"
     # Orchestrator agent with code execution, file I/O, and shell access
     ```
 
 === "Scheduled Monitor"
 
     ```bash
-    jarvis init --preset scheduled-monitor --force
-    jarvis memory index ~/Documents/
-    jarvis scheduler start
-    jarvis scheduler create \
+    ultron init --preset scheduled-monitor --force
+    ultron memory index ~/Documents/
+    ultron scheduler start
+    ultron scheduler create \
       --prompt "Check for new emails about Project X" \
       --schedule "0 9 * * 1-5" --agent operative
     # Persistent agent that runs on a cron schedule
@@ -114,7 +114,7 @@ Copy one of these to `~/.openjarvis/config.toml` to get a pre-configured setup:
 Or generate a config with digest included:
 
 ```bash
-jarvis init --digest
+ultron init --digest
 ```
 
 This guide walks through the core workflows of Ultron: the browser app, CLI, Python SDK, agents with tools, memory, benchmarks, and the API server.
@@ -187,7 +187,7 @@ To stop all services, press ++ctrl+c++ in the terminal.
 Start by detecting your hardware and generating a configuration file:
 
 ```bash
-jarvis init
+ultron init
 ```
 
 This runs hardware auto-detection (GPU vendor, VRAM, CPU, RAM) and writes a config file to `~/.openjarvis/config.toml` with sensible defaults for your system. It also selects the recommended inference engine.
@@ -205,7 +205,7 @@ Config written successfully.
 To overwrite an existing config:
 
 ```bash
-jarvis init --force
+ultron init --force
 ```
 
 See [Configuration](configuration.md) for the full config reference.
@@ -217,7 +217,7 @@ See [Configuration](configuration.md) for the full config reference.
 The simplest way to interact with Ultron is the `ask` command:
 
 ```bash
-jarvis ask "What is the capital of France?"
+ultron ask "What is the capital of France?"
 ```
 
 Ultron will auto-detect a running engine, select a model using the configured router policy, and return the response.
@@ -226,25 +226,25 @@ Ultron will auto-detect a running engine, select a model using the configured ro
 
 | Option | Description | Example |
 |--------|-------------|---------|
-| `-m`, `--model` | Override model selection | `jarvis ask -m qwen3:8b "Hello"` |
-| `-e`, `--engine` | Force a specific engine | `jarvis ask -e ollama "Hello"` |
-| `-t`, `--temperature` | Sampling temperature (default: 0.7) | `jarvis ask -t 0.2 "Hello"` |
-| `--max-tokens` | Max tokens to generate (default: 1024) | `jarvis ask --max-tokens 2048 "Hello"` |
-| `--json` | Output raw JSON result | `jarvis ask --json "Hello"` |
-| `--no-stream` | Disable streaming | `jarvis ask --no-stream "Hello"` |
-| `--no-context` | Disable memory context injection | `jarvis ask --no-context "Hello"` |
-| `-a`, `--agent` | Use an agent | `jarvis ask -a orchestrator "Hello"` |
-| `--tools` | Comma-separated tools | `jarvis ask --tools calculator,think "2+2"` |
-| `--router` | Router policy for model selection | `jarvis ask --router heuristic "Hello"` |
+| `-m`, `--model` | Override model selection | `ultron ask -m qwen3:8b "Hello"` |
+| `-e`, `--engine` | Force a specific engine | `ultron ask -e ollama "Hello"` |
+| `-t`, `--temperature` | Sampling temperature (default: 0.7) | `ultron ask -t 0.2 "Hello"` |
+| `--max-tokens` | Max tokens to generate (default: 1024) | `ultron ask --max-tokens 2048 "Hello"` |
+| `--json` | Output raw JSON result | `ultron ask --json "Hello"` |
+| `--no-stream` | Disable streaming | `ultron ask --no-stream "Hello"` |
+| `--no-context` | Disable memory context injection | `ultron ask --no-context "Hello"` |
+| `-a`, `--agent` | Use an agent | `ultron ask -a orchestrator "Hello"` |
+| `--tools` | Comma-separated tools | `ultron ask --tools calculator,think "2+2"` |
+| `--router` | Router policy for model selection | `ultron ask --router heuristic "Hello"` |
 
 ### Via Python SDK
 
-The `Jarvis` class provides a high-level Python interface:
+The `Ultron` class provides a high-level Python interface:
 
 ```python
-from ultron import Jarvis
+from ultron import Ultron
 
-j = Jarvis()
+j = Ultron()
 response = j.ask("What is the capital of France?")
 print(response)
 j.close()
@@ -264,20 +264,20 @@ print(result["usage"])    # Token usage statistics
 
 ```python
 # Use default config (auto-detected hardware, ~/.openjarvis/config.toml)
-j = Jarvis()
+j = Ultron()
 
 # Override the model
-j = Jarvis(model="qwen3:8b")
+j = Ultron(model="qwen3:8b")
 
 # Override the engine
-j = Jarvis(engine_key="ollama")
+j = Ultron(engine_key="ollama")
 
 # Use a custom config file
-j = Jarvis(config_path="/path/to/config.toml")
+j = Ultron(config_path="/path/to/config.toml")
 ```
 
 !!! warning "Always call `close()`"
-    The `Jarvis` instance holds references to telemetry stores and memory backends. Call `j.close()` when you are done to release resources.
+    The `Ultron` instance holds references to telemetry stores and memory backends. Call `j.close()` when you are done to release resources.
 
 ## Using Agents with Tools
 
@@ -306,15 +306,15 @@ Agents add multi-turn reasoning and tool-calling capabilities. The `orchestrator
 ### CLI Example
 
 ```bash
-jarvis ask --agent orchestrator --tools calculator,think "What is 137 * 42?"
+ultron ask --agent orchestrator --tools calculator,think "What is 137 * 42?"
 ```
 
 ### SDK Example
 
 ```python
-from ultron import Jarvis
+from ultron import Ultron
 
-j = Jarvis()
+j = Ultron()
 result = j.ask_full(
     "What is the square root of 144?",
     agent="orchestrator",
@@ -338,18 +338,18 @@ Index a file or directory. Ultron chunks the content and stores it in the config
 
     ```bash
     # Index a directory
-    jarvis memory index ./docs/
+    ultron memory index ./docs/
 
     # Index a single file with custom chunk size
-    jarvis memory index ./paper.txt --chunk-size 256 --chunk-overlap 32
+    ultron memory index ./paper.txt --chunk-size 256 --chunk-overlap 32
     ```
 
 === "Python SDK"
 
     ```python
-    from ultron import Jarvis
+    from ultron import Ultron
 
-    j = Jarvis()
+    j = Ultron()
     result = j.memory.index("./docs/", chunk_size=512, chunk_overlap=64)
     print(f"Indexed {result['chunks']} chunks")
     j.close()
@@ -362,8 +362,8 @@ Query the memory store to find relevant chunks:
 === "CLI"
 
     ```bash
-    jarvis memory search "configuration options"
-    jarvis memory search -k 10 "how to deploy"
+    ultron memory search "configuration options"
+    ultron memory search -k 10 "how to deploy"
     ```
 
 === "Python SDK"
@@ -379,7 +379,7 @@ Query the memory store to find relevant chunks:
 === "CLI"
 
     ```bash
-    jarvis memory stats
+    ultron memory stats
     ```
 
 === "Python SDK"
@@ -398,7 +398,7 @@ To disable this behavior:
 === "CLI"
 
     ```bash
-    jarvis ask --no-context "Hello"
+    ultron ask --no-context "Hello"
     ```
 
 === "Python SDK"
@@ -416,7 +416,7 @@ Context injection is controlled by `agent.context_from_memory` in `config.toml`.
 See all models available on running engines:
 
 ```bash
-jarvis model list
+ultron model list
 ```
 
 This produces a table showing each model, its engine, parameter count, context length, and VRAM requirements.
@@ -424,21 +424,21 @@ This produces a table showing each model, its engine, parameter count, context l
 ### Get Model Details
 
 ```bash
-jarvis model info qwen3:8b
+ultron model info qwen3:8b
 ```
 
 ### Pull a Model (Ollama)
 
 ```bash
-jarvis model pull qwen3:8b
+ultron model pull qwen3:8b
 ```
 
 ### SDK Model Listing
 
 ```python
-from ultron import Jarvis
+from ultron import Ultron
 
-j = Jarvis()
+j = Ultron()
 models = j.list_models()
 engines = j.list_engines()
 print(f"Models: {models}")
@@ -453,24 +453,24 @@ The benchmarking framework measures inference latency and throughput against you
 === "All benchmarks"
 
     ```bash
-    jarvis bench run
+    ultron bench run
     ```
 
 === "Specific benchmark"
 
     ```bash
-    jarvis bench run -b latency
-    jarvis bench run -b throughput
+    ultron bench run -b latency
+    ultron bench run -b throughput
     ```
 
 === "Custom options"
 
     ```bash
     # 20 samples, JSON output
-    jarvis bench run -n 20 --json
+    ultron bench run -n 20 --json
 
     # Specific model and engine, write to file
-    jarvis bench run -m qwen3:8b -e ollama -o results.jsonl
+    ultron bench run -m qwen3:8b -e ollama -o results.jsonl
     ```
 
 Example output:
@@ -503,13 +503,13 @@ Ultron provides an OpenAI-compatible API server for integration with existing to
 ### Start the Server
 
 ```bash
-jarvis serve --port 8000
+ultron serve --port 8000
 ```
 
 With custom options:
 
 ```bash
-jarvis serve --host 0.0.0.0 --port 8000 --engine ollama --model qwen3:8b --agent orchestrator
+ultron serve --host 0.0.0.0 --port 8000 --engine ollama --model qwen3:8b --agent orchestrator
 ```
 
 ### API Endpoints
@@ -551,20 +551,20 @@ curl http://localhost:8000/v1/chat/completions \
 Ultron records telemetry for every inference call (timing, tokens, cost). View aggregated statistics:
 
 ```bash
-jarvis telemetry stats
+ultron telemetry stats
 ```
 
 Export telemetry data:
 
 ```bash
-jarvis telemetry export --format json
-jarvis telemetry export --format csv -o telemetry.csv
+ultron telemetry export --format json
+ultron telemetry export --format csv -o telemetry.csv
 ```
 
 Clear all telemetry records:
 
 ```bash
-jarvis telemetry clear --yes
+ultron telemetry clear --yes
 ```
 
 ## Complete Working Example
@@ -572,10 +572,10 @@ jarvis telemetry clear --yes
 Here is a complete end-to-end session combining multiple features:
 
 ```python
-from ultron import Jarvis
+from ultron import Ultron
 
 # Initialize with defaults (auto-detect hardware and engine)
-j = Jarvis()
+j = Ultron()
 
 # 1. Index some documentation
 index_result = j.memory.index("./docs/", chunk_size=512)

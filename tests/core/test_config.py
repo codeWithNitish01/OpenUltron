@@ -13,7 +13,7 @@ from ultron.core.config import (
     GpuInfo,
     HardwareInfo,
     IntelligenceConfig,
-    JarvisConfig,
+    UltronConfig,
     LearningConfig,
     SandboxConfig,
     SchedulerConfig,
@@ -26,8 +26,8 @@ from ultron.core.config import (
 
 
 class TestDefaults:
-    def test_jarvis_config_defaults(self) -> None:
-        cfg = JarvisConfig()
+    def test_ultron_config_defaults(self) -> None:
+        cfg = UltronConfig()
         assert cfg.engine.default == "ollama"
         assert cfg.memory.default_backend == "sqlite"
         assert cfg.telemetry.enabled is True
@@ -84,7 +84,7 @@ class TestRecommendEngine:
 class TestTomlLoading:
     def test_load_missing_file_uses_defaults(self, tmp_path: Path) -> None:
         cfg = load_config(tmp_path / "nonexistent.toml")
-        assert isinstance(cfg, JarvisConfig)
+        assert isinstance(cfg, UltronConfig)
         # engine default is derived from detected hardware — just ensure it's a string
         assert isinstance(cfg.engine.default, str)
 
@@ -113,10 +113,10 @@ class TestTomlLoading:
         must reach the runtime config, not be dropped by load_config()."""
         toml_file = tmp_path / "config.toml"
         toml_file.write_text(
-            '[system_prompt]\nprefix = "You are Jarvis."\nsoul_max_chars = 999\n'
+            '[system_prompt]\nprefix = "You are Ultron."\nsoul_max_chars = 999\n'
         )
         cfg = load_config(toml_file)
-        assert cfg.system_prompt.prefix == "You are Jarvis."
+        assert cfg.system_prompt.prefix == "You are Ultron."
         assert cfg.system_prompt.soul_max_chars == 999
 
     def test_config_without_system_prompt_block_defaults(self, tmp_path: Path) -> None:
@@ -161,8 +161,8 @@ class TestSecurityConfig:
         assert sc.pii_scanner is True
         assert sc.enforce_tool_confirmation is True
 
-    def test_security_config_on_jarvis_config(self) -> None:
-        cfg = JarvisConfig()
+    def test_security_config_on_ultron_config(self) -> None:
+        cfg = UltronConfig()
         assert isinstance(cfg.security, SecurityConfig)
 
     def test_security_config_loads_from_toml(self, tmp_path: Path) -> None:
@@ -183,8 +183,8 @@ class TestChannelConfig:
         assert cc.enabled is False
         assert cc.default_agent == "simple"
 
-    def test_channel_config_on_jarvis_config(self) -> None:
-        cfg = JarvisConfig()
+    def test_channel_config_on_ultron_config(self) -> None:
+        cfg = UltronConfig()
         assert isinstance(cfg.channel, ChannelConfig)
 
     def test_channel_config_loads_from_toml(self, tmp_path: Path) -> None:
@@ -452,8 +452,8 @@ class TestSandboxConfig:
         assert sc.timeout == 600
         assert sc.runtime == "podman"
 
-    def test_on_jarvis_config(self) -> None:
-        cfg = JarvisConfig()
+    def test_on_ultron_config(self) -> None:
+        cfg = UltronConfig()
         assert isinstance(cfg.sandbox, SandboxConfig)
         assert cfg.sandbox.enabled is False
 
@@ -486,8 +486,8 @@ class TestSchedulerConfig:
         assert sc.poll_interval == 30
         assert sc.db_path == "/tmp/sched.db"
 
-    def test_on_jarvis_config(self) -> None:
-        cfg = JarvisConfig()
+    def test_on_ultron_config(self) -> None:
+        cfg = UltronConfig()
         assert isinstance(cfg.scheduler, SchedulerConfig)
         assert cfg.scheduler.enabled is False
 
@@ -553,7 +553,7 @@ class TestWhatsAppBaileysChannelConfig:
     def test_defaults(self) -> None:
         wc = WhatsAppBaileysChannelConfig()
         assert wc.auth_dir == ""
-        assert wc.assistant_name == "Jarvis"
+        assert wc.assistant_name == "Ultron"
         assert wc.assistant_has_own_number is False
 
     def test_custom_values(self) -> None:

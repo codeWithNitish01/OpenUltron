@@ -95,7 +95,7 @@ class KnowledgeSearchTool(BaseTool):
 
     def execute(self, **params: Any) -> ToolResult:
         if self._store is None and self._retriever is None:
-            # Built with no arguments (the server, ``jarvis ask`` and the SDK
+            # Built with no arguments (the server, ``ultron ask`` and the SDK
             # instantiate registry tools that way): use the default store,
             # the one Data Sources and uploads write to.
             try:

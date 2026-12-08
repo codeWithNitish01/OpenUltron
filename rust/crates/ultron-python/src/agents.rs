@@ -49,7 +49,7 @@ impl AgentEnum {
 }
 
 fn make_adapter(engine_key: &str, model: &str) -> PyResult<DefaultAdapter> {
-    let config = openjarvis_core::JarvisConfig::default();
+    let config = openjarvis_core::UltronConfig::default();
     let engine = openjarvis_engine::get_engine_static(&config, Some(engine_key))
         .map_err(|e| PyErr::new::<pyo3::exceptions::PyRuntimeError, _>(e.to_string()))?;
     Ok(RigModelAdapter::new(Arc::new(engine), model.to_string()))
@@ -199,7 +199,7 @@ impl PyNativeOpenHandsAgent {
         max_turns: usize,
         temperature: f64,
     ) -> PyResult<Self> {
-        let config = openjarvis_core::JarvisConfig::default();
+        let config = openjarvis_core::UltronConfig::default();
         let engine = openjarvis_engine::get_engine_static(&config, Some(engine_key))
             .map_err(|e| PyErr::new::<pyo3::exceptions::PyRuntimeError, _>(e.to_string()))?;
         let adapter = openjarvis_engine::rig_adapter::RigModelAdapter::new(
@@ -280,7 +280,7 @@ impl PyMonitorOperativeAgent {
         compression_threshold: usize,
         truncation_limit: usize,
     ) -> PyResult<Self> {
-        let config = openjarvis_core::JarvisConfig::default();
+        let config = openjarvis_core::UltronConfig::default();
         let engine = openjarvis_engine::get_engine_static(&config, Some(engine_key))
             .map_err(|e| PyErr::new::<pyo3::exceptions::PyRuntimeError, _>(e.to_string()))?;
         let adapter = openjarvis_engine::rig_adapter::RigModelAdapter::new(

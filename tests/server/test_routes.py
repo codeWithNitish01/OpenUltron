@@ -57,9 +57,9 @@ def _make_agent(content="Hello from agent"):
 
 
 def _test_config():
-    from ultron.core.config import JarvisConfig
+    from ultron.core.config import UltronConfig
 
-    cfg = JarvisConfig()
+    cfg = UltronConfig()
     cfg.analytics.enabled = False
     cfg.traces.enabled = False
     # Route tests exercise the injected engine directly. Factory-level
@@ -903,9 +903,9 @@ def _make_capturing_engine(captured: list):
 
 
 def _identity_config():
-    from ultron.core.config import JarvisConfig
+    from ultron.core.config import UltronConfig
 
-    cfg = JarvisConfig()
+    cfg = UltronConfig()
     cfg.agent.default_system_prompt = "You are Ultron."
     cfg.analytics.enabled = False
     return cfg
@@ -973,7 +973,7 @@ class TestIdentityPromptInjection:
 
         captured: list = []
         engine = _make_capturing_engine(captured)
-        agent = _make_agent(content="My name is Jarvis Prime.")
+        agent = _make_agent(content="My name is Ultron Prime.")
         agent._tools = [object()]
         agent._engine = engine
         client = TestClient(
@@ -1004,7 +1004,7 @@ class TestIdentityPromptInjection:
             choices = payload.get("choices", [])
             if choices and choices[0]["delta"].get("content"):
                 streamed_content += choices[0]["delta"]["content"]
-        assert streamed_content == "My name is Jarvis Prime."
+        assert streamed_content == "My name is Ultron Prime."
         assert captured == []
         agent.run.assert_called_once()
 
@@ -1353,7 +1353,7 @@ class TestIdentityPromptInjection:
         """Regression: /v1/chat/completions previously injected only the bare
         ``default_system_prompt`` blurb via a hand-rolled lookup, bypassing
         ``SystemPromptBuilder`` entirely — so SOUL.md/MEMORY.md/USER.md
-        persona files never applied to this path, unlike ``jarvis ask`` and
+        persona files never applied to this path, unlike ``ultron ask`` and
         the managed-agent routes. It must now build the full persona-aware
         prompt so persona files apply everywhere identity grounding does.
         """
@@ -1808,9 +1808,9 @@ def _traces_enabled_config(tmp_path):
     traces; pinning an explicit config + tmp db keeps them hermetic and
     parallel-safe under ``pytest -n auto``.
     """
-    from ultron.core.config import JarvisConfig
+    from ultron.core.config import UltronConfig
 
-    cfg = JarvisConfig()
+    cfg = UltronConfig()
     cfg.traces.enabled = True
     cfg.traces.db_path = str(tmp_path / "traces.db")
     cfg.analytics.enabled = False

@@ -79,9 +79,9 @@ Ultron is that stack. It is a framework for local-first personal AI, built aroun
 === "Python SDK"
 
     ```python
-    from ultron import Jarvis
+    from ultron import Ultron
 
-    j = Jarvis()                              # auto-detect engine
+    j = Ultron()                              # auto-detect engine
     response = j.ask("Explain quicksort.")
     print(response)
     ```
@@ -101,14 +101,14 @@ Ultron is that stack. It is a framework for local-first personal AI, built aroun
 === "CLI"
 
     ```bash
-    jarvis ask "What is the capital of France?"
+    ultron ask "What is the capital of France?"
 
-    jarvis ask --agent orchestrator --tools calculator "What is 137 * 42?"
+    ultron ask --agent orchestrator --tools calculator "What is 137 * 42?"
 
-    jarvis serve --port 8000
+    ultron serve --port 8000
 
-    jarvis memory index ./docs/
-    jarvis memory search "configuration options"
+    ultron memory index ./docs/
+    ultron memory search "configuration options"
     ```
 
 ---
@@ -157,7 +157,7 @@ Ultron is built around five composable layers. Each has a clean interface and ca
 
     ---
 
-    `jarvis serve` starts a FastAPI server with SSE streaming. Drop-in replacement for OpenAI clients.
+    `ultron serve` starts a FastAPI server with SSE streaming. Drop-in replacement for OpenAI clients.
 
 -   **Energy & Cost Tracking**
 

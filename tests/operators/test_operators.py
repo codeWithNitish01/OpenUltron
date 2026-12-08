@@ -108,12 +108,12 @@ def _make_system(
     session_store=None,
     memory_backend=None,
 ):
-    """Build a minimal mock JarvisSystem."""
-    from ultron.core.config import JarvisConfig
+    """Build a minimal mock UltronSystem."""
+    from ultron.core.config import UltronConfig
     from ultron.core.events import EventBus
 
     system = MagicMock()
-    system.config = JarvisConfig()
+    system.config = UltronConfig()
     system.bus = EventBus()
     system.engine = engine or FakeEngine()
     system.engine_key = "test"
@@ -713,7 +713,7 @@ class TestOperativeAgent:
 class TestSystemAskPassthrough:
     def test_system_prompt_forwarded(self):
         """system_prompt kwarg reaches the agent."""
-        from ultron.system import JarvisSystem
+        from ultron.system import UltronSystem
 
         engine = FakeEngine([{"content": "OK"}])
         system = _make_system(engine=engine)
@@ -737,7 +737,7 @@ class TestSystemAskPassthrough:
         from ultron.system import QueryOrchestrator
 
         with patch.object(QueryOrchestrator, "_run_agent", patched_run_agent):
-            real_system = JarvisSystem(
+            real_system = UltronSystem(
                 config=system.config,
                 bus=system.bus,
                 engine=engine,
@@ -751,7 +751,7 @@ class TestSystemAskPassthrough:
 
     def test_operator_id_forwarded(self):
         """operator_id kwarg reaches the agent."""
-        from ultron.system import JarvisSystem
+        from ultron.system import UltronSystem
 
         engine = FakeEngine([{"content": "OK"}])
         system = _make_system(engine=engine)
@@ -774,7 +774,7 @@ class TestSystemAskPassthrough:
         from ultron.system import QueryOrchestrator
 
         with patch.object(QueryOrchestrator, "_run_agent", patched_run_agent):
-            real_system = JarvisSystem(
+            real_system = UltronSystem(
                 config=system.config,
                 bus=system.bus,
                 engine=engine,
@@ -844,10 +844,10 @@ class TestOperatorsConfig:
         assert "operators" in cfg.manifests_dir
         assert cfg.auto_activate == ""
 
-    def test_config_in_jarvis_config(self):
-        from ultron.core.config import JarvisConfig
+    def test_config_in_ultron_config(self):
+        from ultron.core.config import UltronConfig
 
-        cfg = JarvisConfig()
+        cfg = UltronConfig()
         assert hasattr(cfg, "operators")
         assert cfg.operators.enabled is False
 

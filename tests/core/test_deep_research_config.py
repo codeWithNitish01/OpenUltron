@@ -9,7 +9,7 @@ import pytest
 from ultron.core.config import (
     DeepResearchConfig,
     HardwareInfo,
-    JarvisConfig,
+    UltronConfig,
     generate_default_toml,
     load_config,
     validate_config_key,
@@ -17,7 +17,7 @@ from ultron.core.config import (
 
 
 def test_deep_research_config_defaults_to_chat_selection() -> None:
-    cfg = JarvisConfig()
+    cfg = UltronConfig()
 
     assert isinstance(cfg.deep_research, DeepResearchConfig)
     assert cfg.deep_research.engine == ""

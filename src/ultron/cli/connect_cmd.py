@@ -1,4 +1,4 @@
-"""``jarvis connect`` -- manage data source connections."""
+"""``ultron connect`` -- manage data source connections."""
 
 from __future__ import annotations
 

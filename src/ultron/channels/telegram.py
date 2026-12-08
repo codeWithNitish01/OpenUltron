@@ -185,7 +185,7 @@ class TelegramChannel(BaseChannel):
             reply_to = conversation_id if (channel and conversation_id) else ""
             # Last hop: put the creator's name in. Done here (not in the model
             # path) so the name never enters history sent to cloud models.
-            creator = os.environ.get("JARVIS_CREATOR", "").strip()
+            creator = os.environ.get("ULTRON_CREATOR", "").strip()
             if creator:
                 import re
 

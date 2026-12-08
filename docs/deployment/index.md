@@ -29,6 +29,6 @@ Register Ultron as a launch agent on macOS.
 
 ## API Server
 
-Run Ultron as an OpenAI-compatible HTTP server via `jarvis serve`.
+Run Ultron as an OpenAI-compatible HTTP server via `ultron serve`.
 
 [:octicons-arrow-right-24: API server guide](api-server.md)

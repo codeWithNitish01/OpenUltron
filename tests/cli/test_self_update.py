@@ -1,4 +1,4 @@
-"""Smoke tests for `jarvis self-update`.
+"""Smoke tests for `ultron self-update`.
 
 Focus on the surface that's easy to corrupt (output formatting, exit
 codes, --check short-circuit). We don't actually run pip/uv from a
@@ -24,7 +24,7 @@ def _mock_info(kind: str = "pypi") -> InstallInfo:
         upgrade_command={
             "pypi": "pip install --upgrade openjarvis",
             "uv-tool": "uv tool upgrade openjarvis",
-            "editable-git": "jarvis self-update",
+            "editable-git": "ultron self-update",
             "unknown": "pip install --upgrade openjarvis",
         }[kind],
         repo_root=Path("/tmp/repo with spaces") if kind == "editable-git" else None,

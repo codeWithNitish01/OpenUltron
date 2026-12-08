@@ -10,18 +10,18 @@ from ultron.cli._model_switch import (
     tty_wants_model_picker,
     variant_preset_model,
 )
-from ultron.core.config import JarvisConfig
+from ultron.core.config import UltronConfig
 
 
 def test_variant_preset_long() -> None:
-    cfg = JarvisConfig()
+    cfg = UltronConfig()
     cfg.intelligence.model_long = "devstral:q4"
     assert variant_preset_model(cfg, "long") == "devstral:q4"
     assert variant_preset_model(cfg, "chat") == ""
 
 
 def test_resolve_explicit_model() -> None:
-    cfg = JarvisConfig()
+    cfg = UltronConfig()
     cfg.intelligence.default_model = "fallback"
     cfg.intelligence.model_long = "preset-long"
     eng = MagicMock()
@@ -38,7 +38,7 @@ def test_resolve_explicit_model() -> None:
 
 
 def test_resolve_smart_uses_preset() -> None:
-    cfg = JarvisConfig()
+    cfg = UltronConfig()
     cfg.intelligence.default_model = "fallback"
     cfg.intelligence.model_code = "coder-model"
     eng = MagicMock()
@@ -66,13 +66,13 @@ def test_invalid_index_returns_none() -> None:
 
 
 def test_preset_chat_variant() -> None:
-    cfg = JarvisConfig()
+    cfg = UltronConfig()
     cfg.intelligence.model_chat = "chat-preset"
     assert variant_preset_model(cfg, "chat") == "chat-preset"
 
 
 def test_resolve_returns_empty_when_nothing_found() -> None:
-    cfg = JarvisConfig()
+    cfg = UltronConfig()
     cfg.intelligence.default_model = ""
     eng = MagicMock()
     with (
@@ -91,7 +91,7 @@ def test_resolve_returns_empty_when_nothing_found() -> None:
 
 
 def test_resolve_omitted_uses_default() -> None:
-    cfg = JarvisConfig()
+    cfg = UltronConfig()
     cfg.intelligence.default_model = "defm"
     eng = MagicMock()
     eng.list_models.return_value = ["x"]

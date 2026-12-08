@@ -50,7 +50,7 @@ def main(
     """
     # Lazy import so that --help works without a running engine or heavy deps.
     try:
-        from ultron import Jarvis
+        from ultron import Ultron
     except ImportError:
         click.echo(
             "Error: openjarvis is not installed. "
@@ -76,10 +76,10 @@ def main(
     click.echo("-" * 60)
 
     try:
-        j = Jarvis(model=model, engine_key=engine_key)
+        j = Ultron(model=model, engine_key=engine_key)
     except Exception as exc:
         click.echo(
-            f"Error: could not initialize Jarvis — {exc}\n\n"
+            f"Error: could not initialize Ultron — {exc}\n\n"
             "Make sure your engine is running. For Ollama:\n"
             "  ollama serve\n"
             "  ollama pull qwen3:8b\n\n"

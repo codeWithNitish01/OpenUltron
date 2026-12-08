@@ -11,7 +11,7 @@ import logging
 from typing import TYPE_CHECKING, Any, Optional
 
 if TYPE_CHECKING:
-    from ultron.core.config import JarvisConfig
+    from ultron.core.config import UltronConfig
 
 logger = logging.getLogger(__name__)
 
@@ -67,7 +67,7 @@ def get_tts_backend(
     return None
 
 
-def voice_preferences(config: "JarvisConfig") -> tuple[str, str, float]:
+def voice_preferences(config: "UltronConfig") -> tuple[str, str, float]:
     """Resolve ``(tts_backend, voice_id, speed)`` from *config*."""
     speech = getattr(config, "speech", None)
     return (

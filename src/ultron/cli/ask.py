@@ -1,4 +1,4 @@
-"""``jarvis ask`` — send a query to the assistant."""
+"""``ultron ask`` — send a query to the assistant."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ from rich.table import Table
 from ultron.cli._banner import print_banner
 from ultron.cli._tool_names import resolve_tool_names
 from ultron.cli.hints import hint_no_engine
-from ultron.core.config import JarvisConfig, load_config
+from ultron.core.config import UltronConfig, load_config
 from ultron.core.events import EventBus, EventType
 from ultron.core.types import Message, Role
 from ultron.engine import (
@@ -53,8 +53,8 @@ LOCAL_ENGINES = {
 }
 
 
-def _resolve_research_model(model_name: str | None, config: JarvisConfig | None) -> str:
-    """Pick the planner model for ``jarvis ask --research``.
+def _resolve_research_model(model_name: str | None, config: UltronConfig | None) -> str:
+    """Pick the planner model for ``ultron ask --research``.
 
     Mirrors the server's ``_resolve_planner_config`` order: explicit ``-m``,
     then ``[deep_research].model``, then the config default model, and only
@@ -78,12 +78,12 @@ def _run_research(
     knowledge_db: str | None,
     output_json: bool,
     console: Console,
-    config: JarvisConfig | None = None,
+    config: UltronConfig | None = None,
 ) -> None:
     """Run the hybrid-search research loop and print the result to the console.
 
     Lazy imports keep the cost of this branch off the cold-path of plain
-    ``jarvis ask`` calls.
+    ``ultron ask`` calls.
     """
     import re
 
@@ -136,7 +136,7 @@ def _run_research(
 
     # ---- Output styling --------------------------------------------------
     # Two consoles by design: traces and the timing footer go to stderr
-    # (so ``jarvis ask --research "..." > out.md`` still gives a clean
+    # (so ``ultron ask --research "..." > out.md`` still gives a clean
     # markdown file), while the rendered synthesis goes to stdout. The
     # ``markdown.code`` theme override is the cyan-citation hack — see
     # ``_style_citations`` below.
@@ -822,7 +822,7 @@ def ask(
     capture_screen: bool = False,
     router_policy: str | None = None,
 ) -> None:
-    """Ask Jarvis a question."""
+    """Ask Ultron a question."""
     quiet = (ctx.obj or {}).get("quiet", False) or output_json
     print_banner(quiet=quiet)
     console = Console(stderr=True)
@@ -867,7 +867,7 @@ def ask(
     # passed. Pass `--agent ""` to opt out and use direct-to-engine mode.
     # Without this fallback, `[agent].default_system_prompt` and the
     # SOUL.md / MEMORY.md / USER.md persona system are silently bypassed for
-    # the most common command (`jarvis ask "..."`).
+    # the most common command (`ultron ask "..."`).
     agent_explicitly_set = agent_name is not None
     if agent_name is None:
         configured_default = (config.agent.default_agent or "").strip()
@@ -942,7 +942,7 @@ def ask(
             "  [cyan]llama-server -m <gguf>[/cyan] — start llama.cpp\n\n"
             "Or set OPENAI_API_KEY / ANTHROPIC_API_KEY for cloud inference.\n\n"
             "[dim]To use a remote engine:[/dim]\n"
-            "  [cyan]jarvis config set engine.ollama.host http://<remote-ip>:11434[/cyan]\n"
+            "  [cyan]ultron config set engine.ollama.host http://<remote-ip>:11434[/cyan]\n"
             "  [dim]or[/dim] [cyan]export OLLAMA_HOST=http://<remote-ip>:11434[/cyan]"
         )
         sys.exit(1)

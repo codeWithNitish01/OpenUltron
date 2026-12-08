@@ -545,14 +545,14 @@ class TestSkillManagerOverlayLoading:
         from unittest.mock import patch
 
         from ultron.core.config import (
-            JarvisConfig,
+            UltronConfig,
             LearningConfig,
             SkillsLearningConfig,
         )
         from ultron.core.events import EventBus
         from ultron.skills.manager import SkillManager
 
-        cfg = JarvisConfig()
+        cfg = UltronConfig()
         cfg.learning = LearningConfig()
         cfg.learning.skills = SkillsLearningConfig(
             overlay_dir=str(tmp_path / "configured-overlays")

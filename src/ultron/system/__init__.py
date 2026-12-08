@@ -1,4 +1,4 @@
-"""Top-level system composition: JarvisSystem, SystemBuilder, and helpers."""
+"""Top-level system composition: UltronSystem, SystemBuilder, and helpers."""
 
 from ultron.system.builder import SystemBuilder
 from ultron.system.bundles import (
@@ -7,13 +7,13 @@ from ultron.system.bundles import (
     Scheduling,
     SecurityContext,
 )
-from ultron.system.core import JarvisSystem
+from ultron.system.core import UltronSystem
 from ultron.system.orchestrator import QueryOrchestrator
 from ultron.system.protocols import OrchestratorDeps
 
 __all__ = [
     "AgentRuntime",
-    "JarvisSystem",
+    "UltronSystem",
     "Observability",
     "OrchestratorDeps",
     "QueryOrchestrator",

@@ -8,7 +8,7 @@ from unittest.mock import MagicMock
 import pytest
 
 import ultron.security.scanner as scanner_module
-from ultron.core.config import CapabilitiesConfig, JarvisConfig, SecurityConfig
+from ultron.core.config import CapabilitiesConfig, UltronConfig, SecurityConfig
 from ultron.core.events import EventBus
 from ultron.security import SecurityContext, setup_security
 
@@ -22,8 +22,8 @@ def _make_mock_engine() -> MagicMock:
     return engine
 
 
-def _make_config(*, enabled: bool = True, caps_enabled: bool = False) -> JarvisConfig:
-    cfg = JarvisConfig()
+def _make_config(*, enabled: bool = True, caps_enabled: bool = False) -> UltronConfig:
+    cfg = UltronConfig()
     cfg.security = SecurityConfig(
         enabled=enabled,
         secret_scanner=True,

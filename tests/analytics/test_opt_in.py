@@ -10,7 +10,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from ultron.analytics.client import AnalyticsClient
-from ultron.core.config import AnalyticsConfig, JarvisConfig, load_config
+from ultron.core.config import AnalyticsConfig, UltronConfig, load_config
 from ultron.server import analytics_routes
 
 
@@ -49,7 +49,7 @@ def test_disabled_client_never_creates_id_or_initialises_sdk(
 def test_identity_gates_frontend_and_id_creation(
     tmp_path, monkeypatch, enabled
 ) -> None:
-    cfg = JarvisConfig()
+    cfg = UltronConfig()
     cfg.analytics.enabled = enabled
     cfg.analytics.anon_id_path = str(tmp_path / "anon_id")
     monkeypatch.setattr(analytics_routes, "load_config", lambda: cfg)

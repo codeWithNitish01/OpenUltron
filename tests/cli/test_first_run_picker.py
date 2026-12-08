@@ -1,4 +1,4 @@
-"""Tests for bare ``jarvis`` routing with model picker."""
+"""Tests for bare ``ultron`` routing with model picker."""
 
 from __future__ import annotations
 
@@ -32,7 +32,7 @@ def test_check_and_route_enables_picker_on_tty(config_path) -> None:
 def test_check_and_route_skips_picker_with_env(
     config_path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("JARVIS_SKIP_MODEL_PICK", "1")
+    monkeypatch.setenv("ULTRON_SKIP_MODEL_PICK", "1")
     ctx = MagicMock()
     ctx.invoked_subcommand = None
     ctx.obj = {}
@@ -49,4 +49,4 @@ def test_check_and_route_runs_init_without_config(
     ctx = MagicMock()
     ctx.invoked_subcommand = None
     check_and_route(ctx)
-    ctx.invoke.assert_called_once_with(init_cmd, from_bare_jarvis=True)
+    ctx.invoke.assert_called_once_with(init_cmd, from_bare_ultron=True)

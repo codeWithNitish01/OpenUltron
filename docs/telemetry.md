@@ -8,7 +8,7 @@ collected, where the data goes, and how to enable or disable it.
 ## TL;DR
 
 - **Off until you choose to share.** In an interactive Bash installation or
-  `jarvis init`, the dedicated prompt says: **Press Enter or Y to consent,
+  `ultron init`, the dedicated prompt says: **Press Enter or Y to consent,
   or N to decline**. Enter at that prompt enables sharing; EOF, cancellation,
   or an unattended run does not.
 - **Installation ID** — one random UUID links install and usage events.
@@ -32,15 +32,15 @@ For unattended installs, consent explicitly with `--analytics` or decline with
 ```bash
 curl -fsSL https://codeWithNitish01.github.io/OpenUltron/install.sh | bash -s -- --analytics
 # Or: ... | bash -s -- --no-analytics
-jarvis init --analytics
-# Or: jarvis init --no-analytics
+ultron init --analytics
+# Or: ultron init --no-analytics
 ```
 
 To change your choice later:
 
 ```bash
-jarvis config set analytics.enabled false
-# To enable: jarvis config set analytics.enabled true
+ultron config set analytics.enabled false
+# To enable: ultron config set analytics.enabled true
 ```
 
 Restart the server and reload the frontend after changing the setting.

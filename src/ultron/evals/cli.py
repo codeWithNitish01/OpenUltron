@@ -156,8 +156,8 @@ BENCHMARKS = {
 }
 
 BACKENDS = {
-    "jarvis-direct": "Engine-level inference (local or cloud)",
-    "jarvis-agent": "Agent-level inference with tool calling",
+    "ultron-direct": "Engine-level inference (local or cloud)",
+    "ultron-agent": "Agent-level inference with tool calling",
     "hermes": "Real Hermes Agent (Nous Research) via subprocess",
     "openclaw": "Real OpenClaw via Node subprocess",
 }
@@ -192,7 +192,7 @@ def _build_backend(
 
     - For "hermes" and "openclaw" they are REQUIRED — these foreign
       frameworks always call out to an external endpoint.
-    - "jarvis-direct" and "jarvis-agent" honor them when
+    - "ultron-direct" and "ultron-agent" honor them when
       ``first_party_endpoint`` is True (the CLI ``--base-url`` path): the
       eval targets exactly that endpoint — no engine-discovery fallback —
       and fails fast if it is unreachable. Suite mode passes
@@ -205,10 +205,10 @@ def _build_backend(
     else:
         fp_base_url, fp_api_key = base_url, api_key
 
-    if backend_name == "jarvis-agent":
-        from ultron.evals.backends.jarvis_agent import JarvisAgentBackend
+    if backend_name == "ultron-agent":
+        from ultron.evals.backends.ultron_agent import UltronAgentBackend
 
-        return JarvisAgentBackend(
+        return UltronAgentBackend(
             engine_key=engine_key,
             agent_name=agent_name,
             tools=tools,
@@ -219,10 +219,10 @@ def _build_backend(
             base_url=fp_base_url,
             api_key=fp_api_key,
         )
-    elif backend_name == "jarvis-direct":
-        from ultron.evals.backends.jarvis_direct import JarvisDirectBackend
+    elif backend_name == "ultron-direct":
+        from ultron.evals.backends.ultron_direct import UltronDirectBackend
 
-        return JarvisDirectBackend(
+        return UltronDirectBackend(
             engine_key=engine_key,
             telemetry=telemetry,
             gpu_metrics=gpu_metrics,
@@ -602,10 +602,10 @@ def _build_judge_backend(judge_model: str, engine_key: str = "cloud"):
     LLM-judge scorers will raise a clear error when they actually try
     to use the backend rather than failing at startup.
     """
-    from ultron.evals.backends.jarvis_direct import JarvisDirectBackend
+    from ultron.evals.backends.ultron_direct import UltronDirectBackend
 
     try:
-        return JarvisDirectBackend(engine_key=engine_key)
+        return UltronDirectBackend(engine_key=engine_key)
     except RuntimeError as exc:
         LOGGER.warning(
             "Judge backend (%s) unavailable: %s — "
@@ -683,7 +683,7 @@ def _run_terminalbench_native(
 ) -> object:
     """Run TerminalBench V2.1 natively via terminal-bench Harness.
 
-    ``base_url`` (from ``--base-url`` / JARVIS_BACKEND_BASE_URL) targets an
+    ``base_url`` (from ``--base-url`` / ULTRON_BACKEND_BASE_URL) targets an
     already-running OpenAI-compatible endpoint; when unset, the legacy local
     vLLM default (http://localhost:8000/v1) is used.
     """
@@ -789,12 +789,12 @@ def _run_single(
     base_url = (
         getattr(config, "base_url", None)
         or _metadata.get("base_url")
-        or os.environ.get("JARVIS_BACKEND_BASE_URL")
+        or os.environ.get("ULTRON_BACKEND_BASE_URL")
     )
     api_key = (
         getattr(config, "api_key", None)
         or _metadata.get("api_key")
-        or os.environ.get("JARVIS_BACKEND_API_KEY")
+        or os.environ.get("ULTRON_BACKEND_API_KEY")
     )
 
     # TerminalBench V2.1 native: use terminal-bench Harness directly
@@ -940,7 +940,7 @@ def _run_agentic(
         from ultron.telemetry.session import TelemetrySession
 
         # The eval config carries only a telemetry on/off flag, so the
-        # estimate opt-in has to come from the user's JarvisConfig.
+        # estimate opt-in has to come from the user's UltronConfig.
         allow_estimates = load_config().telemetry.allow_energy_estimates
         monitor = create_energy_monitor(allow_estimates=allow_estimates)
         if monitor is not None:
@@ -1206,7 +1206,7 @@ def main():
 )
 @click.option(
     "--backend",
-    default="jarvis-direct",
+    default="ultron-direct",
     type=click.Choice(list(BACKENDS.keys())),
     help="Inference backend",
 )
@@ -1215,9 +1215,9 @@ def main():
     default=None,
     help=(
         "OpenAI-compatible endpoint for the model under eval. Required for "
-        "hermes/openclaw; for jarvis-direct/jarvis-agent/terminalbench-native "
+        "hermes/openclaw; for ultron-direct/ultron-agent/terminalbench-native "
         "it bypasses engine discovery and targets this URL directly "
-        "(env: JARVIS_BACKEND_BASE_URL)."
+        "(env: ULTRON_BACKEND_BASE_URL)."
     ),
 )
 @click.option(
@@ -1226,7 +1226,7 @@ def main():
     help=(
         "API key for the --base-url endpoint, sent as a Bearer token. "
         "Required for hermes/openclaw; optional for first-party backends "
-        "(env: JARVIS_BACKEND_API_KEY)."
+        "(env: ULTRON_BACKEND_API_KEY)."
     ),
 )
 @click.option("-m", "--model", default=None, help="Model identifier")
@@ -1241,7 +1241,7 @@ def main():
     "--agent",
     "agent_name",
     default="orchestrator",
-    help="Agent name for jarvis-agent backend",
+    help="Agent name for ultron-agent backend",
 )
 @click.option("--tools", default="", help="Comma-separated tool names")
 @click.option(
@@ -1432,11 +1432,11 @@ def run(
         sheets_worksheet=sheets_worksheet,
         sheets_credentials_path=sheets_credentials_path,
         episode_mode=episode_mode,
-        base_url=base_url or os.environ.get("JARVIS_BACKEND_BASE_URL"),
-        api_key=api_key or os.environ.get("JARVIS_BACKEND_API_KEY"),
+        base_url=base_url or os.environ.get("ULTRON_BACKEND_BASE_URL"),
+        api_key=api_key or os.environ.get("ULTRON_BACKEND_API_KEY"),
         metadata={
-            "base_url": base_url or os.environ.get("JARVIS_BACKEND_BASE_URL"),
-            "api_key": api_key or os.environ.get("JARVIS_BACKEND_API_KEY"),
+            "base_url": base_url or os.environ.get("ULTRON_BACKEND_BASE_URL"),
+            "api_key": api_key or os.environ.get("ULTRON_BACKEND_API_KEY"),
         },
     )
 
@@ -1529,7 +1529,7 @@ def run_all(
 
         config = RunConfig(
             benchmark=bench_name,
-            backend="jarvis-direct",
+            backend="ultron-direct",
             model=model,
             max_samples=max_samples,
             max_workers=max_workers,
@@ -1539,7 +1539,7 @@ def run_all(
             seed=seed,
         )
 
-        eval_backend = _build_backend("jarvis-direct", engine_key, "orchestrator", [])
+        eval_backend = _build_backend("ultron-direct", engine_key, "orchestrator", [])
         dataset = _build_dataset(bench_name)
         judge_backend = _build_judge_backend(judge_model, engine_key="cloud")
         scorer = _build_scorer(bench_name, judge_backend, judge_model)

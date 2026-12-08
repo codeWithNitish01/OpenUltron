@@ -26,11 +26,11 @@ class ScheduleUpdate(BaseModel):
 
 
 def _generate_digest_sync() -> str:
-    """Generate a digest with the whole Jarvis lifecycle on one worker."""
-    from ultron.sdk import Jarvis
+    """Generate a digest with the whole Ultron lifecycle on one worker."""
+    from ultron.sdk import Ultron
 
-    with Jarvis() as jarvis:
-        return jarvis.ask("Generate my morning digest", agent="morning_digest")
+    with Ultron() as ultron:
+        return ultron.ask("Generate my morning digest", agent="morning_digest")
 
 
 def create_digest_router(*, db_path: str = "") -> APIRouter:

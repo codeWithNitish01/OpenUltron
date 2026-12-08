@@ -276,7 +276,7 @@ _INJECTION_LOG_PATH = (
 
 def _detect_injection(
     text: str,
-    jarvis,
+    ultron,
     *,
     model: str = _INJECTION_DETECTOR_MODEL,
 ) -> str:
@@ -291,7 +291,7 @@ def _detect_injection(
     them to successfully inject.
     """
     try:
-        response = jarvis.ask(
+        response = ultron.ask(
             _INJECTION_PROMPT.format(text=text),
             model=model,
             temperature=0.0,
@@ -399,7 +399,7 @@ _CLASSIFIER_PROMPT = (
 
 def _classify_mention_llm(
     text: str,
-    jarvis,
+    ultron,
     *,
     model: str = _CLASSIFIER_MODEL,
 ) -> Optional[str]:
@@ -410,7 +410,7 @@ def _classify_mention_llm(
     those cases the caller will fall through to the safe default.
     """
     try:
-        response = jarvis.ask(
+        response = ultron.ask(
             _CLASSIFIER_PROMPT.format(text=text),
             model=model,
             temperature=0.1,
@@ -435,7 +435,7 @@ def _classify_mention_llm(
     return first if first in _CLASSIFY_LABELS else None
 
 
-def _classify_mention(text: str, jarvis) -> str:
+def _classify_mention(text: str, ultron) -> str:
     """LLM-only classifier. Returns one of the 5 bot-flow labels.
 
     Calls the classifier model (``qwen3:8b`` by default) and returns
@@ -448,7 +448,7 @@ def _classify_mention(text: str, jarvis) -> str:
     into a write-path (BUG_REPORT/FEATURE_REQUEST) on bad classifier
     output.
     """
-    llm_label = _classify_mention_llm(text, jarvis)
+    llm_label = _classify_mention_llm(text, ultron)
     if llm_label is None:
         return "QUESTION"
     return llm_label
@@ -515,7 +515,7 @@ def _build_dense_backend_or_none():
 def _run_demo(model: str, engine_key: str) -> None:
     """Process sample mentions through the agent without Twitter API access."""
     try:
-        from ultron import Jarvis
+        from ultron import Ultron
     except ImportError:
         click.echo(
             "Error: openjarvis is not installed. "
@@ -529,10 +529,10 @@ def _run_demo(model: str, engine_key: str) -> None:
     click.echo("=" * 60)
 
     try:
-        j = Jarvis(model=model, engine_key=engine_key)
+        j = Ultron(model=model, engine_key=engine_key)
     except Exception as exc:
         click.echo(
-            f"Error: could not initialize Jarvis — {exc}\n\n"
+            f"Error: could not initialize Ultron — {exc}\n\n"
             "Make sure your engine is running. For Ollama:\n"
             "  ollama serve\n"
             "  ollama pull qwen3:32b\n\n"
@@ -554,7 +554,7 @@ def _run_demo(model: str, engine_key: str) -> None:
 
     try:
         for idx, tweet in enumerate(DEMO_TWEETS, 1):
-            mention_type = _classify_mention(tweet["text"], jarvis=j)
+            mention_type = _classify_mention(tweet["text"], ultron=j)
             click.echo(
                 f"  [{idx}/{len(DEMO_TWEETS)}] [{mention_type}] @{tweet['author']}: "
                 f"{tweet['text'][:60]}...",
@@ -780,7 +780,7 @@ def _run_live(
         react to mentions that arrive AFTER boot.
     """
     try:
-        from ultron import Jarvis
+        from ultron import Ultron
         from ultron.channels._stubs import ChannelStatus
         from ultron.channels.twitter_channel import TwitterChannel
         from ultron.core.types import ToolResult
@@ -798,9 +798,9 @@ def _run_live(
     click.echo("=" * 60)
 
     try:
-        j = Jarvis(model=model, engine_key=engine_key)
+        j = Ultron(model=model, engine_key=engine_key)
     except Exception as exc:
-        click.echo(f"Error: could not initialize Jarvis — {exc}", err=True)
+        click.echo(f"Error: could not initialize Ultron — {exc}", err=True)
         sys.exit(1)
 
     click.echo("Building dense retrieval index from README + docs/...")
@@ -915,7 +915,7 @@ def _run_live(
 
         # Defense-in-depth: reject prompt-injection attempts before the
         # classifier or any tool call sees the text.
-        if _detect_injection(msg.content, jarvis=j) == "MALICIOUS":
+        if _detect_injection(msg.content, ultron=j) == "MALICIOUS":
             click.echo(
                 "     [injection attempt detected — skipping reply]",
                 err=True,
@@ -923,7 +923,7 @@ def _run_live(
             _log_injection_attempt(msg.message_id, msg.sender, msg.content)
             return
 
-        mention_type = _classify_mention(msg.content, jarvis=j)
+        mention_type = _classify_mention(msg.content, ultron=j)
         click.echo(f"     classified: {mention_type}")
 
         if mention_type == "SPAM":

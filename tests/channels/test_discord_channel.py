@@ -379,22 +379,22 @@ class TestDisconnectStopsRealListener:
 
 class TestWireChannelEndToEnd:
     """Regression for #515/#516 — the full inbound→reply path through
-    JarvisSystem.wire_channel must call the real Discord REST API with the
+    UltronSystem.wire_channel must call the real Discord REST API with the
     numeric channel id (not "discord") and a message_reference equal to the
     inbound message id (not the channel id).
     """
 
     def test_reply_hits_real_channel_id_and_message_reference(self, tmp_path):
         from ultron.channels._stubs import ChannelMessage
-        from ultron.core.config import JarvisConfig
+        from ultron.core.config import UltronConfig
         from ultron.core.events import EventBus
-        from ultron.system import JarvisSystem
+        from ultron.system import UltronSystem
 
-        config = JarvisConfig()
+        config = UltronConfig()
         config.sessions.db_path = str(tmp_path / "sessions.db")
         from unittest.mock import MagicMock as _MM
 
-        system = JarvisSystem(
+        system = UltronSystem(
             config=config,
             bus=EventBus(record_history=False),
             engine=_MM(),

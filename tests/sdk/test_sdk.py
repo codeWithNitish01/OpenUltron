@@ -1,4 +1,4 @@
-"""Tests for the Python SDK — Jarvis class and MemoryHandle."""
+"""Tests for the Python SDK — Ultron class and MemoryHandle."""
 
 from __future__ import annotations
 
@@ -7,8 +7,8 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 import ultron
-from ultron.core.config import JarvisConfig
-from ultron.sdk import Jarvis, MemoryHandle
+from ultron.core.config import UltronConfig
+from ultron.sdk import Ultron, MemoryHandle
 
 
 def _make_engine(content="Hello from SDK"):
@@ -25,39 +25,39 @@ def _make_engine(content="Hello from SDK"):
     return engine
 
 
-class TestJarvisInit:
+class TestUltronInit:
     def test_default_config(self):
-        j = Jarvis(config=JarvisConfig())
+        j = Ultron(config=UltronConfig())
         assert j.config is not None
         j.close()
 
     def test_custom_config(self):
-        cfg = JarvisConfig()
-        j = Jarvis(config=cfg)
+        cfg = UltronConfig()
+        j = Ultron(config=cfg)
         assert j.config is cfg
         j.close()
 
     def test_version_property(self):
-        j = Jarvis(config=JarvisConfig())
+        j = Ultron(config=UltronConfig())
         assert j.version == ultron.__version__
         j.close()
 
     def test_engine_key_override(self):
-        j = Jarvis(config=JarvisConfig(), engine_key="custom")
+        j = Ultron(config=UltronConfig(), engine_key="custom")
         assert j._engine_key == "custom"
         j.close()
 
     def test_model_override(self):
-        j = Jarvis(config=JarvisConfig(), model="my-model")
+        j = Ultron(config=UltronConfig(), model="my-model")
         assert j._model_override == "my-model"
         j.close()
 
 
-class TestJarvisAsk:
+class TestUltronAsk:
     def test_ask_returns_string(self):
         engine = _make_engine("The answer is 42.")
         with patch("ultron.sdk.get_engine", return_value=("mock", engine)):
-            j = Jarvis(config=JarvisConfig(), model="test-model")
+            j = Ultron(config=UltronConfig(), model="test-model")
             result = j.ask("What is the answer?")
             assert result == "The answer is 42."
             j.close()
@@ -65,7 +65,7 @@ class TestJarvisAsk:
     def test_ask_with_model_override(self):
         engine = _make_engine()
         with patch("ultron.sdk.get_engine", return_value=("mock", engine)):
-            j = Jarvis(config=JarvisConfig())
+            j = Ultron(config=UltronConfig())
             j.ask("Hello", model="custom-model")
             # Verify engine.generate was called with the custom model
             call_kwargs = engine.generate.call_args
@@ -90,7 +90,7 @@ class TestJarvisAsk:
         AgentRegistry.register_value("mock-agent", MockAgent)
 
         with patch("ultron.sdk.get_engine", return_value=("mock", engine)):
-            j = Jarvis(config=JarvisConfig(), model="test-model")
+            j = Ultron(config=UltronConfig(), model="test-model")
             result = j.ask("Hello", agent="mock-agent")
             assert result == "Agent response"
             j.close()
@@ -113,7 +113,7 @@ class TestJarvisAsk:
                 ),
             ),
         ):
-            j = Jarvis(config=JarvisConfig(), model="test-model")
+            j = Ultron(config=UltronConfig(), model="test-model")
             result = j.ask("Hello", agent="simple")
             j.close()
 
@@ -158,7 +158,7 @@ class TestJarvisAsk:
                 ),
             ),
         ):
-            j = Jarvis(config=JarvisConfig(), model="test-model")
+            j = Ultron(config=UltronConfig(), model="test-model")
             result = j.ask("run", agent="direct-sdk")
             j.close()
 
@@ -172,7 +172,7 @@ class TestJarvisAsk:
         soul = tmp_path / "SOUL.md"
         soul.write_text("SDK_PERSONA_SENTINEL", encoding="utf-8")
 
-        cfg = JarvisConfig()
+        cfg = UltronConfig()
         cfg.memory_files.soul_path = str(soul)
         cfg.memory_files.memory_path = ""
         cfg.memory_files.user_path = ""
@@ -183,7 +183,7 @@ class TestJarvisAsk:
 
         engine = _make_engine()
         with patch("ultron.sdk.get_engine", return_value=("mock", engine)):
-            j = Jarvis(config=cfg, model="test-model")
+            j = Ultron(config=cfg, model="test-model")
             j.ask("Hello", agent="simple")
             messages = engine.generate.call_args.args[0]
             assert "SDK_PERSONA_SENTINEL" in messages[0].content
@@ -191,7 +191,7 @@ class TestJarvisAsk:
 
     def test_ask_no_engine_raises(self):
         with patch("ultron.sdk.get_engine", return_value=None):
-            j = Jarvis(config=JarvisConfig())
+            j = Ultron(config=UltronConfig())
             with pytest.raises(RuntimeError, match="No inference engine"):
                 j.ask("Hello")
             j.close()
@@ -199,7 +199,7 @@ class TestJarvisAsk:
     def test_ask_full_returns_dict(self):
         engine = _make_engine("Full response")
         with patch("ultron.sdk.get_engine", return_value=("mock", engine)):
-            j = Jarvis(config=JarvisConfig(), model="test-model")
+            j = Ultron(config=UltronConfig(), model="test-model")
             result = j.ask_full("Hello")
             assert isinstance(result, dict)
             assert "content" in result
@@ -208,11 +208,11 @@ class TestJarvisAsk:
             j.close()
 
 
-class TestJarvisModels:
+class TestUltronModels:
     def test_list_models(self):
         engine = _make_engine()
         with patch("ultron.sdk.get_engine", return_value=("mock", engine)):
-            j = Jarvis(config=JarvisConfig())
+            j = Ultron(config=UltronConfig())
             models = j.list_models()
             assert models == ["test-model"]
             j.close()
@@ -221,13 +221,13 @@ class TestJarvisModels:
         from ultron.core.registry import EngineRegistry
 
         EngineRegistry.register_value("test-eng", object)
-        j = Jarvis(config=JarvisConfig())
+        j = Ultron(config=UltronConfig())
         engines = j.list_engines()
         assert "test-eng" in engines
         j.close()
 
     def test_list_engines_empty(self):
-        j = Jarvis(config=JarvisConfig())
+        j = Ultron(config=UltronConfig())
         engines = j.list_engines()
         assert isinstance(engines, list)
         j.close()
@@ -235,13 +235,13 @@ class TestJarvisModels:
 
 class TestMemoryHandle:
     def test_lazy_backend_init(self):
-        cfg = JarvisConfig()
+        cfg = UltronConfig()
         handle = MemoryHandle(cfg)
         assert handle._backend is None
         handle.close()
 
     def test_close_idempotent(self):
-        cfg = JarvisConfig()
+        cfg = UltronConfig()
         handle = MemoryHandle(cfg)
         handle.close()
         handle.close()  # should not raise
@@ -256,7 +256,7 @@ class TestMemoryHandle:
         mock_backend = MagicMock()
         mock_backend.store.return_value = "doc-1"
 
-        cfg = JarvisConfig()
+        cfg = UltronConfig()
         handle = MemoryHandle(cfg)
         handle._backend = mock_backend
 
@@ -274,7 +274,7 @@ class TestMemoryHandle:
         mock_result.metadata = {}
         mock_backend.retrieve.return_value = [mock_result]
 
-        cfg = JarvisConfig()
+        cfg = UltronConfig()
         handle = MemoryHandle(cfg)
         handle._backend = mock_backend
 
@@ -287,7 +287,7 @@ class TestMemoryHandle:
         mock_backend = MagicMock()
         mock_backend.retrieve.return_value = []
 
-        cfg = JarvisConfig()
+        cfg = UltronConfig()
         handle = MemoryHandle(cfg)
         handle._backend = mock_backend
 
@@ -299,7 +299,7 @@ class TestMemoryHandle:
         mock_backend = MagicMock()
         mock_backend.count.return_value = 5
 
-        cfg = JarvisConfig()
+        cfg = UltronConfig()
         handle = MemoryHandle(cfg)
         handle._backend = mock_backend
 
@@ -309,7 +309,7 @@ class TestMemoryHandle:
         handle.close()
 
 
-class TestJarvisStreaming:
+class TestUltronStreaming:
     @pytest.mark.asyncio
     async def test_ask_stream_yields_tokens(self):
         engine = _make_engine()
@@ -321,7 +321,7 @@ class TestJarvisStreaming:
         engine.stream = mock_stream
 
         with patch("ultron.sdk.get_engine", return_value=("mock", engine)):
-            j = Jarvis(config=JarvisConfig(), model="test-model")
+            j = Ultron(config=UltronConfig(), model="test-model")
             tokens = []
             async for token in j.ask_stream("Hi"):
                 tokens.append(token)
@@ -339,7 +339,7 @@ class TestJarvisStreaming:
         engine.stream = mock_stream
 
         with patch("ultron.sdk.get_engine", return_value=("mock", engine)):
-            j = Jarvis(config=JarvisConfig(), model="test-model")
+            j = Ultron(config=UltronConfig(), model="test-model")
             chunks = []
             async for chunk in j.ask_full_stream("Hi"):
                 chunks.append(chunk)
@@ -370,7 +370,7 @@ class TestJarvisStreaming:
         engine.stream = mock_stream
 
         with patch("ultron.sdk.get_engine", return_value=("mock", engine)):
-            j = Jarvis(config=JarvisConfig())
+            j = Ultron(config=UltronConfig())
             tokens = []
             async for token in j.ask_stream("Hi", model="custom-model"):
                 tokens.append(token)
@@ -379,16 +379,16 @@ class TestJarvisStreaming:
             j.close()
 
 
-class TestJarvisLifecycle:
+class TestUltronLifecycle:
     @pytest.mark.parametrize("security_enabled", [False, True])
     def test_close_initialized_engine(self, security_enabled: bool) -> None:
         from ultron.security.guardrails import GuardrailsEngine
 
-        cfg = JarvisConfig()
+        cfg = UltronConfig()
         cfg.security.enabled = security_enabled
         engine = _make_engine()
         with patch("ultron.sdk.get_engine", return_value=("mock", engine)):
-            j = Jarvis(config=cfg)
+            j = Ultron(config=cfg)
             try:
                 assert j.list_models() == ["test-model"]
                 assert (
@@ -404,7 +404,7 @@ class TestJarvisLifecycle:
     def test_context_manager_closes_initialized_engine(self) -> None:
         engine = _make_engine()
         with patch("ultron.sdk.get_engine", return_value=("mock", engine)):
-            with Jarvis(config=JarvisConfig()) as j:
+            with Ultron(config=UltronConfig()) as j:
                 j.list_models()
             engine.close.assert_called_once()
 
@@ -412,7 +412,7 @@ class TestJarvisLifecycle:
         engine = _make_engine()
         engine.close.side_effect = RuntimeError("cleanup failed")
         with patch("ultron.sdk.get_engine", return_value=("mock", engine)):
-            j = Jarvis(config=JarvisConfig())
+            j = Ultron(config=UltronConfig())
             try:
                 j.list_models()
                 j.close()
@@ -423,11 +423,11 @@ class TestJarvisLifecycle:
                 j.close()
 
     def test_close_releases_resources(self):
-        j = Jarvis(config=JarvisConfig())
+        j = Ultron(config=UltronConfig())
         j.close()
         assert j._engine is None
 
     def test_double_close_safe(self):
-        j = Jarvis(config=JarvisConfig())
+        j = Ultron(config=UltronConfig())
         j.close()
         j.close()  # should not raise

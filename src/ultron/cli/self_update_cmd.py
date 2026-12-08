@@ -1,4 +1,4 @@
-"""`jarvis self-update` — upgrade Ultron to the latest release.
+"""`ultron self-update` — upgrade Ultron to the latest release.
 
 Runs the right upgrade command for how the user installed Ultron:
 
@@ -163,4 +163,4 @@ def self_update(check: bool, yes: bool) -> None:
         )
         sys.exit(returncode)
 
-    click.echo("\nUpgrade complete. Re-run `jarvis --version` to confirm.")
+    click.echo("\nUpgrade complete. Re-run `ultron --version` to confirm.")

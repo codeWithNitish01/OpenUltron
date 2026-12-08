@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# jarvis-uninstall.sh — clean removal of Ultron from $HOME.
+# ultron-uninstall.sh — clean removal of Ultron from $HOME.
 #
 # Removes:
 #   ~/.openjarvis/
-#   ~/.local/bin/jarvis
-#   ~/.local/bin/jarvis-uninstall
+#   ~/.local/bin/ultron
+#   ~/.local/bin/ultron-uninstall
 #
 # Does NOT remove: ollama, uv, or the Rust toolchain.
 
@@ -15,7 +15,7 @@ ASSUME_YES=false
 
 usage() {
     cat <<'EOF'
-Usage: jarvis-uninstall [-y|--yes]
+Usage: ultron-uninstall [-y|--yes]
 
 Removes Ultron and its local data. Without --yes, an explicit confirmation
 is required before config, memory, skills, databases, or connector tokens are
@@ -115,7 +115,7 @@ if [[ -d "$OPENJARVIS_HOME" ]]; then
     echo "Removed $OPENJARVIS_HOME"
 fi
 
-for f in "$HOME/.local/bin/jarvis" "$HOME/.local/bin/jarvis-uninstall"; do
+for f in "$HOME/.local/bin/ultron" "$HOME/.local/bin/ultron-uninstall"; do
     if [[ -L "$f" ]] || [[ -f "$f" ]]; then
         rm -f "$f"
         echo "Removed $f"

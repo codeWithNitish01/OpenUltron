@@ -1,4 +1,4 @@
-"""Tests for the ``jarvis skill`` CLI commands."""
+"""Tests for the ``ultron skill`` CLI commands."""
 
 from __future__ import annotations
 
@@ -137,9 +137,9 @@ class TestSkillSearchCommand:
         assert result.exit_code == 0
 
     def test_search_no_sources_configured(self) -> None:
-        from ultron.core.config import JarvisConfig, SkillsConfig
+        from ultron.core.config import UltronConfig, SkillsConfig
 
-        cfg = JarvisConfig()
+        cfg = UltronConfig()
         cfg.skills = SkillsConfig(sources=[])
         with patch("ultron.cli.skill_cmd.load_config", return_value=cfg):
             result = CliRunner().invoke(cli, ["skill", "search", "anything"])
@@ -150,7 +150,7 @@ class TestSkillSearchCommand:
         from pathlib import Path as _P
 
         from ultron.core.config import (
-            JarvisConfig,
+            UltronConfig,
             SkillsConfig,
             SkillSourceConfig,
         )
@@ -180,7 +180,7 @@ class TestSkillSearchCommand:
                     ),
                 ]
 
-        cfg = JarvisConfig()
+        cfg = UltronConfig()
         cfg.skills = SkillsConfig(sources=[SkillSourceConfig(source="hermes")])
         with patch("ultron.cli.skill_cmd.load_config", return_value=cfg):
             with patch(
@@ -220,12 +220,12 @@ class TestSkillSourcesCommand:
         from unittest.mock import patch
 
         from ultron.core.config import (
-            JarvisConfig,
+            UltronConfig,
             SkillsConfig,
             SkillSourceConfig,
         )
 
-        cfg = JarvisConfig()
+        cfg = UltronConfig()
         cfg.skills = SkillsConfig(
             sources=[
                 SkillSourceConfig(source="hermes"),

@@ -1,4 +1,4 @@
-"""Tests for `jarvis digest` CLI command."""
+"""Tests for `ultron digest` CLI command."""
 
 from __future__ import annotations
 
@@ -40,7 +40,7 @@ def test_digest_displays_cached(tmp_path):
             sources_used=["gmail"],
             generated_at=datetime.now(tz=__import__("datetime").timezone.utc),
             model_used="test",
-            voice_used="jarvis",
+            voice_used="ultron",
         )
     )
     store.close()
@@ -97,8 +97,8 @@ def test_digest_playback_requires_audio_file_and_audio_enabled(
 
     play = MagicMock()
     monkeypatch.setattr(digest_mod, "_play_audio", play)
-    jarvis = MagicMock()
-    monkeypatch.setattr("ultron.sdk.Jarvis", jarvis)
+    ultron = MagicMock()
+    monkeypatch.setattr("ultron.sdk.Ultron", ultron)
     args = ["digest", "--db-path", db_path]
     if fresh:
         args.append("--fresh")
@@ -117,11 +117,11 @@ def test_digest_playback_requires_audio_file_and_audio_enabled(
         assert "Playing audio" not in result.output
         assert "TTS failed" not in result.output
     if fresh:
-        jarvis.return_value.__enter__.return_value.ask.assert_called_once_with(
+        ultron.return_value.__enter__.return_value.ask.assert_called_once_with(
             "Generate my morning digest", agent="morning_digest"
         )
     else:
-        jarvis.assert_not_called()
+        ultron.assert_not_called()
 
 
 def test_play_audio_falls_back_without_an_external_player(monkeypatch):
@@ -194,7 +194,7 @@ def test_digest_waits_for_playback_to_finish(tmp_path, monkeypatch, fresh):
         assert release.wait(3)
 
     monkeypatch.setattr(digest_cmd, "_play_audio", play)
-    monkeypatch.setattr("ultron.sdk.Jarvis", MagicMock())
+    monkeypatch.setattr("ultron.sdk.Ultron", MagicMock())
 
     def invoke():
         try:
