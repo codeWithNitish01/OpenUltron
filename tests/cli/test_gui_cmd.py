@@ -81,7 +81,11 @@ def test_gui_custom_ports_use_project_root_and_same_origin_proxy(
     assert kwargs["env"]["OPENJARVIS_VITE_PROXY_TARGET"] == "http://127.0.0.1:8123"
     assert kwargs["env"]["VITE_API_URL"] == ""
     wait_for_port.assert_called_once_with(
-        process, "127.0.0.1", 5180, on_poll=owner_type.return_value.refresh
+        process,
+        "127.0.0.1",
+        5180,
+        on_poll=owner_type.return_value.refresh,
+        timeout=90,
     )
     open_browser.assert_not_called()
     process.wait.assert_called_once_with(timeout=gui_cmd._API_POLL_SECONDS)
