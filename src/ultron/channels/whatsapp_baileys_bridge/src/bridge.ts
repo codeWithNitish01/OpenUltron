@@ -73,9 +73,10 @@ async function main(): Promise<void> {
       }
 
       if (connection === "close") {
-        const statusCode =
-          (lastDisconnect?.error as any)?.output?.statusCode ??
-          DisconnectReason.unknown;
+        // Baileys has no DisconnectReason.unknown; a missing code means a
+        // transient failure and falls through to the reconnect branch.
+        const statusCode: number | undefined = (lastDisconnect?.error as any)
+          ?.output?.statusCode;
 
         if (statusCode === DisconnectReason.loggedOut) {
           emit({ type: "status", status: "disconnected" });
