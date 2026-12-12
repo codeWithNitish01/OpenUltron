@@ -83,10 +83,12 @@ Everything listens on `127.0.0.1` only. Nothing is reachable from your network.
 
 ## 1. Install
 
+> For a non-interactive / agent-driven PC voice-assistant setup checklist, see [`docs/getting-started/voice-assistant.md`](docs/getting-started/voice-assistant.md).
+
 ```bash
 git clone https://github.com/codeWithNitish01/OpenUltron.git
 cd OpenUltron
-uv sync --extra desktop --extra voice --extra browser --group desktop-native
+uv sync --extra desktop --extra voice --extra ultron-desktop --extra browser --group desktop-native
 cd frontend && npm install && cd ..
 ```
 
