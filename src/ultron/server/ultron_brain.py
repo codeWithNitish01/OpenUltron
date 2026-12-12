@@ -353,9 +353,6 @@ _GUARD_OUTRO = (
     "Answer briefly and conversationally, without markdown or lists; after using a tool, "
     "don't repeat what you already said before it."
 )
-_GUARD = (
-    _GUARD_INTRO + _GUARD_DESKTOP + _GUARD_CORE_TOOLS + _GUARD_BUGBOUNTY + _GUARD_OUTRO
-)
 
 
 def _env_disabled(name: str) -> bool:

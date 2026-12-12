@@ -34,20 +34,72 @@ def test_browser_control_has_no_desktop_control_dependency() -> None:
     assert "desktop_control" not in source
 
 
-def test_browser_devtools_uses_playwright_without_desktop_control(
-    monkeypatch,
-) -> None:
-    """browser_devtools opens DevTools via Playwright instead of OS F12."""
+def test_browser_devtools_preserves_open_tabs_on_relaunch(monkeypatch) -> None:
+    """browser_devtools relaunches with DevTools on and restores all open tabs."""
     from ultron.server import browser_control
 
     monkeypatch.setattr(browser_control, "_last_f12", 0.0)
     monkeypatch.setitem(sys.modules, "ultron.server.desktop_control", None)
 
-    fake_page = MagicMock()
-    fake_page.url = "https://example.com"
+    old_tab_1 = SimpleNamespace(url="https://example.com/1", is_closed=lambda: False)
+    old_tab_2 = SimpleNamespace(url="https://example.com/2", is_closed=lambda: False)
+    closed_tab = SimpleNamespace(url="https://closed.invalid", is_closed=lambda: True)
+
+    new_tab_1 = MagicMock()
+    new_tab_2 = MagicMock()
+    old_ctx = SimpleNamespace(pages=[closed_tab, old_tab_1, old_tab_2])
+    new_ctx = SimpleNamespace(new_page=MagicMock(return_value=new_tab_2))
+
     fake_worker = SimpleNamespace(
-        _ctx=object(),
-        _page=MagicMock(return_value=fake_page),
+        _ctx=old_ctx,
+        _active=old_tab_1,
+        _devtools=False,
+    )
+
+    def fake_page(devtools: bool = False):
+        assert devtools is True
+        fake_worker._ctx = new_ctx
+        fake_worker._devtools = True
+        return new_tab_1
+
+    fake_worker._page = MagicMock(side_effect=fake_page)
+
+    class _FakeHandle:
+        def call(self, fn, timeout=60):
+            return fn(fake_worker)
+
+    monkeypatch.setattr(browser_control, "_w", lambda: _FakeHandle())
+
+    result = browser_control.run("browser_devtools", {}, "open devtools")
+    assert "Developer tools are open" in result
+    fake_worker._page.assert_called_once_with(devtools=True)
+    new_tab_1.goto.assert_called_once_with(
+        "https://example.com/1", wait_until="domcontentloaded", timeout=30000
+    )
+    new_ctx.new_page.assert_called_once_with()
+    new_tab_2.goto.assert_called_once_with(
+        "https://example.com/2", wait_until="domcontentloaded", timeout=30000
+    )
+    assert fake_worker._active is new_tab_1
+    new_tab_1.bring_to_front.assert_called_once_with()
+
+
+def test_browser_devtools_does_not_reload_when_already_enabled(monkeypatch) -> None:
+    """When DevTools mode is already active, browser_devtools avoids reloading tabs."""
+    from ultron.server import browser_control
+
+    monkeypatch.setattr(browser_control, "_last_f12", 0.0)
+    monkeypatch.setitem(sys.modules, "ultron.server.desktop_control", None)
+
+    active_page = MagicMock()
+    active_page.url = "https://example.com/live"
+    active_page.is_closed.return_value = False
+    ctx = SimpleNamespace(pages=[active_page], new_page=MagicMock())
+    fake_worker = SimpleNamespace(
+        _ctx=ctx,
+        _active=active_page,
+        _devtools=True,
+        _page=MagicMock(return_value=active_page),
     )
 
     class _FakeHandle:
@@ -58,11 +110,9 @@ def test_browser_devtools_uses_playwright_without_desktop_control(
 
     result = browser_control.run("browser_devtools", {}, "open devtools")
     assert "Developer tools are open" in result
-    fake_worker._page.assert_any_call()
-    fake_worker._page.assert_any_call(devtools=True)
-    fake_page.goto.assert_called_once_with(
-        "https://example.com", wait_until="domcontentloaded", timeout=30000
-    )
+    active_page.goto.assert_not_called()
+    ctx.new_page.assert_not_called()
+    active_page.bring_to_front.assert_called_once_with()
 
 
 def test_browser_key_f12_routes_without_desktop_control(monkeypatch) -> None:
@@ -76,6 +126,7 @@ def test_browser_key_f12_routes_without_desktop_control(monkeypatch) -> None:
     fake_page.url = "about:blank"
     fake_worker = SimpleNamespace(
         _ctx=None,
+        _devtools=False,
         _page=MagicMock(return_value=fake_page),
     )
 
@@ -93,6 +144,8 @@ def test_browser_key_f12_routes_without_desktop_control(monkeypatch) -> None:
 def test_ultron_brain_can_disable_desktop_control_and_bugbounty(monkeypatch) -> None:
     """Env flags de-wire desktop_control and bugbounty."""
     from ultron.server import ultron_brain
+
+    assert not hasattr(ultron_brain, "_GUARD")
 
     monkeypatch.setenv("ULTRON_DISABLE_DESKTOP_CONTROL", "1")
     monkeypatch.setenv("ULTRON_DISABLE_BUGBOUNTY", "1")

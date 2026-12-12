@@ -377,10 +377,43 @@ def execute(action: str, args: dict[str, Any]) -> str:
         _last_f12 = time.monotonic()
 
         def dev(w: _Worker) -> str:
-            url = w._page().url if w._ctx is not None else "about:blank"
-            page = w._page(devtools=True)
-            if url and url != "about:blank":
-                page.goto(url, wait_until="domcontentloaded", timeout=30000)
+            open_urls: list[str] = []
+            active_idx = 0
+            was_devtools_alive = False
+            if w._ctx is not None:
+                try:
+                    live_pages = [p for p in w._ctx.pages if not p.is_closed()]
+                    open_urls = [p.url for p in live_pages]
+                    active = getattr(w, "_active", None)
+                    if active in live_pages:
+                        active_idx = live_pages.index(active)
+                    was_devtools_alive = bool(
+                        getattr(w, "_devtools", False) and live_pages
+                    )
+                except Exception:
+                    open_urls = []
+
+            first_page = w._page(devtools=True)
+            if was_devtools_alive:
+                first_page.bring_to_front()
+                return "Developer tools are open in the Ultron browser."
+
+            restored = [first_page]
+            if open_urls:
+                if open_urls[0] and open_urls[0] != "about:blank":
+                    first_page.goto(
+                        open_urls[0], wait_until="domcontentloaded", timeout=30000
+                    )
+                for tab_url in open_urls[1:]:
+                    tab = w._ctx.new_page()
+                    if tab_url and tab_url != "about:blank":
+                        tab.goto(tab_url, wait_until="domcontentloaded", timeout=30000)
+                    restored.append(tab)
+                target = (
+                    restored[active_idx] if active_idx < len(restored) else restored[0]
+                )
+                w._active = target
+                target.bring_to_front()
             return "Developer tools are open in the Ultron browser."
 
         return _w().call(dev, timeout=90)
