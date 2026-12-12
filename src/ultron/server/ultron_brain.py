@@ -320,20 +320,28 @@ def web_search(query: str) -> list[dict[str, str]]:
     return []
 
 
-_GUARD = (
+_GUARD_INTRO = (
     "You have tools for live data (get_weather, web_search), Gmail (check_email, draft_email) and "
     "the user's PC app usage (app_usage), and PC control (open_app, open_website, system_status, close_app, "
     "clean_temp_files, startup_apps, set_startup_app), and Ultron's own browser (browser_open, browser_read, "
     "browser_click, browser_type, browser_key, browser_devtools) for clicking and typing on websites. "
+)
+_GUARD_DESKTOP = (
     "For any desktop app or a browser's own pop-ups/prompts, use desktop_elements then desktop_click "
     "(real mouse), desktop_type and desktop_keys (real keyboard). "
+)
+_GUARD_CORE_TOOLS = (
     "You also have memory (remember, recall, forget), reminders (set_reminder, list_reminders, cancel_reminder), "
     "Google Calendar (calendar_events, add_calendar_event), morning_brief, read_screen (private, local), "
     "media_control, set_brightness, files (find_files, open_file, move_file), read_clipboard, lock_pc and power. "
+)
+_GUARD_BUGBOUNTY = (
     "For authorized bug-bounty work you have bugbounty_scope (start/show a session for a program the user is "
     "allowed to test), bugbounty_recon (scoped recon on one in-scope host; deep=true for an active scan, which "
     "asks the user first), bugbounty_findings and bugbounty_report. Only ever test hosts the user put in scope; "
     "the tools refuse anything out of scope, and you never submit a report automatically. "
+)
+_GUARD_OUTRO = (
     "Use them to actually do what the user asks, doing every step the user listed in order "
     "(e.g. 'open X and press F12' = browser_open X, then browser_devtools once). "
     "Never claim an app, window or page is or isn't open without checking with a tool first. "
@@ -347,19 +355,44 @@ _GUARD = (
 )
 
 
+def _env_disabled(name: str) -> bool:
+    return os.environ.get(name, "").strip().lower() in ("1", "true", "yes", "on")
+
+
+def _desktop_control_enabled() -> bool:
+    return not _env_disabled("ULTRON_DISABLE_DESKTOP_CONTROL")
+
+
+def _bugbounty_enabled() -> bool:
+    return not _env_disabled("ULTRON_DISABLE_BUGBOUNTY")
+
+
+def _guard_prompt() -> str:
+    return (
+        _GUARD_INTRO
+        + (_GUARD_DESKTOP if _desktop_control_enabled() else "")
+        + _GUARD_CORE_TOOLS
+        + (_GUARD_BUGBOUNTY if _bugbounty_enabled() else "")
+        + _GUARD_OUTRO
+    )
+
+
 # -- model -----------------------------------------------------------------------
 
 
 def _modules() -> tuple[Any, ...]:
-    from ultron.server import (
-        assistant_tools,
-        browser_control,
-        bugbounty,
-        desktop_control,
-        pc_control,
-    )
+    from ultron.server import assistant_tools, browser_control, pc_control
 
-    return pc_control, browser_control, desktop_control, assistant_tools, bugbounty
+    modules: list[Any] = [pc_control, browser_control, assistant_tools]
+    if _desktop_control_enabled():
+        from ultron.server import desktop_control
+
+        modules.insert(2, desktop_control)
+    if _bugbounty_enabled():
+        from ultron.server import bugbounty
+
+        modules.append(bugbounty)
+    return tuple(modules)
 
 
 def _tools() -> list[dict[str, Any]]:
@@ -619,12 +652,11 @@ def _approved(conv: str, draft: dict[str, Any], last: str) -> str | None:
     """Handle a pending draft/action. Returns the reply, or None to continue normally."""
     if draft.get("kind") == "pc":
         if _YES.match(last):
-            import importlib
-
+            mod_name = draft.get("mod", "ultron.server.pc_control")
+            mod = next((m for m in _modules() if m.__name__ == mod_name), None)
+            if mod is None:
+                return "That action is disabled."
             try:
-                mod = importlib.import_module(
-                    draft.get("mod", "ultron.server.pc_control")
-                )
                 result = mod.execute(draft["action"], draft["args"])
             except Exception as exc:
                 logger.warning("PC action %s failed: %s", draft["action"], exc)
@@ -869,7 +901,7 @@ def reply_stream(conv: str, messages: list[dict[str, Any]]):
     )
     guard = {
         "role": "system",
-        "content": f"{_GUARD}{memory} Current local time: {datetime.now():%A %d %B %Y, %I:%M %p}.",
+        "content": f"{_guard_prompt()}{memory} Current local time: {datetime.now():%A %d %B %Y, %I:%M %p}.",
     }
     convo = [guard, *messages]
     try:
@@ -1109,6 +1141,8 @@ def ultron_actions(request: Request, limit: int = 100) -> dict[str, Any]:
 def ultron_bugbounty(request: Request) -> dict[str, Any]:
     """Active bug-bounty session and its findings, for the HUD panel. Read-only."""
     _check(request)
+    if not _bugbounty_enabled():
+        return {"active": None, "disabled": True}
     from ultron.server import bugbounty
 
     return bugbounty.summary()

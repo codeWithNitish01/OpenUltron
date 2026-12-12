@@ -209,81 +209,6 @@ def _w() -> _Worker:
         return _worker
 
 
-def _ultron_edge_hwnd() -> int | None:
-    """Top-level window of the Ultron Edge (the msedge process using PROFILE_DIR)."""
-    import ctypes
-    import ctypes.wintypes as w
-
-    import psutil
-
-    user32 = ctypes.windll.user32
-    profile = str(PROFILE_DIR).lower()
-    pids = set()
-    for p in psutil.process_iter(["name", "cmdline"]):
-        try:
-            if (p.info["name"] or "").lower() == "msedge.exe" and profile in " ".join(
-                p.info["cmdline"] or []
-            ).lower():
-                pids.add(p.pid)
-        except psutil.Error:
-            pass
-    found: list[int] = []
-
-    @ctypes.WINFUNCTYPE(w.BOOL, w.HWND, w.LPARAM)
-    def each(hwnd: int, _lp: int) -> bool:
-        pid = w.DWORD()
-        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
-        if (
-            pid.value in pids
-            and user32.IsWindowVisible(hwnd)
-            and user32.GetWindowTextLengthW(hwnd)
-        ):
-            n = user32.GetWindowTextLengthW(hwnd)
-            buf = ctypes.create_unicode_buffer(n + 1)
-            user32.GetWindowTextW(hwnd, buf, n + 1)
-            # The main browser window's title ends in "Microsoft Edge"; pop-ups
-            # (restore bubble, prompts) don't. Prefer the main window.
-            (
-                found.insert(0, hwnd)
-                if "edge" in buf.value.lower()
-                else found.append(hwnd)
-            )
-        return True
-
-    user32.EnumWindows(each, 0)
-    return found[0] if found else None
-
-
-def _confirm_f12_prompt() -> None:
-    """Edge asks "Open DevTools?" the first time F12 is pressed in a profile.
-
-    The user asked Ultron to press F12, so answer Edge's own prompt for them
-    with real clicks: tick "Remember my decision" (so it never asks again in
-    the Ultron profile) and click "Open DevTools". Only this exact prompt.
-    """
-    import time
-
-    import uiautomation as auto
-
-    from ultron.server import desktop_control as d
-
-    with auto.UIAutomationInitializerInThread():
-        for _ in range(10):  # the prompt takes a moment to appear
-            time.sleep(0.2)
-            win = auto.ControlFromHandle(d._user32.GetForegroundWindow())
-            els = (
-                {e.name.lower(): e for e in d._snapshot(win, fresh=True)} if win else {}
-            )
-            if "open devtools" in els:
-                if "remember my decision" in els:
-                    d.click_at(
-                        els["remember my decision"].x, els["remember my decision"].y
-                    )
-                    time.sleep(0.15)
-                d.click_at(els["open devtools"].x, els["open devtools"].y)
-                return
-
-
 def _named_by_user(host: str, said: str) -> bool:
     base = host.lower().removeprefix("www.")
     return bool(base) and (base in said.lower() or base.split(".")[0] in said.lower())
@@ -442,32 +367,53 @@ def execute(action: str, args: dict[str, Any]) -> str:
         return _w().call(click)
 
     if action == "browser_devtools":
-        # Real F12: bring the Ultron Edge to the front and press F12 at the OS
-        # level (instant, keeps the page and its state).
+        # Open DevTools directly via Playwright (--auto-open-devtools-for-tabs)
+        # so browser_control stays isolated from OS-level UI automation.
         import time
 
-        from ultron.server import desktop_control
-
-        # F12 toggles: if the model fires two F12-ish tools in one go, the
-        # second would close DevTools again. Ignore repeats within 3 s.
         global _last_f12
         if time.monotonic() - _last_f12 < 3:
             return "Developer tools are already open in the Ultron browser."
         _last_f12 = time.monotonic()
-        _w().call(lambda w: w._page().bring_to_front())
-        hwnd = _ultron_edge_hwnd()
-        if hwnd and desktop_control.focus(hwnd):
-            desktop_control.press("f12")
-            _confirm_f12_prompt()
-            return "Pressed F12: developer tools toggled in the Ultron browser."
-        # Rare: Windows refused focus, so relaunch with DevTools on instead.
 
-        # Fallback: relaunch the Ultron browser with DevTools on (same logins).
         def dev(w: _Worker) -> str:
-            url = w._page().url if w._ctx is not None else "about:blank"
-            page = w._page(devtools=True)
-            if url and url != "about:blank":
-                page.goto(url, wait_until="domcontentloaded", timeout=30000)
+            open_urls: list[str] = []
+            active_idx = 0
+            was_devtools_alive = False
+            if w._ctx is not None:
+                try:
+                    live_pages = [p for p in w._ctx.pages if not p.is_closed()]
+                    open_urls = [p.url for p in live_pages]
+                    active = getattr(w, "_active", None)
+                    if active in live_pages:
+                        active_idx = live_pages.index(active)
+                    was_devtools_alive = bool(
+                        getattr(w, "_devtools", False) and live_pages
+                    )
+                except Exception:
+                    open_urls = []
+
+            first_page = w._page(devtools=True)
+            if was_devtools_alive:
+                first_page.bring_to_front()
+                return "Developer tools are open in the Ultron browser."
+
+            restored = [first_page]
+            if open_urls:
+                if open_urls[0] and open_urls[0] != "about:blank":
+                    first_page.goto(
+                        open_urls[0], wait_until="domcontentloaded", timeout=30000
+                    )
+                for tab_url in open_urls[1:]:
+                    tab = w._ctx.new_page()
+                    if tab_url and tab_url != "about:blank":
+                        tab.goto(tab_url, wait_until="domcontentloaded", timeout=30000)
+                    restored.append(tab)
+                target = (
+                    restored[active_idx] if active_idx < len(restored) else restored[0]
+                )
+                w._active = target
+                target.bring_to_front()
             return "Developer tools are open in the Ultron browser."
 
         return _w().call(dev, timeout=90)
