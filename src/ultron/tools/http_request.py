@@ -89,7 +89,7 @@ class HttpRequestTool(BaseTool):
                 success=False,
             )
 
-        method = params.get("method", "GET").upper()
+        method = (params.get("method") or "GET").upper()
         if method not in _ALLOWED_METHODS:
             return ToolResult(
                 tool_name="http_request",

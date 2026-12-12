@@ -261,6 +261,18 @@ class TestHttpRequestTool:
         assert result.success is True
 
     @respx.mock
+    def test_null_method_defaults_to_get(self):
+        """Explicit method=None should default to GET."""
+        respx.get("https://api.example.com/data").mock(
+            return_value=httpx.Response(200, text="ok")
+        )
+        tool = HttpRequestTool()
+        with patch("ultron.tools.http_request.check_ssrf", return_value=None):
+            result = tool.execute(url="https://api.example.com/data", method=None)
+        assert result.success is True
+        assert result.content == "ok"
+
+    @respx.mock
     def test_response_truncation(self):
         """Response larger than 1 MB should be truncated."""
         large_body = "x" * 2_000_000  # 2 MB
