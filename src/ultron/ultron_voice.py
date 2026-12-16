@@ -28,13 +28,40 @@ HINDI_VOICE = os.environ.get("ULTRON_HINDI_VOICE", languages.get("hi")["tts_voic
 _HINGLISH = set(languages.get("hi")["latin_words"])
 
 
+TURKISH_VOICE = os.environ.get("ULTRON_TURKISH_VOICE", languages.get("tr")["tts_voice"])
+# Letters Turkish has and Hinglish and plain English don't.
+_TURKISH = re.compile(
+    "[\u00e7\u011f\u0131\u015f\u00f6\u00fc\u00c7\u011e\u0130\u015e\u00d6\u00dc]"
+)
+# Only the letters no other language we speak uses. \u00e7, \u00f6 and \u00fc also turn up
+# in English replies ("M\u00fcller", "G\u00f6del", "fa\u00e7ade"), so they don't pick the voice.
+_ONLY_TURKISH = re.compile("[\u011f\u0131\u015f\u011e\u0130\u015e]")
+
+
+def pick_voice(text: str, voice: str | None = None, lang: str = "") -> str:
+    """The voice that reads *text*. *lang* is the language chosen in the HUD."""
+    if lang == "tr-TR":  # many short Turkish replies have no letter that shows it
+        hindi = re.search(languages.get("hi")["script"], text)
+        return HINDI_VOICE if hindi else TURKISH_VOICE
+    if is_hindi(text):
+        return HINDI_VOICE
+    return TURKISH_VOICE if _ONLY_TURKISH.search(text) else voice or VOICE
+
+
 def is_hindi(text: str) -> bool:
     """Devanagari, or mostly Hindi words written in Latin letters."""
     if re.search(languages.get("hi")["script"], text):
         return True
+    if _TURKISH.search(text):
+        return False
     words = re.findall(r"[a-z]+", text.lower())
-    hits = sum(w in _HINGLISH for w in words)
-    return hits >= 2 and hits >= 0.25 * len(words)
+    hits = [w for w in words if w in _HINGLISH]
+    # "ne", "ki" and friends are Turkish words too: alone they don't make it Hindi.
+    return (
+        len(hits) >= 2
+        and len(hits) >= 0.25 * len(words)
+        and bool(set(hits) - {"ne", "ki", "ka", "se", "kal", "kar", "ko"})
+    )
 
 
 def fx(audio: np.ndarray, sr: int, amount: float | None = None) -> np.ndarray:
@@ -77,7 +104,9 @@ def warm() -> None:
     threading.Thread(target=load, name="ultron-voice-warm", daemon=True).start()
 
 
-def synth(text: str, voice: str | None = None) -> tuple[np.ndarray, int]:
+def synth(
+    text: str, voice: str | None = None, lang: str = ""
+) -> tuple[np.ndarray, int]:
     """Text -> (mono float32 audio with the Ultron effect, sample rate). Needs internet (Edge TTS)."""
     import edge_tts
     import soundfile as sf
@@ -86,7 +115,7 @@ def synth(text: str, voice: str | None = None) -> tuple[np.ndarray, int]:
         buf = b""
         async for chunk in edge_tts.Communicate(
             text,
-            HINDI_VOICE if is_hindi(text) else voice or VOICE,
+            pick_voice(text, voice, lang),
             rate=RATE,
             pitch=PITCH,
         ).stream():
