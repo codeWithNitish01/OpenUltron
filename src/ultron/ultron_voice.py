@@ -31,13 +31,27 @@ _HINGLISH = set(
 )
 
 
+TURKISH_VOICE = os.environ.get("ULTRON_TURKISH_VOICE", "tr-TR-AhmetNeural")
+# Letters Turkish has and Hinglish and plain English don't.
+_TURKISH = re.compile(
+    "[\u00e7\u011f\u0131\u015f\u00f6\u00fc\u00c7\u011e\u0130\u015e\u00d6\u00dc]"
+)
+
+
 def is_hindi(text: str) -> bool:
     """Devanagari, or mostly Hindi words written in Latin letters."""
     if re.search("[\u0900-\u097f]", text):
         return True
+    if _TURKISH.search(text):
+        return False
     words = re.findall(r"[a-z]+", text.lower())
-    hits = sum(w in _HINGLISH for w in words)
-    return hits >= 2 and hits >= 0.25 * len(words)
+    hits = [w for w in words if w in _HINGLISH]
+    # "ne", "ki" and friends are Turkish words too: alone they don't make it Hindi.
+    return (
+        len(hits) >= 2
+        and len(hits) >= 0.25 * len(words)
+        and bool(set(hits) - {"ne", "ki", "ka", "se", "kal", "kar", "ko"})
+    )
 
 
 def fx(audio: np.ndarray, sr: int, amount: float | None = None) -> np.ndarray:
@@ -89,7 +103,11 @@ def synth(text: str, voice: str | None = None) -> tuple[np.ndarray, int]:
         buf = b""
         async for chunk in edge_tts.Communicate(
             text,
-            HINDI_VOICE if is_hindi(text) else voice or VOICE,
+            HINDI_VOICE
+            if is_hindi(text)
+            else TURKISH_VOICE
+            if _TURKISH.search(text)
+            else voice or VOICE,
             rate=RATE,
             pitch=PITCH,
         ).stream():
