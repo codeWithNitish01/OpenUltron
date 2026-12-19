@@ -96,10 +96,14 @@ LOCAL_MODEL = os.environ.get("OMNIROUTE_LOCAL_FALLBACK", "qwen3.5:2b")
 
 _YES = re.compile(
     r"^\s*(yes|yeah|yep|yup|ok(ay)?|sure|send( it| now)?|go ahead|confirm(ed)?|do it|"
-    r"haan?|ha|ji|bhej( do|o)?|haan bhej( do)?)\b[\s.!,]*(please|sir|ultron)?[\s.!]*$",
+    r"haan?|ha|ji|bhej( do|o)?|haan bhej( do)?|"
+    r"evet|tamam|olur|aynen|onayl\u0131yorum)\b[\s.!,]*(please|sir|ultron)?[\s.!]*$",
     re.I,
 )
-_NO = re.compile(r"^\s*(no|nope|nah|cancel|stop|don'?t|mat|nahi|rehne do)\b", re.I)
+_NO = re.compile(
+    r"^\s*(no|nope|nah|cancel|stop|don'?t|mat|nahi|rehne do|hay\u0131r|iptal|dur|yok)\b",
+    re.I,
+)
 _YES_AND = re.compile(
     r"^\s*(yes|yeah|yep|ok(ay)?|sure|go ahead|haan?)\b[\s,.!]*(.*)$", re.I
 )
