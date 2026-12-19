@@ -661,7 +661,10 @@ export function UltronPage() {
       // "stop"/"wait", or 3+ words that are mostly not its own (its voice, misheard,
       // or the desktop app talking, used to cut it off mid-sentence).
       const p = phaseRef.current;
-      if ((p === 'speaking' || p === 'thinking') && settingsRef.current.bargeIn) {
+      // Only live-barge-in while Ultron is actually speaking: during "thinking"
+      // there is no voice to talk over, and a late/duplicate recognizer result
+      // from the user's own question aborted the request before it answered.
+      if (p === 'speaking' && settingsRef.current.bargeIn) {
         if (STOP_WORDS.test(live) || isBargeIn(live, spokenRef.current)) bargeRef.current();
       }
       window.clearTimeout(timer);
@@ -789,6 +792,11 @@ export function UltronPage() {
     markSpoke(); // keep filtering echo of the cut-off reply
     abortRef.current?.abort();
     abortRef.current = null;
+    // Drop the empty "thinking" reply line if it never got any text (e.g. stopped
+    // while thinking): otherwise its "···" placeholder stays in the transcript.
+    setLog((l) =>
+      l.length && l[l.length - 1].role === 'ultron' && !l[l.length - 1].text ? l.slice(0, -1) : l,
+    );
     if (onPhone()) stopNative();
     else speechSynthesis.cancel();
     try {

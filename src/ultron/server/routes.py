@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 import threading
 import uuid
 import weakref
@@ -31,6 +32,22 @@ from ultron.server.models import (
 )
 
 router = APIRouter()
+
+
+def _direct_provider_model(model: str) -> str:
+    """Map OmniRoute's combo alias to the direct provider's default model.
+
+    With ``ULTRON_PROVIDER`` set (no OmniRoute), the HUD and older clients
+    still send ``ultron-free``. A direct NVIDIA/OpenAI/... endpoint does not
+    know that combo name and answers 404, so translate only the alias here.
+    """
+    from ultron.server import ultron_brain as brain
+
+    name = os.environ.get("ULTRON_PROVIDER", "").strip().lower()
+    base, _, default = brain.PROVIDERS.get(name, ("", "", ""))
+    if base and model in ("", "default", "ultron-free", brain.CLOUD_MODEL):
+        return os.environ.get("ULTRON_BRAIN_MODEL") or default
+    return model
 
 
 def _to_messages(chat_messages) -> list[Message]:
@@ -160,7 +177,7 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
     """Handle chat completion requests (streaming and non-streaming)."""
     engine = request.app.state.engine
     agent = getattr(request.app.state, "agent", None)
-    model = request_body.model
+    model = _direct_provider_model(request_body.model)
     use_server_agent = (
         agent is not None
         and not request_body.tools
