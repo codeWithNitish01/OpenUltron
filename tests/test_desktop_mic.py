@@ -30,7 +30,8 @@ def test_burst_text_boosts_quiet_mic_without_mutating_caller_audio():
     np.testing.assert_array_equal(raw, snapshot)
     sent_audio, kwargs = wake.calls[0]
     assert np.isclose(np.max(np.abs(sent_audio)), 0.5, atol=1e-4)
-    assert kwargs["initial_prompt"] == "Ultron."
+    # No initial_prompt: Whisper tends to echo the prompt text on noise.
+    assert "initial_prompt" not in kwargs
     assert kwargs["hotwords"] == "Ultron"
     assert kwargs["language"] == "en"
     assert kwargs["beam_size"] == 1
@@ -52,3 +53,16 @@ def test_burst_text_leaves_silence_and_loud_audio_unscaled():
 
     np.testing.assert_allclose(wake.calls[0][0], silence)
     np.testing.assert_allclose(wake.calls[1][0], loud)
+
+
+def test_burst_text_leaves_room_hiss_unboosted():
+    # Peaks of 1e-4..3e-3 are hiss: boosted 12x they could transcribe as "Ultron".
+    wake = _FakeWakeModel("")
+    for peak in (2e-4, 1e-3, 2.5e-3):
+        hiss = np.array([0.0, peak, -peak / 2], dtype=np.float32)
+        ultron_desktop.Ears.burst_text(wake, hiss)
+        np.testing.assert_allclose(wake.calls[-1][0], hiss)
+    # Just above the floor, quiet speech is still boosted (by the 12x cap here).
+    quiet = np.array([0.0, 4e-3], dtype=np.float32)
+    ultron_desktop.Ears.burst_text(wake, quiet)
+    assert np.isclose(np.max(np.abs(wake.calls[-1][0])), 0.048, atol=1e-6)
