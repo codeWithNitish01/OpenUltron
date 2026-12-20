@@ -505,9 +505,18 @@ def _read_screen_cloud(b64: str, question: str) -> str:
 
     q = (question or "What is on this screen?").strip()[:400]
     out = vision_mode.look(b64, q, prompt=SCREEN_PROMPT.format(q=q), local=False)
-    return out or (
-        "I couldn't reach a cloud vision model either. Reading the screen in the "
-        "cloud needs an NVIDIA or OpenRouter key."
+    if out:
+        return out
+    if not vision_mode.ready():
+        return (
+            "No local vision model is running, and reading the screen in the cloud "
+            "needs a key for an image provider (DEFAULT_IMAGE_PROVIDER or "
+            "IMAGE_PROVIDERS in cloud-keys.env)."
+        )
+    tried = ", ".join(vision_mode.provider_names())
+    return (
+        "No local vision model is running, and the cloud image models didn't answer "
+        f"({tried}; they may be busy). Try again in a few minutes, or start Ollama."
     )
 
 

@@ -10,6 +10,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+**Backup AIs, and separate AIs for images.** Four settings in `cloud-keys.env`,
+asked by `Start Ultron.cmd --setup`: `DEFAULT_TEXT_PROVIDER` (the older
+`ULTRON_PROVIDER` still works) and `TEXT_PROVIDERS` for answers,
+`DEFAULT_IMAGE_PROVIDER` and `IMAGE_PROVIDERS` for the screen, the camera and
+Pilot. Ultron tries them in order, skips one without its key or that just failed
+(for 2 minutes), and falls back to the local model last. Gemini, OpenAI and Claude
+can now read images too. An item can name another model: `openrouter=<model>`.
+
 **Vision mode.** Press **Vision mode** (under the core or the eye in the top bar) or
 say "Ultron, vision mode", and your webcam fills the HUD. Show Ultron anything and
 ask: calories in your food, whether the chicken is cooked, how your makeup looks,

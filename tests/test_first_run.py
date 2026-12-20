@@ -23,9 +23,13 @@ CODER = first_run.LocalModel("qwen2.5-coder:7b", 4.7, False)
 BIG_QWEN = first_run.LocalModel("qwen3.5:9b", 6.6, True)
 # The two Ollama answers when it is found with qwen3.5:2b: use it, keep that model.
 OLLAMA_OK = ("", "")
-# The cloud screen-reading question, asked when an NVIDIA or OpenRouter key is set:
+# The cloud screen-reading question, asked when a key for an image AI is set:
 # Enter keeps the default, which is no.
 NO_CLOUD_SCREEN = ""
+# The backup AIs question, after the main AI's: Enter keeps none.
+NO_BACKUPS = ""
+# The image AIs order, asked after a yes to the cloud: Enter keeps it.
+SAME_ORDER = ""
 
 
 def ollama(by_url):
@@ -62,9 +66,16 @@ def test_every_choice_is_a_provider_the_brain_knows():
 
 def test_nvidia_setup():
     values, _ = run(
-        "1", "nvapi-test-key-123456", "", *OLLAMA_OK, NO_CLOUD_SCREEN, "n", ""
+        "1",
+        "nvapi-test-key-123456",
+        "",
+        NO_BACKUPS,
+        *OLLAMA_OK,
+        NO_CLOUD_SCREEN,
+        "n",
+        "",
     )
-    assert values["ULTRON_PROVIDER"] == "nvidia"
+    assert values["DEFAULT_TEXT_PROVIDER"] == "nvidia"
     assert values["NVIDIA_API_KEY"] == "nvapi-test-key-123456"
     assert values["ULTRON_BRAIN_MODEL"] == ""  # empty = the provider's default
 
@@ -89,6 +100,7 @@ def test_refused_key_can_be_typed_again(monkeypatch):
         "y",
         "good-key-123456789",
         "",
+        NO_BACKUPS,
         *OLLAMA_OK,
         NO_CLOUD_SCREEN,
         "n",
@@ -104,11 +116,12 @@ def test_custom_provider_asks_for_its_address():
         "https://api.example.com/v1",
         "sk-1",
         "m1",
+        NO_BACKUPS,
         *OLLAMA_OK,
         "n",
         "",
     )
-    assert values["ULTRON_PROVIDER"] == "custom"
+    assert values["DEFAULT_TEXT_PROVIDER"] == "custom"
     assert values["ULTRON_API_BASE"] == "https://api.example.com/v1"
     assert values["ULTRON_API_KEY"] == "sk-1"
     assert values["ULTRON_BRAIN_MODEL"] == "m1"
@@ -117,26 +130,31 @@ def test_custom_provider_asks_for_its_address():
 def test_local_only_clears_the_provider(home):
     first_run.write_keys({"ULTRON_PROVIDER": "nvidia", "NVIDIA_API_KEY": "k"})
     values, _ = run("10", *OLLAMA_OK, NO_CLOUD_SCREEN, "n", "", first_time=False)
-    assert values["ULTRON_PROVIDER"] == ""
+    assert values["DEFAULT_TEXT_PROVIDER"] == values["ULTRON_PROVIDER"] == ""
     assert values["NVIDIA_API_KEY"] == "k"  # kept for later
 
 
 def test_rerun_keeps_current_values_on_enter(home):
     first_run.write_keys({"ULTRON_PROVIDER": "gemini", "GEMINI_API_KEY": "g" * 20})
-    values, ask = run("", "", "", *OLLAMA_OK, "n", "", first_time=False)
-    assert values["ULTRON_PROVIDER"] == "gemini"
+    values, ask = run(
+        "", "", "", NO_BACKUPS, *OLLAMA_OK, NO_CLOUD_SCREEN, "n", "", first_time=False
+    )
+    assert values["DEFAULT_TEXT_PROVIDER"] == "gemini"  # moved from ULTRON_PROVIDER
+    assert values["ULTRON_PROVIDER"] == ""
     assert values["GEMINI_API_KEY"] == "g" * 20
     assert any("Enter keeps gggggg...gggg" in q for q in ask.asked)
 
 
 def test_extras():
-    values, _ = run("1", "", "", *OLLAMA_OK, "y", "Asha", "Pune", "", "", "", "", "")
+    values, _ = run(
+        "1", "", "", NO_BACKUPS, *OLLAMA_OK, "y", "Asha", "Pune", "", "", "", "", ""
+    )
     assert values["ULTRON_CREATOR"] == "Asha"
     assert values["ULTRON_HOME_CITY"] == "Pune"
 
 
 def test_declining_to_save():
-    values, _ = run("1", "", "", *OLLAMA_OK, "n", "n")
+    values, _ = run("1", "", "", NO_BACKUPS, *OLLAMA_OK, "n", "n")
     assert values is None
 
 
@@ -145,7 +163,8 @@ def test_file_has_every_setting_and_keeps_unknown_ones(home):
     text = path.read_text(encoding="utf-8")
     for _, key_name, _ in PROVIDERS.values():
         assert f"\n{key_name}=" in text
-    assert "\nULTRON_PROVIDER=\n" in text
+    assert "\nDEFAULT_TEXT_PROVIDER=\n" in text and "\nIMAGE_PROVIDERS=\n" in text
+    assert "\nULTRON_PROVIDER=" not in text  # the older name isn't written
     values = first_run.read_keys(path)
     assert values.pop("NVIDIA_API_KEY") == "abc"
     assert values.pop("MY_OWN") == "x=1"
@@ -298,20 +317,34 @@ def screen_question(ask):
 
 
 def test_cloud_screen_reading_is_off_unless_the_user_says_yes():
-    values, ask = run("1", "nvapi-test-key-123456", "", *OLLAMA_OK, "", "n", "")
+    values, ask = run(
+        "1", "nvapi-test-key-123456", "", NO_BACKUPS, *OLLAMA_OK, "", "n", ""
+    )
     assert screen_question(ask) and screen_question(ask)[0].endswith("[y/N]: ")
     assert values["ULTRON_SCREEN_CLOUD"] == "0"  # a no is kept: not asked at each start
 
 
 def test_yes_allows_cloud_screen_reading():
-    values, _ = run("1", "nvapi-test-key-123456", "", *OLLAMA_OK, "y", "n", "")
+    values, _ = run(
+        "1",
+        "nvapi-test-key-123456",
+        "",
+        NO_BACKUPS,
+        *OLLAMA_OK,
+        "y",
+        SAME_ORDER,
+        "n",
+        "",
+    )
     assert values["ULTRON_SCREEN_CLOUD"] == "1"
 
 
 def test_asked_even_with_no_local_reader(monkeypatch):
     monkeypatch.setattr(first_run, "ollama_list", ollama({}))
     # no Ollama: skip its address; then yes to the cloud
-    values, ask = run("1", "nvapi-test-key-123456", "", "", "y", "n", "")
+    values, ask = run(
+        "1", "nvapi-test-key-123456", "", NO_BACKUPS, "", "y", SAME_ORDER, "n", ""
+    )
     assert screen_question(ask)
     assert values["ULTRON_SCREEN_CLOUD"] == "1"
 
@@ -330,7 +363,9 @@ def test_rerun_offers_the_current_answer_and_can_take_it_back(home):
             "ULTRON_SCREEN_CLOUD": "1",
         }
     )
-    values, ask = run("", "", "", *OLLAMA_OK, "n", "n", "", first_time=False)
+    values, ask = run(
+        "", "", "", NO_BACKUPS, *OLLAMA_OK, "n", "n", "", first_time=False
+    )
     assert screen_question(ask)[0].endswith("[Y/n]: ")  # the current yes is the default
     assert values["ULTRON_SCREEN_CLOUD"] == "0"
 
@@ -384,7 +419,8 @@ def test_review_asks_consent_once_when_nothing_reads_the_screen(monkeypatch):
 def test_review_does_not_ask_again_after_a_yes_or_without_a_key(monkeypatch):
     monkeypatch.setattr(first_run, "ollama_list", ollama({}))
     assert review({**NVIDIA, "ULTRON_SCREEN_CLOUD": "1"})[0] is None
-    assert review({"ULTRON_PROVIDER": "gemini", "GEMINI_API_KEY": "g" * 20})[0] is None
+    no_images = {"ULTRON_PROVIDER": "deepseek", "DEEPSEEK_API_KEY": "d" * 20}
+    assert review(no_images)[0] is None  # DeepSeek can't read images
 
 
 def test_review_asks_consent_when_the_reader_cant_read_images(monkeypatch):
@@ -394,3 +430,66 @@ def test_review_asks_consent_when_the_reader_cant_read_images(monkeypatch):
     values, ask = review(keys, "y")
     assert screen_question(ask)
     assert values["ULTRON_SCREEN_CLOUD"] == "1"
+
+
+# -- backup AIs and the image AIs' order --------------------------------------------
+
+
+def numbered(ask, question_part):
+    return [q for q in ask.asked if question_part in q]
+
+
+def test_backups_are_saved_in_order_and_their_keys_asked():
+    # NVIDIA main; backups: the 2nd and 1st listed (Gemini, then OpenRouter; NVIDIA,
+    # the main AI, isn't listed); their keys are asked in that order
+    values, ask = run(
+        "1", "n" * 20, "", "2,1", "g" * 20, "o" * 20, *OLLAMA_OK, "", "n", ""
+    )
+    assert values["TEXT_PROVIDERS"] == "gemini,openrouter"
+    assert values["OPENROUTER_API_KEY"] == "o" * 20
+    assert values["GEMINI_API_KEY"] == "g" * 20
+    assert numbered(ask, "Backups, in order")
+
+
+def test_backups_keep_their_own_model_and_dash_clears(home):
+    first_run.write_keys(
+        {
+            "DEFAULT_TEXT_PROVIDER": "nvidia",
+            "NVIDIA_API_KEY": "n" * 20,
+            "TEXT_PROVIDERS": "openrouter=some/model:free",
+            "OPENROUTER_API_KEY": "o" * 20,
+        }
+    )
+    values, ask = run("", "", "", "", *OLLAMA_OK, "", "n", "", first_time=False)
+    assert values["TEXT_PROVIDERS"] == "openrouter=some/model:free"
+    assert numbered(ask, "Backups, in order")[0].endswith("[1; - for none]: ")
+    values, _ = run("", "", "", "-", *OLLAMA_OK, "", "n", "", first_time=False)
+    assert values["TEXT_PROVIDERS"] == ""
+
+
+def test_image_ais_order_is_asked_after_a_yes():
+    # yes to the cloud, then: Gemini first (3), then NVIDIA (1); Gemini's key
+    values, ask = run(
+        "1", "n" * 20, "", NO_BACKUPS, *OLLAMA_OK, "y", "3,1", "g" * 20, "n", ""
+    )
+    assert values["DEFAULT_IMAGE_PROVIDER"] == "gemini"
+    assert values["IMAGE_PROVIDERS"] == "nvidia"
+    assert values["GEMINI_API_KEY"] == "g" * 20
+
+
+def test_no_image_ai_picked_means_no_cloud():
+    values, _ = run("1", "n" * 20, "", NO_BACKUPS, *OLLAMA_OK, "y", "-", "n", "")
+    assert values["ULTRON_SCREEN_CLOUD"] == "0"
+
+
+def test_consent_names_the_image_ais_in_order():
+    said = []
+    ask = scripted("1", "n" * 20, "", NO_BACKUPS, *OLLAMA_OK, "", "n", "")
+    first_run.run(ask=ask, secret=ask, say=said.append)
+    assert any("now: NVIDIA Nemotron, then OpenRouter free models" in s for s in said)
+
+
+def test_a_gemini_key_alone_can_read_images(home):
+    v = {"GEMINI_API_KEY": "g" * 20}
+    assert first_run.cloud_images_possible(v)
+    assert not first_run.cloud_images_possible({"DEEPSEEK_API_KEY": "d" * 20})

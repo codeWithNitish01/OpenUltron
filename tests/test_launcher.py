@@ -224,3 +224,82 @@ def test_review_runs_only_with_a_console(monkeypatch, tmp_path):
         monkeypatch.setattr(launcher.sys.stdin, "isatty", lambda: tty, raising=False)
         assert launcher.main(["--no-start"]) == 0
     assert len(calls) == 1
+
+
+# -- after a crash: say so, and stop what that run left behind ----------------------
+
+
+def test_a_left_marker_with_a_dead_pid_means_a_crash(tmp_path):
+    marker = tmp_path / "desktop.running"
+    marker.write_text('{"pid": 999999999, "started": 0}', "utf-8")
+    assert launcher.last_crash(marker)
+    assert not marker.exists()  # said once
+    assert launcher.last_crash(marker) is None
+
+
+def test_no_marker_after_a_clean_exit(tmp_path):
+    assert launcher.last_crash(tmp_path / "desktop.running") is None
+
+
+def test_a_running_tray_is_not_a_crash(tmp_path, monkeypatch):
+    import os
+
+    import psutil
+
+    marker = tmp_path / "desktop.running"
+    marker.write_text(f'{{"pid": {os.getpid()}, "started": 0}}', "utf-8")
+    monkeypatch.setattr(
+        psutil.Process,
+        "cmdline",
+        lambda self: ["pythonw", "-m", "ultron.ultron_desktop"],
+    )
+    assert launcher.last_crash(marker) is None and marker.exists()
+
+
+@pytest.mark.parametrize(
+    "cmd",
+    [
+        r'"E:\x\.venv\Scripts\python.exe" -m ultron.cli serve --port 8000',
+        r'"E:\x\.venv\Scripts\python.exe" "E:\x\.venv\Scripts\ultron.exe" gui',
+        "node "
+        + str(launcher.ROOT / "frontend" / "node_modules" / "vite" / "bin" / "vite.js")
+        + " --port 5173",
+        r'node "D:\nodejs\npm-cli.js" run dev -- --port 5173 --strictPort',
+    ],
+)
+def test_leftovers_are_ultrons_own_services(cmd):
+    assert launcher.is_leftover(cmd)
+
+
+@pytest.mark.parametrize(
+    "cmd",
+    [
+        "node other-app/node_modules/vite/bin/vite.js --port 5173",
+        "python -m http.server 8000",
+        r'"C:\Program Files\Ollama\ollama.exe" serve',
+        "pythonw -m ultron.ultron_desktop --open",  # the tray: not a leftover
+        r'node "D:\nodejs\npm-cli.js" run dev',  # someone else's dev server
+    ],
+)
+def test_other_apps_are_never_leftovers(cmd):
+    assert not launcher.is_leftover(cmd)
+
+
+def test_backups_are_listed_and_one_without_a_key_warns():
+    keys = {
+        "DEFAULT_TEXT_PROVIDER": "nvidia",
+        "NVIDIA_API_KEY": "k",
+        "TEXT_PROVIDERS": "gemini,openrouter",
+        "GEMINI_API_KEY": "g",
+    }
+    found = texts(launcher.check_ai(keys))
+    assert (True, "Backup AIs: gemini") in found
+    assert (
+        False,
+        "Backup AI openrouter has no key (OPENROUTER_API_KEY): skipped",
+    ) in found
+
+
+def test_the_old_provider_name_still_works():
+    found = launcher.check_ai({"ULTRON_PROVIDER": "nvidia", "NVIDIA_API_KEY": "k"})
+    assert (True, "AI: nvidia") in texts(found)

@@ -100,7 +100,32 @@ def test_no_password_check_means_no_picture(screen, monkeypatch):
     assert screen["looks"] == []
 
 
-def test_cloud_without_an_answer_says_what_it_needs(screen):
+def test_cloud_without_an_answer_says_what_it_needs(screen, monkeypatch):
+    monkeypatch.delenv("NVIDIA_API_KEY", raising=False)
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
     screen["keys"] = {"ULTRON_SCREEN_CLOUD": "1"}
     screen["cloud"] = ""
-    assert "NVIDIA or OpenRouter key" in assistant_tools.read_screen("what's this?")
+    said = assistant_tools.read_screen("what's this?")
+    assert "needs a key for an image provider" in said
+
+
+def test_cloud_down_with_a_key_doesnt_blame_the_key(screen):
+    """NVIDIA answered 503 for both vision models (2026-12-20): say it's busy."""
+    screen["keys"] = {"ULTRON_SCREEN_CLOUD": "1", "NVIDIA_API_KEY": "k"}
+    screen["cloud"] = ""
+    said = assistant_tools.read_screen("what's this?")
+    assert "didn't answer" in said and "key" not in said
+
+
+# -- the brain knows which AI it runs on --------------------------------------------
+
+
+def test_brain_names_the_provider_it_runs_on(monkeypatch):
+    brain = pytest.importorskip("ultron.server.ultron_brain")
+    monkeypatch.setenv("ULTRON_PROVIDER", "nvidia")
+    monkeypatch.setenv("NVIDIA_API_KEY", "secret-key-123")
+    said = brain._where_i_run()
+    assert "NVIDIA" in said and brain.PROVIDERS["nvidia"][2] in said
+    assert "OmniRoute" not in said and "secret-key-123" not in said
+    monkeypatch.delenv("ULTRON_PROVIDER")
+    assert "OmniRoute" in brain._where_i_run()

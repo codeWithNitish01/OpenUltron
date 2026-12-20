@@ -35,7 +35,13 @@ LOCAL_KEYS = ("OLLAMA_HOST", "OMNIROUTE_LOCAL_FALLBACK", "ULTRON_VISION_MODEL")
 # The user's answer on screenshots going to a cloud vision model when no local
 # model can read the screen: "1" yes, "0" no, empty = not asked yet (treated as no).
 SCREEN_CLOUD = "ULTRON_SCREEN_CLOUD"
-VISION_KEYS = ("NVIDIA_API_KEY", "OPENROUTER_API_KEY")  # vision_mode's cloud models
+# Which cloud AIs answer (the default first, then backups) and which read images.
+DEFAULT_TEXT = "DEFAULT_TEXT_PROVIDER"
+TEXT_LIST = "TEXT_PROVIDERS"
+DEFAULT_IMAGE = "DEFAULT_IMAGE_PROVIDER"
+IMAGE_LIST = "IMAGE_PROVIDERS"
+OLD_DEFAULT = "ULTRON_PROVIDER"  # the older name of DEFAULT_TEXT_PROVIDER
+IMAGE_KEYS = (DEFAULT_IMAGE, IMAGE_LIST)
 SETUP_HINT = "Start Ultron.cmd --setup"
 
 
@@ -50,7 +56,7 @@ def config_file() -> Path:
 @dataclass(frozen=True)
 class Choice:
     label: str
-    provider: str = ""  # ULTRON_PROVIDER; "" = OmniRoute or local only
+    provider: str = ""  # DEFAULT_TEXT_PROVIDER; "" = OmniRoute or local only
     url: str = ""  # where to get a key
     check: bool = True  # GET <base>/models with the key tells a bad key from a good one
     omniroute: bool = False
@@ -77,7 +83,7 @@ CHOICES: tuple[Choice, ...] = (
 
 # What the file holds, in order: (key, question, secret). The provider block is
 # filled from the AI choice; the rest are the optional extras.
-PROVIDER_KEYS = ("ULTRON_PROVIDER", "ULTRON_API_BASE", "ULTRON_BRAIN_MODEL")
+PROVIDER_KEYS = (DEFAULT_TEXT, TEXT_LIST, "ULTRON_API_BASE", "ULTRON_BRAIN_MODEL")
 EXTRAS: tuple[tuple[str, str, bool], ...] = (
     ("ULTRON_CREATOR", "Your name (swapped in on this PC only, never sent out)", False),
     ("ULTRON_HOME_CITY", "Your city, for weather and the morning brief", False),
@@ -90,9 +96,36 @@ EXTRAS: tuple[tuple[str, str, bool], ...] = (
 
 def providers() -> dict[str, tuple[str, str, str]]:
     """The brain's table: name -> (base URL, key name, default model)."""
-    from ultron.server.ultron_brain import PROVIDERS
+    from ultron.server.providers import PROVIDERS
 
     return PROVIDERS
+
+
+def image_models() -> dict[str, list[str]]:
+    """The providers that can read images, and their default image models."""
+    from ultron.server.vision_mode import IMAGE_MODELS
+
+    return IMAGE_MODELS
+
+
+def default_provider(v: dict[str, str]) -> str:
+    """The provider answers come from first ("" = OmniRoute or local only)."""
+    return (v.get(DEFAULT_TEXT) or v.get(OLD_DEFAULT) or "").strip().lower()
+
+
+def image_order(v: dict[str, str]) -> list[str]:
+    """The image providers in order, as the settings say (names only)."""
+    from ultron.server.providers import parse
+    from ultron.server.vision_mode import DEFAULT_ORDER
+
+    first, rest = v.get(DEFAULT_IMAGE, ""), v.get(IMAGE_LIST, "")
+    items = parse(first)[:1] + parse(rest) if first or rest else parse(DEFAULT_ORDER)
+    return list(dict.fromkeys(name for name, _ in items))
+
+
+def cloud_images_possible(v: dict[str, str]) -> bool:
+    """Is a key set for any provider that can read images?"""
+    return any(v.get(providers()[name][1]) for name in image_models())
 
 
 def key_names() -> list[str]:
@@ -132,7 +165,11 @@ def render(values: dict[str, str]) -> str:
         "",
         "# Which AI Ultron thinks with: nvidia, openrouter, gemini, glm, openai,",
         "# claude, deepseek or custom. Empty = OmniRoute if installed, else local.",
+        "# TEXT_PROVIDERS: backups when it fails, in order (gemini,openrouter). An",
+        "# item can name another model: openrouter=google/gemma-4-31b-it:free",
     ]
+    if not v.get(OLD_DEFAULT):  # replaced by DEFAULT_TEXT_PROVIDER: drop it empty
+        v.pop(OLD_DEFAULT, None)
     lines += [f"{k}={v.pop(k, '')}" for k in PROVIDER_KEYS]
     lines += ["", "# Provider keys (only the one for your provider is needed)"]
     lines += [f"{k}={v.pop(k, '')}" for k in key_names()]
@@ -148,11 +185,16 @@ def render(values: dict[str, str]) -> str:
     lines += [
         "",
         "# 'What's on my screen' when no local model can read it: 1 = you allowed the",
-        "# screenshot to go to a cloud vision model (NVIDIA or OpenRouter; never while",
-        "# a password field shows). 0 = you said no. Empty = not asked yet (no).",
+        "# screenshot to go to a cloud image model (never while a password field",
+        "# shows). 0 = you said no. Empty = not asked yet (no).",
         "# Without a 1, screenshots never leave this PC.",
         f"{SCREEN_CLOUD}={v.pop(SCREEN_CLOUD, '')}",
+        "",
+        "# The cloud models that read images (screen, camera, Pilot): the default",
+        "# first, then the list in order: nvidia, openrouter, gemini, openai, claude,",
+        "# or name=model. Both empty = nvidia, then openrouter.",
     ]
+    lines += [f"{k}={v.pop(k, '')}" for k in IMAGE_KEYS]
     if v:
         lines += ["", "# Other settings"] + [f"{k}={val}" for k, val in v.items()]
     return "\n".join(lines) + "\n"
@@ -377,9 +419,10 @@ def _ask_key(
 
 
 def _ai(ask: Ask, secret: Ask, say: Say, v: dict[str, str]) -> Choice:
-    choice = _pick(ask, say, v.get("ULTRON_PROVIDER", ""))
+    choice = _pick(ask, say, default_provider(v))
+    v[OLD_DEFAULT] = ""  # its value moves to DEFAULT_TEXT_PROVIDER
     if not choice.provider:  # OmniRoute or local only: no provider settings
-        for k in PROVIDER_KEYS:
+        for k in (DEFAULT_TEXT, "ULTRON_API_BASE", "ULTRON_BRAIN_MODEL"):
             v[k] = ""
         if choice.omniroute:
             _omniroute(say)
@@ -387,7 +430,7 @@ def _ai(ask: Ask, secret: Ask, say: Say, v: dict[str, str]) -> Choice:
             say("Ultron will think with a model in Ollama only: chosen next.")
         return choice
     base, key_name, default_model = providers()[choice.provider]
-    v["ULTRON_PROVIDER"] = choice.provider
+    v[DEFAULT_TEXT] = choice.provider
     if choice.provider == "custom":
         while True:
             base = _value(
@@ -414,6 +457,78 @@ def _ai(ask: Ask, secret: Ask, say: Say, v: dict[str, str]) -> Choice:
         current = ""
     v["ULTRON_BRAIN_MODEL"] = _value(ask, secret, model_q, current, hidden=False)
     return choice
+
+
+def _choice(name: str) -> Choice:
+    return next(c for c in CHOICES if c.provider == name)
+
+
+def _pick_list(
+    ask: Ask, say: Say, names: list[str], current: list[str], question: str
+) -> list[str]:
+    """Several providers in order, by number ("2,3"). Enter keeps *current*;
+    '-' picks none."""
+    for i, name in enumerate(names, 1):
+        say(f"  {i}) {_choice(name).label}")
+    now = ",".join(str(names.index(n) + 1) for n in current if n in names)
+    while True:
+        a = ask(f"{question} [{now or 'none'}; - for none]: ").strip()
+        if not a:
+            return [n for n in current if n in names]
+        if a == "-":
+            return []
+        parts = [x.strip() for x in a.split(",") if x.strip()]
+        if all(x.isdigit() and 1 <= int(x) <= len(names) for x in parts):
+            return list(dict.fromkeys(names[int(x) - 1] for x in parts))
+        say(f"Type numbers from 1 to {len(names)}, separated by commas.")
+
+
+def _keys_for(ask: Ask, secret: Ask, say: Say, v: dict[str, str], names) -> None:
+    """Ask the key of each provider that hasn't one yet."""
+    for name in names:
+        base, key_name, _ = providers()[name]
+        if not v.get(key_name):
+            say("")
+            say(f"{_choice(name).label} needs its key.")
+            v[key_name] = _ask_key(ask, secret, say, _choice(name), base, key_name, "")
+
+
+def _backups(ask: Ask, secret: Ask, say: Say, v: dict[str, str]) -> None:
+    """Cloud AIs to try, in order, when the default one fails (before the local
+    model). Saved as TEXT_PROVIDERS; an item's own model (name=model) is kept."""
+    from ultron.server.providers import parse
+
+    default = default_provider(v)
+    names = [c.provider for c in CHOICES if c.provider not in ("", "custom", default)]
+    current = parse(v.get(TEXT_LIST, ""))
+    say("")
+    say("-- Backup AIs --")
+    say("When the main AI fails or hits its limit, Ultron can ask another one")
+    say("before its local model. Pick any, in order (each needs its own key):")
+    picked = _pick_list(
+        ask, say, names, [n for n, _ in current], "Backups, in order (e.g. 2,3)"
+    )
+    models = dict(current)
+    v[TEXT_LIST] = ",".join(f"{n}={models[n]}" if models.get(n) else n for n in picked)
+    _keys_for(ask, secret, say, v, [n for n in picked if n not in models])
+
+
+def _image_providers(ask: Ask, secret: Ask, say: Say, v: dict[str, str]) -> None:
+    """Which cloud models read images, in order: the first is saved as
+    DEFAULT_IMAGE_PROVIDER, the rest as IMAGE_PROVIDERS."""
+    names = list(image_models())
+    current = image_order(v)
+    say("")
+    say("Which cloud AIs may read images, in order? The first is tried first;")
+    say("if it fails or is busy, the next one.")
+    picked = _pick_list(ask, say, names, current, "Image AIs, in order (e.g. 1,2)")
+    if not picked:
+        v[SCREEN_CLOUD] = "0"
+        say("No cloud AI picked: screenshots never leave this PC.")
+        return
+    if picked != current:  # unchanged: the settings stay as they are (with models)
+        v[DEFAULT_IMAGE], v[IMAGE_LIST] = picked[0], ",".join(picked[1:])
+    _keys_for(ask, secret, say, v, [n for n in picked if n not in current])
 
 
 def _omniroute(say: Say) -> None:
@@ -599,12 +714,15 @@ def _screen_cloud(ask: Ask, say: Say, v: dict[str, str], local_ready: bool) -> N
         say("No local model can read your screen, so 'what's on my screen' is off.")
         say("Ultron can use the cloud instead:")
     say("  - Only when you ask about your screen, and no local model can read it.")
-    say("  - The screenshot goes to NVIDIA's free vision model (OpenRouter as")
-    say("    backup). It shows whatever is on screen: messages, documents, tabs.")
+    order = ", then ".join(_choice(n).label.split(" (")[0] for n in image_order(v))
+    say(f"  - The screenshot goes to a cloud AI that reads images (now: {order};")
+    say("    you can change that next). It shows whatever is on screen: messages,")
+    say("    documents, tabs.")
     say("  - Never while a password field is showing. Ultron doesn't save it;")
     say("    the provider's own privacy policy applies.")
-    if not any(v.get(k) for k in VISION_KEYS):
-        say("This needs an NVIDIA or OpenRouter key, which isn't set: it stays off.")
+    if not cloud_images_possible(v):
+        say("This needs a key for an AI that reads images (NVIDIA, OpenRouter,")
+        say("Gemini, OpenAI or Claude), and none is set: it stays off.")
         return
     allowed = _yes(
         ask,
@@ -663,11 +781,7 @@ def review(ask: Ask, say: Say, keys: dict[str, str]) -> dict[str, str] | None:
             if _yes(ask, f"Use {reader} to read your screen?", True):
                 v["ULTRON_VISION_MODEL"] = reader
                 local_ready = changed = True
-    if (
-        not local_ready
-        and screen_consent(v) is None
-        and any(v.get(k) for k in VISION_KEYS)
-    ):
+    if not local_ready and screen_consent(v) is None and cloud_images_possible(v):
         _screen_cloud(ask, say, v, local_ready)
         changed = True
     if not changed:
@@ -695,8 +809,14 @@ def run(
     try:
         choice = _ai(ask, secret, say, v)
         local_only = not choice.provider and not choice.omniroute
+        if local_only:
+            v[TEXT_LIST] = ""
+        else:
+            _backups(ask, secret, say, v)
         reads_screen = _ollama(ask, say, v, local_only=local_only)
         _screen_cloud(ask, say, v, reads_screen)
+        if screen_consent(v):
+            _image_providers(ask, secret, say, v)
         _extras(ask, secret, say, v)
     except (Skip, KeyboardInterrupt, EOFError):
         say("")
@@ -704,7 +824,7 @@ def run(
         return None
     say("")
     say("Your settings:")
-    shown = (*PROVIDER_KEYS, *key_names(), *LOCAL_KEYS, SCREEN_CLOUD)
+    shown = (*PROVIDER_KEYS, *key_names(), *LOCAL_KEYS, SCREEN_CLOUD, *IMAGE_KEYS)
     for k in (*shown, *(k for k, _, _ in EXTRAS)):
         if v.get(k):
             hidden = k.endswith(("_KEY", "_TOKEN", "_PASSWORD", "_ICS"))

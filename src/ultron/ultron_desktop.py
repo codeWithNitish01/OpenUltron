@@ -169,8 +169,9 @@ def _api_port() -> int:
 
 
 def _uses_local_omniroute() -> bool:
-    """False when OMNIROUTE_URL points elsewhere or ULTRON_PROVIDER skips OmniRoute."""
-    if os.environ.get("ULTRON_PROVIDER"):
+    """False when OMNIROUTE_URL points elsewhere or a provider skips OmniRoute
+    (DEFAULT_TEXT_PROVIDER, or the older ULTRON_PROVIDER)."""
+    if os.environ.get("DEFAULT_TEXT_PROVIDER") or os.environ.get("ULTRON_PROVIDER"):
         return False
     url = urlparse(os.environ.get("OMNIROUTE_URL", "http://127.0.0.1:20128"))
     return url.hostname in ("127.0.0.1", "localhost", "::1") and url.port == 20128
@@ -216,7 +217,7 @@ def ensure_services() -> list[str]:
         omni = _omniroute_cmd()
         if omni is None:
             log.warning(
-                "OmniRoute isn't installed and no ULTRON_PROVIDER is set, so Ultron "
+                "OmniRoute isn't installed and no DEFAULT_TEXT_PROVIDER is set, so Ultron "
                 "answers from the local model only. Run 'Start Ultron.cmd --setup' "
                 "to pick a cloud provider, or install OmniRoute "
                 "(npm install -g omniroute)."

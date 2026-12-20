@@ -4,7 +4,8 @@ and say plainly what is wrong when something is.
 1. First start (no cloud-keys.env yet), or --setup: the setup questions (skippable).
 2. Checks: which AI is set up, Ollama and the offline model, the window's packages.
    They only warn: Ultron can still start without each of them.
-3. A copy already running: open its window; a stuck one: offer to stop it.
+3. A copy already running: open its window; a stuck one: offer to stop it. If it
+   crashed last time, say so; leftovers of that run (server, window) are stopped.
 4. Start the desktop app (tray icon, orb, window) hidden, and follow desktop.log
    until Ultron is up, reports an error, or takes too long.
 
@@ -14,6 +15,7 @@ Exit code 0: Ultron is running. 1: it isn't (the console stays open to read why)
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import re
 import shutil
@@ -60,38 +62,63 @@ def say(text: str = "") -> None:
 
 
 def check_ai(keys: dict[str, str]) -> list[Check]:
-    """Is there an AI to answer with?"""
-    provider = keys.get("ULTRON_PROVIDER", "").strip().lower()
+    """Is there an AI to answer with? The default provider, then its backups."""
+    provider = first_run.default_provider(keys)
     table = first_run.providers()
     setup = f"run: {first_run.SETUP_HINT}"
+    found = []
     if provider:
         if provider not in table:
-            return [Check(False, f"Unknown ULTRON_PROVIDER '{provider}'", setup)]
+            return [Check(False, f"Unknown DEFAULT_TEXT_PROVIDER '{provider}'", setup)]
         _, key_name, _ = table[provider]
-        found = [Check(True, f"AI: {provider}")]
+        found.append(Check(True, f"AI: {provider}"))
         if not keys.get(key_name):
             found.append(
                 Check(False, f"{key_name} is empty: cloud answers will fail", setup)
             )
         if provider == "custom" and not keys.get("ULTRON_API_BASE"):
             found.append(Check(False, "ULTRON_API_BASE is empty for 'custom'", setup))
-        return found
-    if first_run.omniroute_installed():
-        return [Check(True, "AI: OmniRoute (model router)")]
-    return [
-        Check(
-            False,
-            "No cloud AI set up, and OmniRoute isn't installed: local model only",
-            setup,
+    elif first_run.omniroute_installed():
+        found.append(Check(True, "AI: OmniRoute (model router)"))
+    else:
+        found.append(
+            Check(
+                False,
+                "No cloud AI set up, and OmniRoute isn't installed: local model only",
+                setup,
+            )
         )
-    ]
+    found += check_backups(keys, setup)
+    return found
+
+
+def check_backups(keys: dict[str, str], setup: str) -> list[Check]:
+    """TEXT_PROVIDERS: the backups that can be used, and the ones missing a key."""
+    from ultron.server.providers import parse
+
+    table = first_run.providers()
+    ready, missing = [], []
+    for name, _ in parse(keys.get(first_run.TEXT_LIST, "")):
+        key_name = table[name][1]
+        (ready if keys.get(key_name) else missing).append((name, key_name))
+    found = []
+    if ready:
+        names = ", then ".join(n for n, _ in ready)
+        found.append(Check(True, f"Backup AIs: {names}"))
+    for name, key_name in missing:
+        found.append(
+            Check(False, f"Backup AI {name} has no key ({key_name}): skipped", setup)
+        )
+    return found
 
 
 def has_cloud(keys: dict[str, str]) -> bool:
     """Is a cloud AI set up to answer? Then the local model is only its backup."""
-    provider = keys.get("ULTRON_PROVIDER", "").strip().lower()
+    provider = first_run.default_provider(keys)
     if not provider:
-        return first_run.omniroute_installed()
+        return first_run.omniroute_installed() or any(
+            c.ok for c in check_backups(keys, "")
+        )
     table = first_run.providers()
     if provider not in table:
         return False
@@ -195,9 +222,9 @@ def check_local(keys: dict[str, str], cloud: bool | None = None) -> list[Check]:
 def screen_cloud(keys: dict[str, str]) -> bool:
     """Did the user allow screen reading in the cloud, with a key it can use?"""
     allowed = keys.get(first_run.SCREEN_CLOUD, "").strip().lower()
-    return allowed in ("1", "true", "yes", "on") and any(
-        keys.get(k) for k in first_run.VISION_KEYS
-    )
+    from ultron.server import vision_mode
+
+    return allowed in ("1", "true", "yes", "on") and vision_mode.ready(keys)
 
 
 def check_screen(
@@ -268,7 +295,8 @@ def report(checks: list[Check]) -> None:
 
 
 def desktop_processes() -> list:
-    """Running Ultron desktop apps (the watchdog and its child), not this launcher."""
+    """Running Ultron desktop apps (the tray; a copy restarting into a new one), not
+    this launcher."""
     import psutil
 
     found = []
@@ -291,6 +319,55 @@ def server_up(port: int = 8000) -> bool:
         except (httpx.HTTPError, ValueError, TypeError):
             continue
     return False
+
+
+def last_crash(path: Path | None = None) -> str | None:
+    """When the app ended without a clean exit last time, its start time: the app's
+    desktop.running marker is left behind with a dead pid. The marker is removed."""
+    import psutil
+
+    path = path or get_config_dir() / "desktop.running"
+    try:
+        data = json.loads(path.read_text("utf-8"))
+    except (OSError, ValueError):
+        return None
+    pid = data.get("pid") if isinstance(data, dict) else None
+    try:
+        if isinstance(pid, int) and "ultron_desktop" in " ".join(
+            psutil.Process(pid).cmdline()
+        ):
+            return None  # still running
+    except psutil.Error:
+        pass
+    path.unlink(missing_ok=True)
+    return time.strftime("%d %b %H:%M", time.localtime(data.get("started", 0)))
+
+
+def is_leftover(cmdline: str) -> bool:
+    """A service of an earlier Ultron run: its server, its window (`ultron gui`), or
+    that window's npm/Vite. Never another app."""
+    cmd = cmdline.lower()
+    front = str(ROOT / "frontend").lower()
+    return (
+        ("ultron.cli" in cmd and " serve" in cmd)
+        or re.search(r"ultron(\.exe)?\"?\s+gui\b", cmd) is not None
+        or (front in cmd and "vite" in cmd)
+        or ("npm-cli.js" in cmd and "run dev" in cmd and "--strictport" in cmd)
+    )
+
+
+def leftovers() -> list:
+    import psutil
+
+    found = []
+    for p in psutil.process_iter(["pid", "cmdline"]):
+        try:
+            cmd = " ".join(p.info["cmdline"] or [])
+        except (psutil.Error, TypeError):
+            continue
+        if p.pid != os.getpid() and is_leftover(cmd):
+            found.append(p)
+    return found
 
 
 def stop(procs: list) -> None:
@@ -399,6 +476,11 @@ def main(argv: list[str] | None = None) -> int:
 
     say("Ultron")
     say("------")
+    crashed = last_crash()
+    if crashed:
+        say(f"[!] Ultron stopped unexpectedly last time (started {crashed}).")
+        log = get_config_dir() / "desktop.log"
+        show_log_tail(log, max(0, log.stat().st_size - 8000) if log.exists() else 0)
     interactive = sys.stdin is not None and sys.stdin.isatty()
     try:
         first_run.ensure(force=args.setup, interactive=interactive, say=say)
@@ -442,6 +524,10 @@ def main(argv: list[str] | None = None) -> int:
             )
             return 1
         say("  Stopped.")
+    left = leftovers()  # no copy runs now: what's left of an earlier run has to go
+    if left:
+        stop(left)
+        say("Stopped leftovers from the last run.")
 
     log = get_config_dir() / "desktop.log"
     offset = log.stat().st_size if log.exists() else 0
