@@ -524,9 +524,9 @@ def main(argv: list[str] | None = None) -> int:
             )
             return 1
         say("  Stopped.")
-    left = leftovers()  # no copy runs now: what's left of an earlier run has to go
-    if left:
-        stop(left)
+    leftover_processes = leftovers()  # no copy runs now: an earlier run's go too
+    if leftover_processes:
+        stop(leftover_processes)
         say("Stopped leftovers from the last run.")
 
     log = get_config_dir() / "desktop.log"
