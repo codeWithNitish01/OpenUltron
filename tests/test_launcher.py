@@ -261,6 +261,7 @@ def test_a_running_tray_is_not_a_crash(tmp_path, monkeypatch):
     [
         r'"E:\x\.venv\Scripts\python.exe" -m ultron.cli serve --port 8000',
         r'"E:\x\.venv\Scripts\python.exe" "E:\x\.venv\Scripts\ultron.exe" gui',
+        r'"E:\x\.venv\Scripts\python.exe" -m ultron.cli gui --no-browser --no-server',
         "node "
         + str(launcher.ROOT / "frontend" / "node_modules" / "vite" / "bin" / "vite.js")
         + " --port 5173",

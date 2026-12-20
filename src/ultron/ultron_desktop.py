@@ -230,7 +230,8 @@ def _start_server(port: int, out) -> subprocess.Popen | None:  # noqa: ANN001
 
 def _start_hud(port: int, out) -> subprocess.Popen | None:  # noqa: ANN001
     log.info("Starting Ultron HUD")
-    hud_cmd = [str(ROOT / ".venv" / "Scripts" / "ultron.exe"), "gui"]
+    hud_cmd = [str(ROOT / ".venv" / "Scripts" / "python.exe"), "-m", "ultron.cli"]
+    hud_cmd += ["gui"]
     hud_cmd += ["--no-browser", "--no-server", "--api-port", str(port)]
     hud_cmd += ["--frontend-port", str(HUD_PORT)]
     return _spawn("the Ultron HUD", hud_cmd, out, ROOT)

@@ -85,7 +85,7 @@ def test_omniroute_that_wont_launch_is_skipped(services, monkeypatch):
 
 def test_server_that_wont_launch_is_reported(services, monkeypatch, caplog):
     monkeypatch.setattr(ultron_desktop, "_uses_local_omniroute", lambda: False)
-    services["fail"] = "ultron.cli"
+    services["fail"] = "ultron.cli serve"
     with caplog.at_level(logging.ERROR, logger="ultron.desktop"):
         problems = ultron_desktop.ensure_services()
     assert problems == ["The Ultron server didn't start"]
@@ -154,7 +154,7 @@ def server_monitor(services, monkeypatch):
 
 
 def _servers(services):
-    return len(_spawned(services, "ultron.cli"))
+    return sum("serve" in cmd for cmd in services["spawned"])
 
 
 def test_a_healthy_server_is_left_alone(server_monitor, services):

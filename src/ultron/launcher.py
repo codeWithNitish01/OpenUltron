@@ -350,7 +350,7 @@ def is_leftover(cmdline: str) -> bool:
     front = str(ROOT / "frontend").lower()
     return (
         ("ultron.cli" in cmd and " serve" in cmd)
-        or re.search(r"ultron(\.exe)?\"?\s+gui\b", cmd) is not None
+        or re.search(r"ultron(\.exe|\.cli)?\"?\s+gui\b", cmd) is not None
         or (front in cmd and "vite" in cmd)
         or ("npm-cli.js" in cmd and "run dev" in cmd and "--strictport" in cmd)
     )
