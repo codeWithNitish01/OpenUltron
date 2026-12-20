@@ -58,6 +58,12 @@ once.
   Ultron just stopped replying. The tray now checks it every 5 seconds, restarts it
   after about 30 seconds without an answer and says so; after two failed restarts
   it waits for **Restart server** in the tray menu.
+- With NVIDIA as the provider, Ultron often gave no answer at all: its model spent
+  the whole token limit "thinking" (17 s) and sent no text. NVIDIA and OpenRouter
+  now get `reasoning_effort: "none"` (1-2 s, a real answer), and an empty answer
+  hands over to the next provider or the local model instead of ending silently.
+  The window no longer runs its fallbacks after an empty reply or calls a real
+  failure "my own voice".
 - On macOS, "open Chrome" (and any other app) failed with `module 'os' has no
   attribute 'startfile'`. Installed apps are now opened with `open`, and any
   installed app can be opened by name without a model call.

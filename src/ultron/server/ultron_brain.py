@@ -95,10 +95,16 @@ def _endpoints(model: str) -> list[tuple[str, dict[str, str], str]]:
     return up or unique[:1]
 
 
+# Services that take reasoning_effort (tested 2026-12-21). Without "none", NVIDIA's
+# Nemotron thought for 17 s, used the whole token limit on it and answered nothing;
+# with it, 1 s and a real answer. Others differ on it, so it's left out for them.
+_EFFORT_OK = ("integrate.api.nvidia.com", "openrouter.ai")
+
+
 def _tune(body: dict[str, Any], url: str) -> dict[str, Any]:
-    """What each service accepts: reasoning_effort only through OmniRoute (providers
-    differ on it), and no temperature for OpenAI's GPT-6 models."""
-    if not url.startswith(OMNIROUTE):
+    """What each service accepts: reasoning_effort through OmniRoute, NVIDIA and
+    OpenRouter only, and no temperature for OpenAI's GPT-6 models."""
+    if not url.startswith(OMNIROUTE) and not any(h in url for h in _EFFORT_OK):
         body.pop("reasoning_effort", None)
     if "api.openai.com" in url:
         body.pop("temperature", None)
@@ -566,6 +572,10 @@ def _local(messages: list[dict[str, Any]]) -> dict[str, Any]:
     return r.json()["choices"][0]["message"]
 
 
+class EmptyAnswer(Exception):
+    """The model ended without text or a tool call: the next one takes over."""
+
+
 def _chat(messages: list[dict[str, Any]], tools: bool) -> dict[str, Any]:
     """One non-streamed completion: the cloud providers in order, the local model as
     the last backup."""
@@ -584,7 +594,10 @@ def _chat(messages: list[dict[str, Any]], tools: bool) -> dict[str, Any]:
             r.raise_for_status()
             data = r.json()
             _BRAIN.update(model=data.get("model", ""), ms=int((time.time() - t) * 1000))
-            return data["choices"][0]["message"]
+            msg = data["choices"][0]["message"]
+            if not (msg.get("content") or "").strip() and not msg.get("tool_calls"):
+                raise EmptyAnswer(model)  # e.g. it spent every token thinking
+            return msg
         except Exception as exc:
             _providers.mark_down(f"{url}|{model}")
             logger.warning("Cloud brain %s failed (%s)", model, type(exc).__name__)
@@ -693,6 +706,8 @@ def _stream_once(  # -> Generator[str, None, dict]
                     slot["function"]["name"] or fn.get("name") or ""
                 )
                 slot["function"]["arguments"] += fn.get("arguments") or ""
+    if not content.strip() and not calls:
+        raise EmptyAnswer(model_id)  # nothing was sent: the next one takes over
     return {
         "role": "assistant",
         "content": content,
