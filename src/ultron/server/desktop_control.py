@@ -354,6 +354,13 @@ def _window(app: str) -> Any:
     return auto.ControlFromHandle(hwnd) if hwnd else None
 
 
+def password_showing() -> bool:
+    """Is a password field showing in the window in front (Ultron's own skipped)?
+    No picture of the screen goes to the cloud while one is, as with _point."""
+    win = _window("active")
+    return bool(win) and any(e.password for e in _snapshot(win, fresh=True))
+
+
 def _ours(hwnd: int) -> bool:
     """Ultron's own window: the HUD (titled "Ultron"), or the orb, pill and cursor
     (this process)."""

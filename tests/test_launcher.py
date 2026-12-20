@@ -37,60 +37,101 @@ def test_no_provider_and_no_omniroute_means_local_only(monkeypatch):
     assert not check.ok and "local model only" in check.text
 
 
+QWEN2 = first_run.LocalModel("qwen3.5:2b", 2.7, True)
+QWEN9 = first_run.LocalModel("qwen3.5:9b", 6.6, True)
+CODER = first_run.LocalModel("coder:7b", 4.7, False)
+HERE = "http://localhost:11434"
+
+
 @pytest.fixture
 def ollama(monkeypatch):
-    """Fake Ollamas: address -> model names; nothing answers anywhere else."""
-    found: dict[str, list[str]] = {}
+    """Fake Ollamas: address -> models; nothing answers anywhere else."""
+    found: dict[str, list] = {}
     monkeypatch.setattr(
-        first_run,
-        "ollama_models",
-        lambda url=None: found.get(first_run.ollama_url(url)),
+        first_run, "ollama_list", lambda url=None: found.get(first_run.ollama_url(url))
     )
     monkeypatch.delenv("OLLAMA_HOST", raising=False)
     return found
 
 
-def test_missing_local_model_says_how_to_get_it(ollama):
-    ollama["http://localhost:11434"] = ["other:latest"]
-    checks = launcher.check_local({})
-    assert texts(checks) == [
-        (True, "Ollama at http://localhost:11434"),
-        (False, "Local model qwen3.5:2b isn't in this Ollama"),
-    ]
+def test_with_cloud_a_missing_local_model_is_only_info(ollama):
+    """The brain asks the cloud first: no local model only means no offline backup."""
+    ollama[HERE] = [QWEN9]
+    keys = {
+        "OMNIROUTE_LOCAL_FALLBACK": "qwen3.5:2b",
+        "ULTRON_VISION_MODEL": "qwen3.5:9b",
+    }
+    checks = launcher.check_local(keys, cloud=True)
+    backup = checks[1]
+    assert not backup.ok and backup.info
+    assert "answers come from the cloud" in backup.text
+    assert checks[2].ok  # screen reading works with qwen3.5:9b
+
+
+def test_without_cloud_a_missing_local_model_is_a_problem(ollama):
+    ollama[HERE] = [QWEN9]
+    checks = launcher.check_local({}, cloud=False)
+    assert not checks[1].ok and not checks[1].info
+    assert "Ultron can't answer" in checks[1].text
     assert checks[1].fix.endswith("ollama pull qwen3.5:2b")
 
 
+def test_with_cloud_no_ollama_only_turns_screen_reading_off(ollama):
+    backup, screen = launcher.check_local({}, cloud=True)
+    assert backup.info and "with no offline backup" in backup.text
+    assert not screen.ok and not screen.info and "needs Ollama" in screen.text
+
+
+def test_without_cloud_no_ollama_is_a_problem(ollama):
+    (check,) = launcher.check_local({}, cloud=False)
+    assert not check.ok and not check.info and "can't answer" in check.text
+
+
+def test_missing_screen_reader_points_to_one_you_have(ollama):
+    ollama[HERE] = [CODER, QWEN9]
+    keys = {"OMNIROUTE_LOCAL_FALLBACK": "coder:7b"}
+    screen = launcher.check_local(keys, cloud=True)[-1]
+    assert "is off: qwen3.5:2b isn't in Ollama" in screen.text
+    assert screen.fix.startswith("set ULTRON_VISION_MODEL=qwen3.5:9b")
+
+
+def test_screen_reader_that_cant_read_images_is_flagged(ollama):
+    ollama[HERE] = [CODER, QWEN2]
+    keys = {"OMNIROUTE_LOCAL_FALLBACK": "coder:7b", "ULTRON_VISION_MODEL": "coder:7b"}
+    screen = launcher.check_local(keys, cloud=True)[-1]
+    assert "coder:7b can't read images" in screen.text
+    assert "ULTRON_VISION_MODEL=qwen3.5:2b" in screen.fix
+
+
 def test_saved_ollama_and_models_are_checked(ollama):
-    ollama["http://192.168.1.20:11434"] = ["coder:7b", "qwen3.5:2b"]
+    lan = "http://192.168.1.20:11434"
+    ollama[lan] = [CODER, QWEN2]
     keys = {
-        "OLLAMA_HOST": "http://192.168.1.20:11434",
+        "OLLAMA_HOST": lan,
         "OMNIROUTE_LOCAL_FALLBACK": "coder:7b",
         "ULTRON_VISION_MODEL": "qwen3.5:2b",
     }
-    assert texts(launcher.check_local(keys)) == [
-        (True, "Ollama at http://192.168.1.20:11434"),
-        (True, "Local model: coder:7b"),
-        (True, "Screen-reading model: qwen3.5:2b"),
+    assert texts(launcher.check_local(keys, cloud=False)) == [
+        (True, f"Ollama at {lan}"),
+        (True, "Local model (answers): coder:7b"),
+        (True, "Screen reading (stays on this PC): qwen3.5:2b"),
     ]
 
 
-def test_missing_screen_reader_is_reported(ollama):
-    ollama["http://localhost:11434"] = ["coder:7b"]
-    keys = {"OMNIROUTE_LOCAL_FALLBACK": "coder:7b"}
-    assert (False, "Screen-reading model qwen3.5:2b isn't in this Ollama") in texts(
-        launcher.check_local(keys)
-    )
-
-
-def test_no_ollama_is_reported(ollama):
-    (check,) = launcher.check_local({})
-    assert not check.ok and "No Ollama at http://localhost:11434" in check.text
+def test_cloud_is_set_up_when_the_provider_has_its_key(monkeypatch):
+    monkeypatch.setattr(first_run, "omniroute_installed", lambda: False)
+    assert launcher.has_cloud({"ULTRON_PROVIDER": "nvidia", "NVIDIA_API_KEY": "k"})
+    assert not launcher.has_cloud({"ULTRON_PROVIDER": "nvidia"})
+    assert not launcher.has_cloud({"ULTRON_PROVIDER": "custom", "ULTRON_API_KEY": "k"})
+    assert not launcher.has_cloud({})
+    monkeypatch.setattr(first_run, "omniroute_installed", lambda: True)
+    assert launcher.has_cloud({})
 
 
 def test_ollamas_own_host_form_in_windows_is_flagged(ollama, monkeypatch):
     monkeypatch.setenv("OLLAMA_HOST", "0.0.0.0")
-    ollama["http://localhost:11434"] = ["qwen3.5:2b"]
-    first = launcher.check_local({})[0]
+    ollama[HERE] = [QWEN2]
+    first = launcher.check_local({}, cloud=True)[0]
     assert not first.ok and "'0.0.0.0'" in first.text
     assert "http://localhost:11434" in first.fix
 
@@ -136,3 +177,50 @@ def test_follow_reads_only_new_whole_lines(tmp_path):
     lines, offset = launcher.new_lines(log, len(b"old line\n"))
     assert lines == ["new line"]
     assert offset == len(b"old line\nnew line\n")
+
+
+def test_screen_reading_in_the_cloud_shows_as_info_when_allowed(ollama):
+    ollama[HERE] = [CODER]
+    keys = {
+        "OMNIROUTE_LOCAL_FALLBACK": "coder:7b",
+        "ULTRON_SCREEN_CLOUD": "1",
+        "NVIDIA_API_KEY": "k",
+    }
+    screen = launcher.check_local(keys, cloud=True)[-1]
+    assert screen.info and "uses the cloud (you allowed it)" in screen.text
+
+
+def test_allowed_but_no_vision_key_is_still_off(ollama):
+    ollama[HERE] = [CODER]
+    keys = {"OMNIROUTE_LOCAL_FALLBACK": "coder:7b", "ULTRON_SCREEN_CLOUD": "1"}
+    screen = launcher.check_local(keys, cloud=True)[-1]
+    assert not screen.info and "is off" in screen.text
+
+
+def test_no_ollama_with_cloud_screen_reading_allowed(ollama):
+    keys = {"ULTRON_SCREEN_CLOUD": "1", "NVIDIA_API_KEY": "k"}
+    backup, screen = launcher.check_local(keys, cloud=True)
+    assert backup.info and screen.info and "uses the cloud" in screen.text
+
+
+def test_a_no_to_the_cloud_is_shown(ollama):
+    keys = {"ULTRON_PROVIDER": "nvidia", "NVIDIA_API_KEY": "k"}
+    found = launcher.check_local({**keys, "ULTRON_SCREEN_CLOUD": "0"})
+    assert any("you said no to the cloud" in c.text for c in found)
+    ollama[HERE] = [CODER]
+    keys["OMNIROUTE_LOCAL_FALLBACK"] = keys["ULTRON_VISION_MODEL"] = "coder:7b"
+    found = launcher.check_local({**keys, "ULTRON_SCREEN_CLOUD": "0"})
+    assert any("can't read images (you said no" in c.text for c in found)
+
+
+def test_review_runs_only_with_a_console(monkeypatch, tmp_path):
+    monkeypatch.setenv("OPENJARVIS_HOME", str(tmp_path))
+    first_run.write_keys({"ULTRON_PROVIDER": "nvidia"})
+    calls = []
+    monkeypatch.setattr(first_run, "review", lambda *a: calls.append(a))
+    monkeypatch.setattr(launcher, "check_local", lambda keys: [])
+    monkeypatch.setattr(launcher, "check_install", lambda: [])
+    for tty in (False, True):
+        monkeypatch.setattr(launcher.sys.stdin, "isatty", lambda: tty, raising=False)
+        assert launcher.main(["--no-start"]) == 0
+    assert len(calls) == 1

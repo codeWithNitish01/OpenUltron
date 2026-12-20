@@ -49,6 +49,7 @@ class Check:
     ok: bool
     text: str
     fix: str = ""
+    info: bool = False  # not a problem, just worth knowing (shown as [i])
 
 
 def say(text: str = "") -> None:
@@ -86,10 +87,33 @@ def check_ai(keys: dict[str, str]) -> list[Check]:
     ]
 
 
-def check_local(keys: dict[str, str]) -> list[Check]:
+def has_cloud(keys: dict[str, str]) -> bool:
+    """Is a cloud AI set up to answer? Then the local model is only its backup."""
+    provider = keys.get("ULTRON_PROVIDER", "").strip().lower()
+    if not provider:
+        return first_run.omniroute_installed()
+    table = first_run.providers()
+    if provider not in table:
+        return False
+    _, key_name, _ = table[provider]
+    if provider == "custom" and not keys.get("ULTRON_API_BASE"):
+        return False
+    return bool(keys.get(key_name))
+
+
+def check_local(keys: dict[str, str], cloud: bool | None = None) -> list[Check]:
     """The Ollama Ultron will use (the keys file's OLLAMA_HOST wins, as in the app)
-    and its two models: the one that answers, and the one that reads the screen."""
+    and its two models: the one that answers, and the one that reads the screen.
+
+    With a cloud AI the local model is only a backup (the brain asks the cloud
+    first), so a missing one is worth knowing, not a problem. Screen reading is
+    different: it uses a local model, and the cloud only if the user allowed it in
+    setup, so without that yes screenshots never leave this PC."""
+    if cloud is None:
+        cloud = has_cloud(keys)
     setup = f"run: {first_run.SETUP_HINT}"
+    screen = "'What's on my screen'"
+    said_no = first_run.screen_consent(keys) is False
     found = []
     saved = keys.get("OLLAMA_HOST", "")
     env = os.environ.get("OLLAMA_HOST", "")
@@ -103,34 +127,113 @@ def check_local(keys: dict[str, str]) -> list[Check]:
             )
         )
     url = first_run.ollama_url(saved or None)
-    models = first_run.ollama_models(url)
+    models = first_run.ollama_list(url)
+    start_ollama = "start Ollama (https://ollama.com/download), or set its address: "
     if models is None:
-        found.append(
-            Check(
-                False,
-                f"No Ollama at {url}: no local answers, no screen reading",
-                "start Ollama (https://ollama.com/download), or set its address: "
-                + setup,
+        if cloud:
+            found.append(
+                Check(
+                    False,
+                    f"No Ollama at {url}: answers come from the cloud, "
+                    "with no offline backup",
+                    info=True,
+                )
             )
-        )
-        return found
-    found.append(Check(True, f"Ollama at {url}"))
-    chat = keys.get("OMNIROUTE_LOCAL_FALLBACK") or first_run.DEFAULT_LOCAL_MODEL
-    vision = keys.get("ULTRON_VISION_MODEL") or first_run.DEFAULT_LOCAL_MODEL
-    for what, model in (("Local model", chat), ("Screen-reading model", vision)):
-        if what != "Local model" and model == chat:
-            continue  # one model does both: checked once
-        if first_run.has_model(models, model):
-            found.append(Check(True, f"{what}: {model}"))
+            if screen_cloud(keys):
+                found.append(
+                    Check(False, f"{screen} uses the cloud (you allowed it)", info=True)
+                )
+            else:
+                found.append(
+                    Check(
+                        False,
+                        f"{screen} is off: it needs Ollama"
+                        + (" (you said no to the cloud)" if said_no else ""),
+                        start_ollama + setup + " (it can also allow the cloud)",
+                    )
+                )
         else:
             found.append(
                 Check(
                     False,
-                    f"{what} {model} isn't in this Ollama",
-                    f"{setup} to pick or download one, or: ollama pull {model}",
+                    f"No Ollama at {url}, and no cloud AI: Ultron can't answer",
+                    start_ollama + setup,
                 )
             )
+        return found
+    found.append(Check(True, f"Ollama at {url}"))
+    names = [m.name for m in models]
+    chat = keys.get("OMNIROUTE_LOCAL_FALLBACK") or first_run.DEFAULT_LOCAL_MODEL
+    vision = keys.get("ULTRON_VISION_MODEL") or first_run.DEFAULT_LOCAL_MODEL
+    get_chat = f"{setup} to pick one you have, or: ollama pull {chat}"
+    if first_run.has_model(names, chat):
+        role = "offline backup" if cloud else "answers"
+        found.append(Check(True, f"Local model ({role}): {chat}"))
+    elif cloud:
+        found.append(
+            Check(
+                False,
+                f"No offline backup ({chat} isn't in Ollama): "
+                "answers come from the cloud",
+                get_chat,
+                info=True,
+            )
+        )
+    else:
+        found.append(
+            Check(
+                False,
+                f"Local model {chat} isn't in Ollama, and no cloud AI: "
+                "Ultron can't answer",
+                get_chat,
+            )
+        )
+    found += check_screen(models, vision, setup, screen, screen_cloud(keys), said_no)
     return found
+
+
+def screen_cloud(keys: dict[str, str]) -> bool:
+    """Did the user allow screen reading in the cloud, with a key it can use?"""
+    allowed = keys.get(first_run.SCREEN_CLOUD, "").strip().lower()
+    return allowed in ("1", "true", "yes", "on") and any(
+        keys.get(k) for k in first_run.VISION_KEYS
+    )
+
+
+def check_screen(
+    models: list,
+    vision: str,
+    setup: str,
+    screen: str,
+    cloud_ok: bool = False,
+    said_no: bool = False,
+) -> list[Check]:
+    """The screen-reading model: there, and able to read images. When it isn't,
+    point to one in this Ollama that is; with the user's yes, the cloud reads it."""
+    readers = [m.name for m in models if m.vision]
+    better = (
+        f"set ULTRON_VISION_MODEL={readers[0]} in cloud-keys.env, or {setup}"
+        if readers
+        else f"{setup} to download one, or: ollama pull {vision}"
+    )
+    picked = next((m for m in models if first_run.has_model([m.name], vision)), None)
+    if picked is None:
+        why = f"{vision} isn't in Ollama"
+    elif picked.vision is False:
+        why = f"{vision} can't read images"
+    else:
+        return [Check(True, f"Screen reading (stays on this PC): {vision}")]
+    if cloud_ok:
+        return [
+            Check(
+                False,
+                f"{screen} uses the cloud (you allowed it): {why}",
+                better,
+                info=True,
+            )
+        ]
+    no = " (you said no to the cloud)" if said_no else ""
+    return [Check(False, f"{screen} is off: {why}{no}", better)]
 
 
 def check_install() -> list[Check]:
@@ -156,7 +259,7 @@ def check_install() -> list[Check]:
 
 def report(checks: list[Check]) -> None:
     for c in checks:
-        say(f"  [{'OK' if c.ok else '!'}] {c.text}")
+        say(f"  [{'OK' if c.ok else 'i' if c.info else '!'}] {c.text}")
         if c.fix:
             say(f"       Fix: {c.fix}")
 
@@ -304,6 +407,14 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     keys = first_run.read_keys()
+    if interactive and not args.setup:  # setup just asked everything
+        try:
+            keys = first_run.review(input, say, keys) or keys
+        except (KeyboardInterrupt, EOFError):
+            say("")
+            say("Nothing changed.")
+        except OSError as e:
+            say(f"[!] Couldn't save the settings file: {e}")
     say("")
     say("Checking...")
     report(check_ai(keys) + check_local(keys) + check_install())
