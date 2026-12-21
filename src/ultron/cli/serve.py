@@ -827,6 +827,8 @@ def serve(
             "authenticated requests to your instance."
         )
 
+    from ultron.parent_watch import watch_parent
     from ultron.server.daemon import run_server
 
+    watch_parent()  # started by the Ultron tray: end with it, never stay behind
     run_server(app, host=bind_host, port=bind_port, log_level="info")

@@ -565,6 +565,9 @@ def gui(frontend_port: int, api_port: int, no_server: bool, no_browser: bool) ->
                     signal.signal(signum, lambda *_: sys.exit(1))
                     handlers[signum] = previous
         owner.register()
+        from ultron.parent_watch import watch_parent
+
+        watch_parent(shutdown)  # started by the Ultron tray: Vite ends with it
         if not _wait_for_port(
             # Cold vite at login (next to OmniRoute + server start) can need >20 s.
             process,

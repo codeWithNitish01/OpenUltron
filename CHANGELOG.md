@@ -10,6 +10,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+**Backup AIs, and separate AIs for images.** Four settings in `cloud-keys.env`,
+asked by `Start Ultron.cmd --setup`: `DEFAULT_TEXT_PROVIDER` (the older
+`ULTRON_PROVIDER` still works) and `TEXT_PROVIDERS` for answers,
+`DEFAULT_IMAGE_PROVIDER` and `IMAGE_PROVIDERS` for the screen, the camera and
+Pilot. Ultron tries them in order, skips one without its key or that just failed
+(for 2 minutes), and falls back to the local model last. Gemini, OpenAI and Claude
+can now read images too. An item can name another model: `openrouter=<model>`.
+
 **Vision mode.** Press **Vision mode** (under the core or the eye in the top bar) or
 say "Ultron, vision mode", and your webcam fills the HUD. Show Ultron anything and
 ask: calories in your food, whether the chicken is cooked, how your makeup looks,
@@ -33,8 +41,29 @@ both append each exchange to `~/.openjarvis/ultron_history.jsonl`, and the HUD
 opens where you left off. Each line has an id, so a retried upload is stored
 once.
 
+### Changed
+
+- **No watchdog: the tray is Ultron.** Quitting from the tray, ending it in Task
+  Manager, or a crash now ends Ultron and everything it started (the server, the
+  window and its Vite, OmniRoute), and nothing starts it again behind your back.
+  After a crash, the next `Start Ultron.cmd` says so and shows the last lines of
+  `desktop.log`. "Ultron, restart yourself" still works: it starts a fresh copy.
+
 ### Fixed
 
+- Ultron's services stayed behind after the tray crashed, holding ports 8000 and
+  5173; a later Quit didn't stop them. Each service now ends when its tray does,
+  and `Start Ultron.cmd` stops leftovers of an earlier run before starting.
+- A server that stopped, or stayed alive but stopped answering, went unnoticed:
+  Ultron just stopped replying. The tray now checks it every 5 seconds, restarts it
+  after about 30 seconds without an answer and says so; after two failed restarts
+  it waits for **Restart server** in the tray menu.
+- With NVIDIA as the provider, Ultron often gave no answer at all: its model spent
+  the whole token limit "thinking" (17 s) and sent no text. NVIDIA and OpenRouter
+  now get `reasoning_effort: "none"` (1-2 s, a real answer), and an empty answer
+  hands over to the next provider or the local model instead of ending silently.
+  The window no longer runs its fallbacks after an empty reply or calls a real
+  failure "my own voice".
 - On macOS, "open Chrome" (and any other app) failed with `module 'os' has no
   attribute 'startfile'`. Installed apps are now opened with `open`, and any
   installed app can be opened by name without a model call.

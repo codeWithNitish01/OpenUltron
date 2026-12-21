@@ -33,7 +33,7 @@ Wake it with **"Ultron"**. Ask, and it answers out loud. Say **"pilot mode"**, a
 |---|---|
 | 🌦️ *"Ultron, what's the weather, and when's my first meeting?"* | Answers out loud from your Google Calendar and the forecast. |
 | ⏰ *"Ultron, remind me to call Mom at 7."* | Sets the reminder. You get it at 7. |
-| 👀 *"Ultron, what's on my screen?"* | A **local** vision model looks and explains. The screenshot never leaves your PC. |
+| 👀 *"Ultron, what's on my screen?"* | A **local** vision model looks and explains. The screenshot never leaves your PC, unless you allow the cloud for when no local model can read it. |
 | 📧 *"Ultron, any new mail from my boss?"* | Reads your Gmail and can draft a reply. It never sends mail on its own. |
 | 🎟️ *(example)* *"Pilot mode. Find flights from Hyderabad to Delhi this Friday."* | Opens the travel site, types the cities and date, hits **Search**. You pick the seat and pay. |
 | ✍️ *(example)* *"Pilot mode. Post on X: I just taught my PC to listen to me."* | Writes the post in your open X tab, then waits for your **"yes"** before it hits Post. |
@@ -119,7 +119,7 @@ Pilot looks at up to 8 screens per request. For a long job it stops and asks; sa
 - Everything listens on `127.0.0.1` only. Telemetry from upstream is switched off.
 - Your wake word, speech-to-text and voiceprint stay on your PC. Only the text of your request goes to the AI model you chose, and the voice assistant can run fully local.
 - API keys, one-time codes and card numbers are scrubbed before anything reaches a cloud model.
-- "What's on my screen" uses a **local** vision model; those screenshots never leave your PC.
+- "What's on my screen" uses a **local** vision model; those screenshots never leave your PC. Only if you say yes in setup (`ULTRON_SCREEN_CLOUD=1`), and only when no local model can read the screen, the screenshot goes to a cloud vision model instead (NVIDIA, then OpenRouter, unless you pick others; see `IMAGE_PROVIDERS` below), never while a password field is showing. It's off by default; run `Start Ultron.cmd --setup` or empty that line in `cloud-keys.env` to turn it off again.
 - When you ask about your mail, calendar or the web, that text goes to the model you chose, like any request.
 - Pilot's driver is a free cloud model by default; you can point `ULTRON_PILOT_MODEL` at another one. Pilot sends the AI the **names** of the buttons on screen. Only to click an icon with no name does it send one picture of that one window to a free cloud vision model, never while a password field is showing, and Ultron doesn't log the picture. That model provider's own policy applies.
 
@@ -226,11 +226,13 @@ Using a different combo name? Set `OMNIROUTE_MODELS=<name>`. Pilot uses a free N
 Put two lines in your keys file (step 5) and Ultron talks to that provider itself:
 
 ```ini
-ULTRON_PROVIDER=gemini
+DEFAULT_TEXT_PROVIDER=gemini
 GEMINI_API_KEY=your-key
 ```
 
-| `ULTRON_PROVIDER` | Key name | Default model |
+(`ULTRON_PROVIDER`, the older name, still works.)
+
+| Provider | Key name | Default model |
 |---|---|---|
 | `gemini` | `GEMINI_API_KEY` ([Google AI Studio](https://aistudio.google.com/apikey)) | `gemini-3.8-flash` |
 | `openai` | `OPENAI_API_KEY` | `gpt-6-luna` |
@@ -241,7 +243,17 @@ GEMINI_API_KEY=your-key
 | `nvidia` | `NVIDIA_API_KEY` | `nvidia/nemotron-3.5-lightning-30b-a3b` |
 | `custom` | `ULTRON_API_KEY`, plus `ULTRON_API_BASE=https://…/v1` | set `ULTRON_BRAIN_MODEL` |
 
-`custom` covers any other OpenAI-compatible service (Groq, Mistral, Together, LM Studio and so on). `ULTRON_BRAIN_MODEL=<model>` picks another model from your provider. If the provider fails, Ultron falls back to your local Ollama model. One provider at a time: for automatic failover between several, use OmniRoute.
+`custom` covers any other OpenAI-compatible service (Groq, Mistral, Together, LM Studio and so on). `ULTRON_BRAIN_MODEL=<model>` picks another model from your default provider.
+
+**Backups, and separate AIs for images.** Each list is in order; an item can name another model of its provider (`name=model`). A provider without its key is skipped, and one that fails is skipped for 2 minutes. `Start Ultron.cmd --setup` asks for all four.
+
+```ini
+TEXT_PROVIDERS=gemini,openrouter          # when the default fails, before the local model
+DEFAULT_IMAGE_PROVIDER=gemini             # reads the screen, camera and Pilot's pictures first
+IMAGE_PROVIDERS=openrouter=google/gemma-4-31b-it:free,nvidia
+```
+
+Images can use `nvidia`, `openrouter`, `gemini`, `openai` and `claude` as they are; other providers need `name=model`. With neither image setting, images go to NVIDIA, then OpenRouter. When every cloud AI fails, Ultron falls back to your local Ollama model.
 
 ## 5. Your keys file
 
@@ -293,7 +305,9 @@ default_model = "ultron-free"
 .venv\Scripts\pythonw.exe -m ultron.ultron_desktop --open
 ```
 
-or double-click **`Start Ultron.cmd`**. This starts OmniRoute and the Ultron server hidden, shows the tray icon and floating orb, and opens the HUD. Right-click the orb or tray icon for options (mute mic, private offline voice, quit).
+or double-click **`Start Ultron.cmd`**. This starts OmniRoute and the Ultron server hidden, shows the tray icon and floating orb, and opens the HUD. Right-click the orb or tray icon for options (mute mic, private offline voice, restart server, quit).
+
+The tray process is Ultron: **Quit** (or ending it in Task Manager) stops the server and the window too, and nothing restarts it on its own. If the server stops answering, the tray restarts it and tells you. If Ultron crashed, the next `Start Ultron.cmd` says so and shows why.
 
 **Any OS (server + HUD in the browser):**
 

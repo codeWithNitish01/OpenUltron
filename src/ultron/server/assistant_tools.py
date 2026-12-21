@@ -8,7 +8,10 @@ Safety (OWASP LLM01/LLM06, memory poisoning):
 - Tools that store or read something personal (remember, reminders, clipboard,
   screen) only run when the user's own words ask for it (`said`), so text
   injected through a web page, email or calendar invite can't trigger them.
-- Screen reading uses the LOCAL vision model only: screenshots never leave the PC.
+- Screen reading uses the LOCAL vision model. Only when that can't read the screen,
+  and only if the user said yes to it in setup (ULTRON_SCREEN_CLOUD=1), the
+  screenshot goes to a cloud vision model instead; never while a password field
+  is showing. Without that yes, screenshots never leave the PC.
 - Files: only the user's own folders are searched, secret-looking files are
   never listed, only files from the last search can be opened, and opening a
   program/script or moving a file needs a yes.
@@ -130,7 +133,7 @@ TOOLS = [
     ),
     _fn(
         "read_screen",
-        "Look at the user's screen (local vision model, private) and answer a question about it.",
+        "Look at the user's screen (local vision model; the cloud only if the user allowed it) and answer a question about it.",
         {"question": _S},
     ),
     _fn(
@@ -438,6 +441,31 @@ def calendar_events(day: str | None = "today", days: int = 1) -> list[dict[str, 
 # -- screen ------------------------------------------------------------------------
 
 
+SCREEN_CLOUD_OFF = (
+    "I can't read your screen right now: no local vision model is available, and "
+    "screenshots only go to the cloud if you allow it. To allow that, run "
+    "'Start Ultron.cmd --setup'; or start Ollama with a model that can read images."
+)
+SCREEN_PROMPT = (
+    'This is a screenshot of the user\'s computer screen. The user asked: "{q}". '
+    "Answer from what is on the screen, briefly, in plain English. Never read out "
+    "passwords, one-time codes or card numbers."
+)
+
+
+def screen_cloud_allowed() -> bool:
+    """Did the user say yes in setup to screenshots going to the cloud when no local
+    model can read them? Read from the keys file each time, so a no works at once."""
+    from ultron.server.cloud_router import _load_keys
+
+    keys = _load_keys()
+    if "ULTRON_SCREEN_CLOUD" in keys:  # the file decides, even when it's empty
+        value = keys["ULTRON_SCREEN_CLOUD"]
+    else:
+        value = os.environ.get("ULTRON_SCREEN_CLOUD", "")
+    return value.strip().lower() in ("1", "true", "yes", "on")
+
+
 def read_screen(question: str) -> str:
     from PIL import ImageGrab
 
@@ -446,6 +474,53 @@ def read_screen(question: str) -> str:
     img.thumbnail((896, 896))
     buf = io.BytesIO()
     img.convert("RGB").save(buf, "JPEG", quality=70)
+    b64 = base64.b64encode(buf.getvalue()).decode()
+    try:
+        return _read_screen_local(b64, question)
+    except (httpx.HTTPError, ValueError, KeyError) as exc:
+        logger.warning("Local screen reading failed: %s", type(exc).__name__)
+    if not screen_cloud_allowed():
+        return SCREEN_CLOUD_OFF
+    return _read_screen_cloud(b64, question)
+
+
+def _read_screen_cloud(b64: str, question: str) -> str:
+    """The screenshot to a cloud vision model: the user allowed it, no local model
+    could read it. Never while a password field is showing, as with Pilot's pictures."""
+    try:
+        from ultron.server import desktop_control
+
+        if desktop_control.password_showing():
+            return (
+                "A password field is on screen, so I won't send a picture of it "
+                "to the cloud. Close it, or ask again once it's gone."
+            )
+    except Exception:  # can't tell: then no picture leaves the PC
+        logger.warning("Couldn't check the screen for password fields", exc_info=True)
+        return (
+            "I can't check the screen for password fields right now, so I won't "
+            "send a picture of it to the cloud."
+        )
+    from ultron.server import vision_mode
+
+    q = (question or "What is on this screen?").strip()[:400]
+    out = vision_mode.look(b64, q, prompt=SCREEN_PROMPT.format(q=q), local=False)
+    if out:
+        return out
+    if not vision_mode.ready():
+        return (
+            "No local vision model is running, and reading the screen in the cloud "
+            "needs a key for an image provider (DEFAULT_IMAGE_PROVIDER or "
+            "IMAGE_PROVIDERS in cloud-keys.env)."
+        )
+    tried = ", ".join(vision_mode.provider_names())
+    return (
+        "No local vision model is running, and the cloud image models didn't answer "
+        f"({tried}; they may be busy). Try again in a few minutes, or start Ollama."
+    )
+
+
+def _read_screen_local(b64: str, question: str) -> str:
     r = httpx.post(
         f"{LOCAL_URL}/api/chat",
         timeout=180,
@@ -463,7 +538,7 @@ def read_screen(question: str) -> str:
                     "role": "user",
                     "content": (question or "Describe what is on this screen.")
                     + " Answer briefly in plain English.",
-                    "images": [base64.b64encode(buf.getvalue()).decode()],
+                    "images": [b64],
                 }
             ],
         },
@@ -747,7 +822,7 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
             r"\b(screen|display|monitor|window|looking at|on my (pc|laptop|computer)|dekh|see this|what('s| is) this)\b",
         ):
             return "Only look at the screen when the user asks about their screen."
-        # The local model's answer goes straight to the user; the cloud model never sees it.
+        # The answer goes straight to the user; the brain's cloud model never sees it.
         return {
             "final": read_screen(str(args.get("question", "")))
             or "I couldn't make out the screen."
