@@ -34,10 +34,17 @@ def fake_provider_chain(monkeypatch):
         b, "_endpoints", lambda model: [(NVIDIA, {}, "nemo"), (GEMINI, {}, "gem")]
     )
     monkeypatch.setattr(b._providers, "mark_down", lambda key: None)
+    monkeypatch.setattr(b._providers, "mark_up", lambda key: None)
     monkeypatch.setattr(b, "_tools", lambda own_browser=True: [])
     monkeypatch.setattr(
         b, "_local", lambda m: {"role": "assistant", "content": "local"}
     )
+
+    def fake_local_stream(messages):
+        yield "local"
+        return {"role": "assistant", "content": "local"}
+
+    monkeypatch.setattr(b, "_local_stream", fake_local_stream)
     return {}
 
 

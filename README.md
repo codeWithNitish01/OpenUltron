@@ -280,7 +280,15 @@ GOOGLE_CALENDAR_ICS=
 # Optional tuning
 ULTRON_HOME_CITY=
 OMNIROUTE_LOCAL_FALLBACK=qwen3.5:2b
+
+# Optional: talk to the orb in another language (example: Brazilian Portuguese)
+ULTRON_STT_LANGUAGE=pt
+ULTRON_REPLY_LANGUAGE=Brazilian Portuguese
+ULTRON_VOICE=pt-BR-AntonioNeural
+ULTRON_DESKTOP_STT=small
 ```
+
+`ULTRON_STT_LANGUAGE` is the Whisper language code the orb listens for (default `en`). Use a multilingual Whisper model with it (`small` or `base`, not the default `base.en`). `ULTRON_REPLY_LANGUAGE` makes the orb always answer in that language, and `ULTRON_VOICE` picks a matching Edge neural voice. In the HUD, pick **Settings → Language you speak → Português (Brasil)**.
 
 Then set the model in `~/.openjarvis/config.toml`:
 

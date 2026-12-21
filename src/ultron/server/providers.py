@@ -144,3 +144,8 @@ def is_down(tag: str) -> bool:
 
 def mark_down(tag: str) -> None:
     _down[tag] = time.time()
+
+
+def mark_up(tag: str) -> None:
+    """It answered again: stop skipping it."""
+    _down.pop(tag, None)
