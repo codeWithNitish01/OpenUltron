@@ -51,6 +51,8 @@ STATE_DIR = Path.home() / ".openjarvis"
 BACKUP = STATE_DIR / "gpu_tune_backup.json"
 RESULT = STATE_DIR / "gpu_tune_result.json"
 QUIETED = STATE_DIR / "gpu_tune_closed_apps.json"
+# The game's own settings file, saved while frame generation is off for the tests.
+GAME_SETTINGS_BACKUP = STATE_DIR / "gpu_tune_game_settings.json"
 
 # -- MSI Afterburner shared memory ---------------------------------------------
 
@@ -888,11 +890,65 @@ def _put_back(error: str) -> bool:
     return True
 
 
+def game_settings_file() -> Path:
+    return (
+        Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local"))
+        / "CD Projekt Red"
+        / "Cyberpunk 2077"
+        / "UserSettings.json"
+    )
+
+
+def frame_gen_off() -> bool:
+    """Turn DLSS frame generation off in the game's settings for the tests.
+
+    With it on, the game never shows more frames than the screen's refresh, and the
+    benchmark reports only the rendered ones: 180 Hz / 4 = a flat 42.8 fps that no
+    clock change can move. The original file is kept and put back by frame_gen_back.
+    """
+    f = game_settings_file()
+    if not f.exists() or GAME_SETTINGS_BACKUP.exists():
+        return False
+    text = f.read_bytes().decode("utf-8")  # bytes: keep its BOM and line endings
+    data = json.loads(text.lstrip("\ufeff"))
+    changed = False
+    for group in data.get("data", []):
+        for opt in group.get("options", []):
+            # FrameGeneration is the menu's switch (index 0 = off); DLSSFrameGen alone
+            # is ignored by the game (tested: the benchmark stayed at 42.8 fps).
+            if opt.get("name") == "FrameGeneration" and opt.get("index", 0) != 0:
+                opt["index"], opt["value"] = 0, "Off"
+                changed = True
+            elif opt.get("name") == "DLSSFrameGen" and opt.get("value") is True:
+                opt["value"] = False
+                changed = True
+    if changed:
+        GAME_SETTINGS_BACKUP.write_text(
+            json.dumps({"pid": os.getpid(), "text": text}), encoding="utf-8"
+        )
+        f.write_text(json.dumps(data, indent="\t"), encoding="utf-8")
+    return changed
+
+
+def frame_gen_back() -> bool:
+    """Put the game's settings file back exactly as it was."""
+    if not GAME_SETTINGS_BACKUP.exists():
+        return False
+    saved = json.loads(GAME_SETTINGS_BACKUP.read_text(encoding="utf-8"))
+    game_settings_file().write_bytes(saved["text"].encode("utf-8"))
+    GAME_SETTINGS_BACKUP.unlink()
+    return True
+
+
 def _quiet() -> None:
     try:
         _STATE["closed_apps"] = sorted({c["name"] for c in quiet_background()})
     except Exception:
         logger.exception("gpu_tune: could not close background apps")
+    try:
+        _STATE["frame_gen_off"] = frame_gen_off()
+    except Exception:
+        logger.exception("gpu_tune: could not turn frame generation off")
 
 
 def _reopen() -> None:
@@ -900,6 +956,10 @@ def _reopen() -> None:
         _STATE["reopened_apps"] = reopen_background()
     except Exception:
         logger.exception("gpu_tune: could not reopen background apps")
+    try:
+        frame_gen_back()
+    except Exception:
+        logger.exception("gpu_tune: could not restore the game's settings")
 
 
 def _summary(result: dict[str, Any]) -> str:
@@ -1076,6 +1136,22 @@ def _recover() -> None:
                 reopen_background()
             except Exception as exc:
                 logger.warning("gpu_tune: could not reopen closed apps: %s", exc)
+    if GAME_SETTINGS_BACKUP.exists():  # and the game's frame generation
+        try:
+            owner = int(
+                json.loads(GAME_SETTINGS_BACKUP.read_text(encoding="utf-8")).get(
+                    "pid", 0
+                )
+            )
+        except (OSError, ValueError, AttributeError):
+            owner = 0
+        if owner == os.getpid() or not _alive(owner):
+            try:
+                frame_gen_back()
+            except Exception as exc:
+                logger.warning(
+                    "gpu_tune: could not restore the game's settings: %s", exc
+                )
     if not BACKUP.exists():
         return
     try:

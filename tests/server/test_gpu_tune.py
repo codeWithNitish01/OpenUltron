@@ -76,6 +76,9 @@ def gpu(monkeypatch, tmp_path):
     monkeypatch.setattr(g, "gpu_busy", lambda threshold=10.0: [])
     # Never close or start real apps from a test.
     monkeypatch.setattr(g, "QUIETED", tmp_path / "closed_apps.json")
+    # Never touch the real game's settings file from a test.
+    monkeypatch.setattr(g, "GAME_SETTINGS_BACKUP", tmp_path / "game_settings.json")
+    monkeypatch.setattr(g, "game_settings_file", lambda: tmp_path / "UserSettings.json")
     fake.calls = []
     monkeypatch.setattr(g, "quiet_background", lambda: fake.calls.append("quiet") or [])
     monkeypatch.setattr(
@@ -482,3 +485,25 @@ def test_tuning_restores_a_leftover_backup_before_it_starts(gpu, monkeypatch):
     out = g.start_tuning("both")
     assert out["started"] is False
     assert json.loads(g.BACKUP.read_text(encoding="utf-8"))["core_mhz"] == 7
+
+
+def test_frame_generation_is_off_for_the_tests_and_the_file_comes_back(gpu):
+    f = g.game_settings_file()
+    opts = [
+        {"name": "FrameGeneration", "type": "string_list", "value": "DLSS", "index": 1},
+        {"name": "DLSSFrameGen", "type": "bool", "value": True},
+        {"name": "TextureQuality", "type": "string_list", "value": "High", "index": 2},
+    ]
+    original = (
+        "\ufeff" + json.dumps({"version": 154, "data": [{"options": opts}]}, indent=1)
+    ).encode()
+    f.write_bytes(original)
+    g._quiet()
+    live = json.loads(f.read_bytes().decode().lstrip("\ufeff"))
+    by_name = {o["name"]: o for o in live["data"][0]["options"]}
+    assert by_name["FrameGeneration"]["index"] == 0
+    assert by_name["DLSSFrameGen"]["value"] is False
+    assert by_name["TextureQuality"]["value"] == "High"  # nothing else changes
+    g._reopen()
+    assert f.read_bytes() == original  # the user's file, byte for byte
+    assert not g.GAME_SETTINGS_BACKUP.exists()
