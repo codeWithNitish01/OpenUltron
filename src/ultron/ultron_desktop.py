@@ -176,6 +176,10 @@ def _uses_local_omniroute() -> bool:
     return url.hostname in ("127.0.0.1", "localhost", "::1") and url.port == 20128
 
 
+def _stt_language() -> str:
+    return os.environ.get("ULTRON_STT_LANGUAGE", "").strip().lower() or "en"
+
+
 def _omniroute_cmd() -> str | None:
     """OmniRoute's launcher (npm's global install), or None when it isn't installed."""
     appdata = os.environ.get("APPDATA")
@@ -258,8 +262,8 @@ def ensure_services() -> list[str]:
             return problems
     if not _is_hud(HUD_PORT):
         log.info("Starting Ultron HUD")
-        hud_cmd = [str(ROOT / ".venv" / "Scripts" / "ultron.exe"), "gui"]
-        hud_cmd += ["--no-browser", "--no-server", "--api-port", str(port)]
+        hud_cmd = [str(ROOT / ".venv" / "Scripts" / "python.exe"), "-m", "ultron.cli"]
+        hud_cmd += ["gui", "--no-browser", "--no-server", "--api-port", str(port)]
         hud_cmd += ["--frontend-port", str(HUD_PORT)]
         if _spawn("the Ultron HUD", hud_cmd, out, ROOT) is None:
             problems.append("The Ultron window (HUD) didn't start")
@@ -507,10 +511,17 @@ class Brain:
         self.mouth = mouth
         self.history: list[dict] = []
 
+    @classmethod
+    def system_prompt(cls) -> str:
+        reply_language = os.environ.get("ULTRON_REPLY_LANGUAGE", "").strip()
+        if not reply_language:
+            return cls.SYSTEM
+        return f"{cls.SYSTEM} Always reply in {reply_language}, whatever language the request is in."
+
     def ask(self, text: str, on_text=None) -> str:
         self.history.append({"role": "user", "content": text})
         messages = [
-            {"role": "system", "content": self.SYSTEM},
+            {"role": "system", "content": self.system_prompt()},
             {"role": "user", "content": "Who are you, and are you made by NVIDIA?"},
             {
                 "role": "assistant",
@@ -756,7 +767,7 @@ class Ears:
         # ("bug boundary"). For more accuracy set ULTRON_DESKTOP_STT=small (about 4x slower on CPU).
         segs, _ = stt.transcribe(
             audio,
-            language="en",
+            language=_stt_language(),
             beam_size=5,
             vad_filter=True,
             initial_prompt=_STT_HINTS,
