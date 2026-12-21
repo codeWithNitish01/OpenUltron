@@ -379,6 +379,7 @@ class ServerMonitor:
         self.lock = threading.Lock()
 
     def healthy(self) -> bool:
+        """Does the server answer /health within 3 s?"""
         try:
             return httpx.get(f"{API}/health", timeout=3).status_code == 200
         except httpx.HTTPError:
@@ -406,6 +407,9 @@ class ServerMonitor:
             self.restart("stopped" if exited else "stopped answering")
 
     def restart(self, why: str) -> bool:
+        """Stop the server, start it again and wait up to WAIT_S for it to
+        answer, telling the user before and after. True when it is back; after
+        GIVE_UP failures in 10 minutes it gives up until restart_now()."""
         with self.lock:
             log.warning("The Ultron server %s; restarting it", why)
             self.app.notify("Ultron's server stopped; restarting it.")
@@ -456,6 +460,7 @@ class ServerMonitor:
         ).start()
 
     def run(self) -> None:
+        """The monitor thread: check() every EVERY_S seconds, for the app's life."""
         while True:
             time.sleep(self.EVERY_S)
             try:
@@ -469,6 +474,8 @@ RUNNING = HOME_DIR / "desktop.running"
 
 
 def mark_running() -> None:
+    """Write RUNNING (this pid, start time). Left behind with a dead pid, it
+    tells the launcher that Ultron crashed."""
     try:
         RUNNING.write_text(
             json.dumps({"pid": os.getpid(), "started": time.time()}), "utf-8"
@@ -478,6 +485,7 @@ def mark_running() -> None:
 
 
 def clear_running() -> None:
+    """Remove RUNNING: a clean exit (Quit, a restart, or a failed start)."""
     try:
         RUNNING.unlink(missing_ok=True)
     except OSError:

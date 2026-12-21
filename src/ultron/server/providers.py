@@ -68,6 +68,8 @@ _warned: set[str] = set()
 
 
 def keys() -> dict[str, str]:
+    """The settings in ~/.openjarvis/cloud-keys.env, read fresh at each call so
+    an edit applies without a restart."""
     from ultron.server.cloud_router import _load_keys
 
     return _load_keys()
@@ -135,14 +137,18 @@ def text_backups(values: dict[str, str] | None = None) -> list[tuple[str, str]]:
 
 
 def label(name: str) -> str:
+    """A provider's display name (``gemini`` -> ``Google Gemini``); others as-is."""
     return NAMES.get(name, name)
 
 
 def is_down(tag: str) -> bool:
+    """Did this ``url|model`` fail within the last DOWN_FOR seconds? Then it
+    is skipped, unless nothing else is left."""
     return time.time() - _down.get(tag, 0) < DOWN_FOR
 
 
 def mark_down(tag: str) -> None:
+    """It failed: skip this ``url|model`` for DOWN_FOR seconds."""
     _down[tag] = time.time()
 
 

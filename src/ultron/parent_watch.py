@@ -52,6 +52,7 @@ def watch_parent(on_exit: Callable[[], None] = lambda: None) -> threading.Thread
         return None
 
     def run() -> None:
+        """Check every EVERY_S seconds; leave once the parent is gone."""
         while True:
             time.sleep(EVERY_S)
             if parent_gone(pid, created):
