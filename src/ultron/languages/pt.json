@@ -4,9 +4,23 @@
   "native_name": "Português (Brasil)",
   "script": "",
   "tts_voice": "pt-BR-AntonioNeural",
-  "send": "enviar|publicar|postar|responder|comprar|pagar|pedido|transferir|compartilhar|comentar",
-  "delete": "excluir|apagar|deletar|remover|instalar|desinstalar|formatar|sair|reiniciar|desligar|permitir|aceitar|lixeira",
-  "search": "pesquisar|buscar",
-  "password": "senha",
-  "checked_by": ""
+  "yes": "sim|isso|claro|pode|pode (mandar|enviar|ir)|manda( ver)?|beleza|ok|confirm(o|a)|com certeza|faz( isso)?|pode sim",
+  "yes_and": "",
+  "no": "n[aã]o|nem pensar|negativo|cancela(r)?|pare|para(?=[\\s.!,]*$)|espera|deixa (pra|para) l[aá]|deixa quieto",
+  "remember": "(?<!me )lembra que|anota|guarda (isso|que)|n[aã]o esquece que|n[aã]o esqueça que",
+  "forget": "(?<!n[aã]o )esquece|(?<!n[aã]o )esqueça|(?<!n[aã]o )apaga|(?<!n[aã]o )apague|(?<!n[aã]o )remove|(?<!n[aã]o )remova",
+  "remind": "(?<!n[aã]o )me lembr[ae]|(?<!cancel[ae] [oa] )(?<!cancel[ae] ess[ea] )(?<!cancel[ae] est[ea] )(?<!cancel[ae] meu )(?<!cancel[ae] minha )(?<!apag[ae] [oa] )(?<!apag[ae] ess[ea] )(?<!apag[ae] est[ea] )(?<!apag[ae] meu )(?<!apag[ae] minha )(?<!apague [oa] )(?<!apague ess[ea] )(?<!apague est[ea] )(?<!apague meu )(?<!apague minha )(?<!remov[ea] [oa] )(?<!remov[ea] ess[ea] )(?<!remov[ea] est[ea] )(?<!remov[ea] meu )(?<!remov[ea] minha )(?<!exclu[ia] [oa] )(?<!exclu[ia] ess[ea] )(?<!exclu[ia] est[ea] )(?<!exclu[ia] meu )(?<!exclu[ia] minha )(?<!delet[ae] [oa] )(?<!delet[ae] ess[ea] )(?<!delet[ae] est[ea] )(?<!delet[ae] meu )(?<!delet[ae] minha )(?<!desativ[ae] [oa] )(?<!desativ[ae] ess[ea] )(?<!desativ[ae] est[ea] )(?<!desativ[ae] meu )(?<!desativ[ae] minha )lembrete|(?<!cancel[ae] [oa] )(?<!cancel[ae] ess[ea] )(?<!cancel[ae] est[ea] )(?<!cancel[ae] meu )(?<!cancel[ae] minha )(?<!apag[ae] [oa] )(?<!apag[ae] ess[ea] )(?<!apag[ae] est[ea] )(?<!apag[ae] meu )(?<!apag[ae] minha )(?<!apague [oa] )(?<!apague ess[ea] )(?<!apague est[ea] )(?<!apague meu )(?<!apague minha )(?<!remov[ea] [oa] )(?<!remov[ea] ess[ea] )(?<!remov[ea] est[ea] )(?<!remov[ea] meu )(?<!remov[ea] minha )(?<!exclu[ia] [oa] )(?<!exclu[ia] ess[ea] )(?<!exclu[ia] est[ea] )(?<!exclu[ia] meu )(?<!exclu[ia] minha )(?<!delet[ae] [oa] )(?<!delet[ae] ess[ea] )(?<!delet[ae] est[ea] )(?<!delet[ae] meu )(?<!delet[ae] minha )(?<!desativ[ae] [oa] )(?<!desativ[ae] ess[ea] )(?<!desativ[ae] est[ea] )(?<!desativ[ae] meu )(?<!desativ[ae] minha )alarme|(?<!n[aã]o )me avisa|(?<!n[aã]o )me acorda|n[aã]o esquece d[aeo]s?|n[aã]o esqueça d[aeo]s?|n[aã]o me deixa esquecer",
+  "latin_words": [
+    "você", "voce", "não", "nao", "é", "está", "esta", "obrigado", "obrigada", "então",
+    "entao", "também", "tambem", "por favor", "olá", "ola", "tudo", "bem", "sim", "claro",
+    "beleza", "pra", "para", "com", "uma", "um", "isso", "esse", "essa", "meu", "minha",
+    "seu", "sua", "aqui", "agora", "hoje", "amanhã", "amanha", "ontem", "muito", "mais",
+    "mas", "porque", "como", "quando", "onde", "quem", "quero", "preciso", "pode", "posso",
+    "vou", "vamos", "fazer", "falar", "abrir", "mandar", "enviar"
+  ],
+  "send": "enviar|publicar|postar|responder|comprar|pagar|pedido|transferir|compartilhar|comentar|confirmar|finalizar|concluir|assinar|doar|contratar|pix|transferência|comprar agora|fechar pedido|finalizar compra|pagamento|efetuar pagamento|autorizar pagamento|confirmar pagamento",
+  "delete": "excluir|apagar|deletar|remover|instalar|desinstalar|formatar|sair|reiniciar|desligar|permitir|aceitar|lixeira|descartar|limpar|esvaziar|desativar|encerrar|redefinir|cancelar assinatura",
+  "search": "pesquisar|buscar|pesquisa|busca|procurar",
+  "password": "senha|pin|cvv|cvc|c[oó]digo de seguran[cç]a|c[oó]digo de verifica[cç][aã]o|c[oó]digo de autentica[cç][aã]o|token",
+  "checked_by": "FernandoHaeser"
 }
