@@ -133,8 +133,10 @@ class _Stop:
         user32 = ctypes.windll.user32
         presses: list[float] = []
         was_down = False
+        user32.GetAsyncKeyState(0x1B)  # forget a press from before this run
         while not self._done.is_set():
-            down = bool(user32.GetAsyncKeyState(0x1B) & 0x8000)
+            # Held now, or tapped since the last look: a busy PC can miss a quick tap.
+            down = bool(user32.GetAsyncKeyState(0x1B) & 0x8001)
             if down and not was_down and time.time() > self.quiet_until:
                 presses = [t for t in presses if time.time() - t < 1.0] + [time.time()]
                 if len(presses) >= 2:

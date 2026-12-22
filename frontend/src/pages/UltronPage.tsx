@@ -776,8 +776,13 @@ export function UltronPage() {
       void listenOnce(settingsRef.current.lang).then(
         (said) => {
           if (!phoneEarsRef.current || phaseRef.current !== 'listening') return;
-          if (said) heardRef.current(said);
-          else resumeRef.current();
+          if (!said) return resumeRef.current();
+          // The phone's recognizer gives no audio to check: refused while a yes is pending (#81).
+          void checkNoAudio().then((v) => {
+            if (v.owner) return heardRef.current(said);
+            setLog((l) => [...l, { role: 'system', text: ignoredNote(said, v) }]);
+            resumeRef.current();
+          });
         },
         (e) => {
           phoneEarsRef.current = false;
@@ -855,7 +860,7 @@ export function UltronPage() {
 
   // ------------------------------------------------------------- conversation
   const respond = useCallback(
-    async (text: string) => {
+    async (text: string, spoken = false) => {
       const runId = ++runIdRef.current;
       const abort = new AbortController();
       abortRef.current = abort;
@@ -982,6 +987,7 @@ export function UltronPage() {
             // events: status frames (effort, tool use) for the orb, mixed into the text
             body: JSON.stringify({
               conversation_id: 'voice',
+              spoken, // heard, not typed: answering a pending action needs a voice match
               messages,
               events: true,
               image: image || undefined,
@@ -1168,7 +1174,7 @@ export function UltronPage() {
         if (!awake) orbBeat('wakeAt');
         said = said.replace(new RegExp(`^.*?${WAKE.source}[,.!?]?\\s*`, 'i'), '') || 'Yes?';
       }
-      await respond(said);
+      await respond(said, true);
     },
     [interrupt, orbBeat, respond, resume],
   );
