@@ -23,6 +23,8 @@ from typing import Any, NamedTuple
 
 import psutil
 
+from ultron.server import screen_text
+
 TOOLS = [
     {
         "type": "function",
@@ -77,8 +79,54 @@ TOOLS = [
                     "app": {"type": "string"},
                     "double": {"type": "boolean"},
                     "right": {"type": "boolean"},
+                    "nth": {
+                        "type": "integer",
+                        "description": "Which one, when the same words are written more than once",
+                    },
                 },
                 "required": ["target"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "desktop_scroll",
+            "description": "Turn the mouse wheel over a window, or over some text in it (e.g. a side list).",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "direction": {
+                        "type": "string",
+                        "enum": ["up", "down", "left", "right"],
+                    },
+                    "steps": {
+                        "type": "integer",
+                        "description": "Wheel notches, 1-20. Default 3.",
+                    },
+                    "over": {
+                        "type": "string",
+                        "description": "Words written where to scroll",
+                    },
+                    "app": {"type": "string"},
+                },
+                "required": ["direction"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "desktop_drag",
+            "description": "Drag with the real mouse from one thing in a window to another.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "source": {"type": "string", "description": "What to pick up"},
+                    "target": {"type": "string", "description": "Where to drop it"},
+                    "app": {"type": "string"},
+                },
+                "required": ["source", "target"],
             },
         },
     },
@@ -316,6 +364,38 @@ def click_at(x: int, y: int, *, double: bool = False, right: bool = False) -> No
         _user32.mouse_event(down, 0, 0, 0, 0)
         _user32.mouse_event(up, 0, 0, 0, 0)
         time.sleep(0.05)
+
+
+def scroll(x: int, y: int, direction: str, steps: int) -> None:
+    """Turn the real mouse wheel at screen point (x, y)."""
+    flag = 0x0800 if direction in ("up", "down") else 0x1000
+    notch = 120 if direction in ("up", "right") else -120
+    _user32.SetCursorPos(int(x), int(y))
+    time.sleep(0.05)
+    for _ in range(steps):
+        if HALT():
+            return
+        _user32.mouse_event(flag, 0, 0, notch, 0)
+        time.sleep(0.05)
+
+
+def drag(start: tuple[int, int], end: tuple[int, int]) -> None:
+    """Hold the left button from *start* to *end*. The button is always let go."""
+    _user32.SetCursorPos(int(start[0]), int(start[1]))
+    time.sleep(0.1)
+    _user32.mouse_event(0x0002, 0, 0, 0, 0)
+    try:
+        for i in range(1, 21):  # apps ignore a drag that jumps
+            if HALT():
+                return
+            _user32.SetCursorPos(
+                int(start[0] + (end[0] - start[0]) * i / 20),
+                int(start[1] + (end[1] - start[1]) * i / 20),
+            )
+            time.sleep(0.02)
+        time.sleep(0.1)
+    finally:
+        _user32.mouse_event(0x0004, 0, 0, 0, 0)
 
 
 def type_text(text: str, newline: str = "enter") -> None:
@@ -750,25 +830,19 @@ def _locate(win: Any, target: str) -> tuple[int, int] | None:
     import base64
     import io
 
-    from PIL import ImageDraw, ImageFont, ImageGrab
+    from PIL import ImageDraw, ImageFont
 
     from ultron.server import vision_mode
 
-    r = win.BoundingRectangle
-    sw, sh = _user32.GetSystemMetrics(0), _user32.GetSystemMetrics(1)
-    box = (max(r.left, 0), max(r.top, 0), min(r.right, sw), min(r.bottom, sh))
     marks = [
         e for e in _snapshot(win, fresh=True, unnamed=True) if e.type != "Heading"
     ][:150]
-    focus(
-        win.NativeWindowHandle
-    )  # the picture is of the screen: another app may cover it
-    CURSOR["hidden"] = True  # Pilot's cursor must not be in the picture
-    time.sleep(0.3)
-    try:
-        img = ImageGrab.grab(bbox=box).convert("RGB")
-    finally:
-        CURSOR["hidden"] = False
+    if not marks:  # nothing to put a number on, so the picture stays on this PC
+        return None
+    shot = _picture(win)
+    if shot is None:
+        return None
+    img, box = shot
     draw, font = ImageDraw.Draw(img), ImageFont.load_default(size=15)
     for n, e in enumerate(marks, 1):
         # in the control's top-left corner: a tag on its centre hid small icons (the
@@ -796,24 +870,83 @@ def _locate(win: Any, target: str) -> tuple[int, int] | None:
     return hit.x, hit.y
 
 
+def _picture(win: Any) -> tuple[Any, tuple[int, int, int, int]] | None:
+    """The window as it shows on any monitor, and where that is on the desktop."""
+    from PIL import ImageGrab
+
+    r = win.BoundingRectangle
+    x, y, width, height = (_user32.GetSystemMetrics(i) for i in (76, 77, 78, 79))
+    box = (
+        max(r.left, x),
+        max(r.top, y),
+        min(r.right, x + width),
+        min(r.bottom, y + height),
+    )
+    # the picture is of the screen: if another app covers it, we'd read and click that
+    if not focus(win.NativeWindowHandle) or box[2] <= box[0] or box[3] <= box[1]:
+        return None
+    CURSOR["hidden"] = True  # Pilot's cursor must not be in the picture
+    time.sleep(0.3)
+    try:
+        return ImageGrab.grab(bbox=box, all_screens=True).convert("RGB"), box
+    finally:
+        CURSOR["hidden"] = False
+
+
+def _read(win: Any) -> tuple[list[list[list]], int, int]:
+    """The words written in the window, and the desktop point of its corner."""
+    shot = _picture(win)
+    if shot is None:
+        return [], 0, 0
+    img, box = shot
+    return screen_text.ocr(img), box[0], box[1]
+
+
+def _spot(win: Any, target: str, nth: Any = None) -> tuple[int, int, str] | str:
+    """Where to act for *target*: (x, y, what is written there), or why not.
+    Written words first (read on this PC), then the numbered picture."""
+    lines, left, top = _read(win)
+    hits = screen_text.find(lines, target)
+    if hits:
+        if isinstance(nth, int) and 1 <= nth <= len(hits):
+            hits = [hits[nth - 1]]
+        if len(hits) > 1:
+            return (
+                f"“{target}” is written {len(hits)} times in {win.Name}, top to bottom: "
+                + "; ".join(f"{i}: {h[2][:60]}" for i, h in enumerate(hits, 1))
+                + ". Call again with nth."
+            )
+        x, y, line = hits[0]
+        return left + x, top + y, line
+    if any(
+        e.password for e in _snapshot(win, fresh=True)
+    ) or screen_text.asks_for_secret(lines):
+        return "A password field is on screen, so I won't send a picture of it. Click it yourself."
+    at = _locate(win, target)
+    if at is None:
+        return f"I looked but couldn't see “{target}” in {win.Name}."
+    return at[0], at[1], next((e.name for e in _snapshot(win) if (e.x, e.y) == at), "")
+
+
 def _point(win: Any, app: str, args: dict[str, Any]) -> Any:
     """Find a described target by sight and click it, like Open Skydive's point command."""
     target = str(args.get("target", "")).strip()[:200]
     if not target:
         return "Say what to click."
-    if any(e.password for e in _snapshot(win, fresh=True)):
-        return "A password field is on screen, so I won't send a picture of it. Click it yourself."
-    at = _locate(win, target)
-    if at is None:
-        return f"I looked but couldn't see “{target}” in {win.Name}."
+    spot = _spot(win, target, args.get("nth"))
+    if isinstance(spot, str):
+        return spot
+    x, y, written = spot
     payload = {
         "name": target,
         "app": app,
-        "at": list(at),
+        "at": [x, y],
         "double": bool(args.get("double")),
         "right": bool(args.get("right")),
     }
-    if _RISKY.search(target):
+    if _RISKY.search(target) or _RISKY.search(written):
+        del payload["at"]  # looked for again after the yes: the window may have moved
+        payload.update(find=target, nth=args.get("nth"))
         return {
             "confirm": f"I'm about to click “{target}” in {win.Name}. That may delete, send, buy, "
             "install or change something. Say yes to click it, or cancel.",
@@ -821,6 +954,54 @@ def _point(win: Any, app: str, args: dict[str, Any]) -> Any:
             "args": payload,
         }
     return execute("click", payload)
+
+
+_DROP_RISKY = re.compile(r"\b(recycle bin|trash|bin)\b", re.I)
+
+
+def _drag(win: Any, app: str, args: dict[str, Any]) -> Any:
+    source = str(args.get("source", "")).strip()[:200]
+    target = str(args.get("target", "")).strip()[:200]
+    if not source or not target:
+        return "Say what to drag and where to drop it."
+    ends = [_spot(win, source), _spot(win, target)]
+    for end in ends:
+        if isinstance(end, str):
+            return end
+    payload = {"source": source, "target": target, "app": app}
+    words = [source, target, ends[0][2], ends[1][2]]
+    if any(_RISKY.search(t) or _DROP_RISKY.search(t) for t in words):
+        return {
+            "confirm": f"I'm about to drag “{source}” onto “{target}” in {win.Name}. That may "
+            "delete, send or move something. Say yes to drag it, or cancel.",
+            "action": "drag",
+            "args": payload,
+        }
+    drag(ends[0][:2], ends[1][:2])
+    return f"Dragged “{source}” onto “{target}” in {win.Name}."
+
+
+def _scroll(win: Any, args: dict[str, Any]) -> str:
+    direction = str(args.get("direction", "")).lower()
+    if direction not in ("up", "down", "left", "right"):
+        return "Say which way: up, down, left or right."
+    try:
+        steps = max(1, min(int(args.get("steps") or 3), 20))
+    except (TypeError, ValueError):
+        steps = 3
+    over = str(args.get("over", "") or "").strip()[:200]
+    if over:
+        spot = _spot(win, over)
+        if isinstance(spot, str):
+            return spot
+        x, y = spot[:2]
+    else:
+        if not focus(win.NativeWindowHandle):
+            return f"Windows wouldn't let me focus {win.Name}."
+        r = win.BoundingRectangle
+        x, y = (r.left + r.right) // 2, (r.top + r.bottom) // 2
+    scroll(x, y, direction, steps)
+    return f"Scrolled {direction} in {win.Name}."
 
 
 def _dialogs(win: Any) -> set[str]:
@@ -969,6 +1150,10 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
 
         if name == "desktop_point":
             return _point(win, app, args)
+        if name == "desktop_scroll":
+            return _scroll(win, args)
+        if name == "desktop_drag":
+            return _drag(win, app, args)
 
         if name == "desktop_type":
             text, field = (
@@ -1011,6 +1196,13 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
                     )
                     aim(el)
                     _glide(el.x, el.y)
+            items = _snapshot(win, fresh=True)
+            if any(e.password for e in items) or (
+                # no text boxes to ask Windows about: read the labels instead
+                not any(e.type in _TEXT_BOXES for e in items)
+                and screen_text.asks_for_secret(_read(win)[0])
+            ):
+                return "A password field is on screen, so I won't type. Please type it yourself."
             # A line break must not send a half-typed message: where Enter sends,
             # break lines with Shift+Enter (a new line in chats, X and comment boxes).
             newline = "shift+enter" if "\n" in text and _enter_sends(win) else "enter"
@@ -1032,9 +1224,23 @@ def execute(action: str, args: dict[str, Any]) -> str:
             return f"Pressed {args['keys']}" + (
                 f" in {win.Name}." if win is not None else "."
             )
+        if action == "drag":
+            if win is None:
+                return "That window is gone."
+            ends = [_spot(win, args["source"]), _spot(win, args["target"])]
+            for end in ends:
+                if isinstance(end, str):
+                    return end
+            drag(ends[0][:2], ends[1][:2])
+            return f"Dragged “{args['source']}” onto “{args['target']}” in {win.Name}."
         if action == "click":
             if win is None:
                 return "That window is gone."
+            if args.get("find"):
+                spot = _spot(win, args["find"], args.get("nth"))
+                if isinstance(spot, str):
+                    return spot
+                args = {**args, "at": list(spot[:2])}
             if args.get("at"):  # just checked: the very item asked for, not a namesake
                 ctrl = _El(args["name"], "", *args["at"], False)
             else:  # after a "yes": find it again, it may have moved
