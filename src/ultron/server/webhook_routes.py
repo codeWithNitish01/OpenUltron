@@ -117,9 +117,9 @@ def create_webhook_router(
         # so reject rather than trust unsigned input.
         if not twilio_auth_token:
             logger.error("Twilio webhook rejected: TWILIO_AUTH_TOKEN not configured.")
-            return Response("Webhook signature verification not configured", 403)
+            return Response("Verificação de assinatura do webhook não configurada, senhor", 403)
         if not _validate_twilio_signature(twilio_auth_token, url, params, signature):
-            return Response("Invalid signature", status_code=403)
+            return Response("Assinatura inválida, senhor", status_code=403)
 
         from_number = params.get("From", "")
         body = params.get("Body", "")
@@ -172,7 +172,7 @@ def create_webhook_router(
 
                 if twilio_client and twilio_from:
                     twilio_client.messages.create(
-                        body=("Message received! Working on it now..."),
+                        body=("Mensagem recebida, senhor! Trabalhando nela agora..."),
                         from_=twilio_from,
                         to=from_number,
                     )
@@ -229,7 +229,7 @@ def create_webhook_router(
                         result = agent.run(body)
                         response = result.content or ""
                 except Exception as _exc:
-                    response = f"Error: {_exc}"
+                    response = f"Erro, senhor: {_exc}"
 
             # Send response via Twilio
             if response and twilio_client and twilio_from:
@@ -237,7 +237,7 @@ def create_webhook_router(
                     clean = _format_for_sms(response)
                     # Twilio SMS limit is 1600 chars
                     if len(clean) > 1500:
-                        clean = clean[:1500] + "\n\n(truncated)"
+                        clean = clean[:1500] + "\n\n(cortado, senhor)"
                     twilio_client.messages.create(
                         body=clean,
                         from_=twilio_from,
@@ -271,9 +271,9 @@ def create_webhook_router(
         # Fail closed when no password is configured.
         if not bluebubbles_password:
             logger.error("BlueBubbles webhook rejected: password not configured.")
-            return Response("Webhook authentication not configured", 403)
+            return Response("Autenticação do webhook não configurada, senhor", 403)
         if not hmac.compare_digest(auth, bluebubbles_password):
-            return Response("Invalid password", status_code=403)
+            return Response("Senha inválida, senhor", status_code=403)
 
         payload = await request.json()
         msg_type = payload.get("type", "")
@@ -310,10 +310,10 @@ def create_webhook_router(
         # Fail closed: never echo the challenge if no verify token is set,
         # otherwise an empty token would match an empty query value.
         if not whatsapp_verify_token:
-            return Response("Forbidden", status_code=403)
+            return Response("Proibido, senhor", status_code=403)
         if mode == "subscribe" and hmac.compare_digest(token, whatsapp_verify_token):
             return PlainTextResponse(challenge)
-        return Response("Forbidden", status_code=403)
+        return Response("Proibido, senhor", status_code=403)
 
     @router.post("/whatsapp")
     async def whatsapp_incoming(
@@ -324,7 +324,7 @@ def create_webhook_router(
         # Fail closed: reject when no app secret is configured to verify HMAC.
         if not whatsapp_app_secret:
             logger.error("WhatsApp webhook rejected: app secret not configured.")
-            return Response("Webhook signature verification not configured", 403)
+            return Response("Verificação de assinatura do webhook não configurada, senhor", 403)
         signature = request.headers.get("X-Hub-Signature-256", "")
         expected = (
             "sha256="
@@ -335,7 +335,7 @@ def create_webhook_router(
             ).hexdigest()
         )
         if not hmac.compare_digest(signature, expected):
-            return Response("Invalid signature", status_code=403)
+            return Response("Assinatura inválida, senhor", status_code=403)
 
         payload = json.loads(body_bytes)
         for entry in payload.get("entry", []):
@@ -374,10 +374,10 @@ def create_webhook_router(
         # the sender before processing any inbound message.
         if sb is None or not getattr(sb, "webhook_secret", ""):
             logger.error("SendBlue webhook rejected: webhook_secret not configured.")
-            return Response("Webhook secret not configured", status_code=403)
+            return Response("Segredo do webhook não configurado, senhor", status_code=403)
         header_secret = request.headers.get("x-sendblue-secret", "")
         if not hmac.compare_digest(header_secret, sb.webhook_secret):
-            return Response("Invalid secret", status_code=403)
+            return Response("Segredo inválido, senhor", status_code=403)
 
         # Ignore outbound status callbacks
         if payload.get("is_outbound", False):
@@ -423,13 +423,13 @@ def create_webhook_router(
                 if position > 1:
                     reply_channel.send(
                         from_number,
-                        f"Message received! Message {position} in"
-                        f" queue, will respond ASAP",
+                        f"Mensagem recebida, senhor! Mensagem {position} na"
+                        f" fila, respondo o quanto antes",
                     )
                 else:
                     reply_channel.send(
                         from_number,
-                        "Message received! Working on it now...",
+                        "Mensagem recebida, senhor! Trabalhando nela agora...",
                     )
 
             # Periodic "still working" reminders every 60s
@@ -440,7 +440,7 @@ def create_webhook_router(
                     if reply_channel:
                         reply_channel.send(
                             from_number,
-                            "Still working! Will reply ASAP",
+                            "Ainda trabalhando, senhor! Respondo o quanto antes",
                         )
 
             reminder = threading.Thread(target=_send_reminders, daemon=True)

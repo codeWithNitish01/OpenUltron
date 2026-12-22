@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Ultron liga/desliga
+Comment=Liga ou desliga o Ultron inteiro
+Exec=ultron-liga-desliga
+Icon=ultron
+Terminal=false
+Categories=Utility;

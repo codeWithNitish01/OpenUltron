@@ -9,11 +9,11 @@ comparison_router = APIRouter()
 
 COMPARISON_HTML = """\
 <!DOCTYPE html>
-<html lang="en">
+<html lang="pt-BR">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Ultron — Cost Comparison</title>
+<title>Ultron — Comparação de Custos, senhor</title>
 <style>
   *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
   :root {
@@ -184,10 +184,10 @@ COMPARISON_HTML = """\
 <body>
 
 <div class="header">
-  <h1><span>Ultron</span> Cost Comparison</h1>
+  <h1><span>Ultron</span> Comparação de Custos, senhor</h1>
   <div class="nav">
-    <a href="/dashboard">Dashboard</a>
-    <a href="/comparison">Comparison</a>
+    <a href="/dashboard">Painel, senhor</a>
+    <a href="/comparison">Comparação, senhor</a>
   </div>
 </div>
 
@@ -195,17 +195,17 @@ COMPARISON_HTML = """\
 
   <!-- Hero -->
   <div class="hero">
-    <h2>Run AI Locally &mdash; $0 API Costs</h2>
+    <h2>Rode IA localmente, senhor &mdash; US$ 0 de custos de API</h2>
     <div class="annual" id="hero-annual">$0</div>
-    <div class="annual-label">estimated annual savings vs cloud APIs</div>
+    <div class="annual-label">economia anual estimada vs APIs na nuvem, senhor</div>
     <div class="sub">
-      Ultron runs models on your own hardware. Every inference call that would
-      cost money on a cloud API is completely free when running locally.
+      O Ultron roda modelos no seu próprio hardware, senhor. Cada chamada de inferência que
+      custaria dinheiro numa API na nuvem é totalmente grátis rodando localmente, senhor.
     </div>
   </div>
 
   <!-- Scenario picker -->
-  <div class="section-heading">Choose a Use Case</div>
+  <div class="section-heading">Escolha um caso de uso, senhor</div>
   <div class="scenario-picker" id="scenario-picker"></div>
 
   <!-- Comparison table -->
@@ -222,14 +222,14 @@ COMPARISON_HTML = """\
       </thead>
       <tbody>
         <tr>
-          <td class="row-label">Monthly Cost</td>
+          <td class="row-label">Custo mensal, senhor</td>
           <td class="local" id="t-local-m">$0.00</td>
           <td class="expensive" id="t-gpt-m">--</td>
           <td class="expensive" id="t-claude-m">--</td>
           <td class="expensive" id="t-gemini-m">--</td>
         </tr>
         <tr>
-          <td class="row-label">Annual Cost</td>
+          <td class="row-label">Custo anual, senhor</td>
           <td class="local" id="t-local-a">$0.00</td>
           <td class="expensive" id="t-gpt-a">--</td>
           <td class="expensive" id="t-claude-a">--</td>
@@ -241,15 +241,15 @@ COMPARISON_HTML = """\
 
   <!-- Interactive calculator -->
   <div class="calc-section">
-    <h3>Interactive Cost Calculator</h3>
+    <h3>Calculadora interativa de custos, senhor</h3>
     <div class="sliders">
       <div class="slider-group">
-        <label>Calls per Day</label>
+        <label>Chamadas por dia, senhor</label>
         <div class="slider-value" id="cpd-value">50</div>
         <input type="range" id="cpd-slider" min="1" max="500" value="50">
       </div>
       <div class="slider-group">
-        <label>Average Tokens per Call (input + output)</label>
+        <label>Tokens médios por chamada (entrada + saída), senhor</label>
         <div class="slider-value" id="tpc-value">1000</div>
         <input type="range" id="tpc-slider"
           min="100" max="5000" step="100" value="1000">
@@ -277,13 +277,13 @@ COMPARISON_HTML = """\
 
   <!-- CTA -->
   <div class="cta">
-    <h3>Start Saving Today</h3>
-    <div class="cta-sub">Install Ultron and run AI locally
-      with zero API costs.</div>
+    <h3>Comece a economizar hoje, senhor</h3>
+    <div class="cta-sub">Instale o Ultron e rode IA localmente, senhor
+      com zero custos de API, senhor.</div>
     <div class="code-block">
       <code>git clone https://github.com/codeWithNitish01/OpenUltron.git
 && cd OpenUltron && uv sync</code>
-      <button class="copy-btn" id="copy-btn">Copy</button>
+      <button class="copy-btn" id="copy-btn">Copiar, senhor</button>
     </div>
   </div>
 
@@ -308,28 +308,28 @@ const CLOUD_PRICING = {
 
 const SCENARIOS = {
   daily_briefing: {
-    label: "Daily Briefing",
-    description: "Morning brief every 5 minutes, 24/7",
+    label: "Resumo diário, senhor",
+    description: "Resumo da manhã a cada 5 minutos, 24/7, senhor",
     calls_per_month: 8640, avg_input_tokens: 500, avg_output_tokens: 200
   },
   email_triage: {
-    label: "Email Triage",
-    description: "Email classification and drafting every 5 minutes",
+    label: "Triagem de e-mail, senhor",
+    description: "Classificação e rascunho de e-mail a cada 5 minutos, senhor",
     calls_per_month: 8640, avg_input_tokens: 800, avg_output_tokens: 300
   },
   research_assistant: {
-    label: "Research Assistant",
-    description: "Deep research queries, ~20 per day",
+    label: "Assistente de pesquisa, senhor",
+    description: "Consultas de pesquisa profunda, ~20 por dia, senhor",
     calls_per_month: 600, avg_input_tokens: 2000, avg_output_tokens: 1500
   },
   overnight_coder: {
-    label: "Overnight Coder",
-    description: "Automated coding tasks, ~100 per night",
+    label: "Programador noturno, senhor",
+    description: "Tarefas de programação automatizadas, ~100 por noite, senhor",
     calls_per_month: 3000, avg_input_tokens: 3000, avg_output_tokens: 2000
   },
   always_on: {
-    label: "Always-On (All Above)",
-    description: "All use cases combined",
+    label: "Sempre ligado (tudo acima), senhor",
+    description: "Todos os casos de uso combinados, senhor",
     calls_per_month: 20880, avg_input_tokens: 1200, avg_output_tokens: 700
   }
 };
@@ -428,7 +428,7 @@ document.getElementById('copy-btn').addEventListener('click', () => {
     + 'OpenUltron.git && cd OpenUltron && uv sync';
   navigator.clipboard.writeText(cmd).then(() => {
     const btn = document.getElementById('copy-btn');
-    btn.textContent = 'Copied!';
+    btn.textContent = 'Copiado, senhor!';
     setTimeout(() => { btn.textContent = 'Copy'; }, 2000);
   });
 });

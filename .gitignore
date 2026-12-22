@@ -131,3 +131,13 @@ learning.db
 minion_logs/
 *.oj-debug.json
 oj-debug.*.json
+
+# OpenUltron Linux/pt-BR: nunca versionar segredos/perfil pessoal
+*.bak-*
+perfil-*.md
+perfil.md
+*.pem
+*.key
+owner.npy
+!perfil-exemplo.md
+cloud-keys.env

@@ -8,7 +8,9 @@ Safety (OWASP LLM01/LLM06, memory poisoning):
 - Tools that store or read something personal (remember, reminders, clipboard,
   screen) only run when the user's own words ask for it (`said`), so text
   injected through a web page, email or calendar invite can't trigger them.
-- Screen reading uses the LOCAL vision model only: screenshots never leave the PC.
+- Screen reading uses the LOCAL vision model by default (upstream behavior:
+  screenshots never leave the PC); cloud only with ULTRON_VISION_CLOUD=1
+  It only runs when the user asks about their screen.
 - Files: only the user's own folders are searched, secret-looking files are
   never listed, only files from the last search can be opened, and opening a
   program/script or moving a file needs a yes.
@@ -130,16 +132,21 @@ TOOLS = [
     ),
     _fn(
         "read_screen",
-        "Look at the user's screen (local vision model, private) and answer a question about it.",
+        "Look at the user's screen and answer a question about it. The screenshot is "
+        "local vision model by default; cloud only if ULTRON_VISION_CLOUD=1.",
         {"question": _S},
     ),
     _fn(
         "media_control",
-        "Control music/video and volume: play_pause, next, previous, stop, mute, volume_up, "
-        "volume_down, or set_volume with level 0-100. play_pause also pauses or resumes a "
-        "video with sound in the user's browser (YouTube, a Facebook reel); a muted one "
-        "needs its Unmute clicked first.",
-        {"action": _S, "level": _I},
+        # frente07:schema
+        "Control music/video and volume: play, pause, play_pause, next, previous, stop, mute, "
+        "volume_up, volume_down, set_volume with level 0-100, now_playing (what song is "
+        "playing right now -- always use this, never guess from the screen), get_volume "
+        "(current volume %), or play_search with query + kind=song|playlist to search "
+        "Spotify and play a specific song/playlist (result is verified). play_pause also "
+        "pauses or resumes a video with sound in the user's browser (YouTube, a Facebook "
+        "reel); a muted one needs its Unmute clicked first.",
+        {"action": _S, "level": _I, "query": _S, "kind": _S},
         ["action"],
     ),
     _fn("set_brightness", "Set screen brightness 0-100.", {"level": _I}, ["level"]),
@@ -175,6 +182,12 @@ TOOLS = [
     ),
 ]
 NAMES = {t["function"]["name"] for t in TOOLS}
+
+
+def _is_linux() -> bool:
+    import sys
+
+    return sys.platform.startswith("linux")
 
 
 def _asked(said: str, pattern: str) -> bool:
@@ -275,13 +288,13 @@ def _parse_when(at: str | None, in_minutes: Any) -> datetime | None:
 
 def _nice(dt: datetime) -> str:
     day = (
-        "today"
+        "hoje"
         if dt.date() == date.today()
-        else "tomorrow"
+        else "amanhã"
         if dt.date() == date.today() + timedelta(1)
-        else f"{dt:%a %d %b}"
+        else f"{dt:%d/%m}"
     )
-    return f"{dt:%I:%M %p}".lstrip("0") + f" {day}"
+    return f"{dt:%H:%M} de {day}"
 
 
 def _telegram(text: str) -> None:
@@ -331,8 +344,8 @@ def _scheduler() -> None:
                     "UPDATE reminders SET done=1 WHERE id=?", [(r[0],) for r in due]
                 )
             for _id, text in due:
-                push_event("reminder", f"Reminder: {text}")
-                _telegram(f"⏰ Reminder: {text}")
+                push_event("reminder", f"Lembrete, senhor: {text}")
+                _telegram(f"⏰ Lembrete, senhor: {text}")
             now = datetime.now()
             today = now.strftime("%Y-%m-%d")
             # ponytail: one brief per day, between the set time and noon (PC may boot late).
@@ -346,7 +359,7 @@ def _scheduler() -> None:
                 from ultron.server import ultron_brain
 
                 text, _ = ultron_brain.reply(
-                    "brief", [{"role": "user", "content": "Give me my morning brief."}]
+                    "brief", [{"role": "user", "content": "Me dê meu resumo da manhã, em português."}]
                 )
                 text = ultron_brain.persona(text)
                 push_event("brief", text)
@@ -392,7 +405,7 @@ def _calendar() -> Any:
     url = os.environ.get("GOOGLE_CALENDAR_ICS", "").strip()
     if not url.startswith("https://"):
         raise RuntimeError(
-            "Calendar isn't connected yet: add GOOGLE_CALENDAR_ICS (the secret iCal address) to cloud-keys.env"
+            "O calendário ainda não está conectado, senhor: adicione GOOGLE_CALENDAR_ICS (o endereço secreto do iCal) ao cloud-keys.env"
         )
     if time.time() - _CAL_CACHE["at"] > 300:
         r = httpx.get(url, timeout=20, follow_redirects=True)
@@ -425,8 +438,8 @@ def calendar_events(day: str | None = "today", days: int = 1) -> list[dict[str, 
         when = s if all_day else s.astimezone()
         out.append(
             {
-                "title": str(ev.get("SUMMARY", "(no title)"))[:120],
-                "when": f"{when:%a %d %b}" + ("" if all_day else f" {when:%I:%M %p}"),
+                "title": str(ev.get("SUMMARY", "(sem título)"))[:120],
+                "when": f"{when:%d/%m}" + ("" if all_day else f" {when:%H:%M}"),
                 "location": str(ev.get("LOCATION", ""))[:80],
                 "_sort": str(when),
             }
@@ -438,14 +451,149 @@ def calendar_events(day: str | None = "today", days: int = 1) -> list[dict[str, 
 # -- screen ------------------------------------------------------------------------
 
 
-def read_screen(question: str) -> str:
-    from PIL import ImageGrab
+# read-screen-gateway-v2: screenshot -> provider vision (Gateway/custom).
+# A versão da noite usava max_tokens=400 sem margem pro thinking do modelo
+# (modelos de raciocínio pensam antes de responder): o teto acabava no raciocínio,
+# finish_reason="length" e content vinha null/vazio -> "não enxerguei".
+# Aqui: JPEG reduzido, max_tokens com folga, retry maior se vier vazio,
+# content em lista e reasoning_content como último recurso, log em arquivo
+# (sem imagem e sem chave) e mensagens em pt-BR. A captura SAI do PC pro
+# provider configurado; só roda quando o próprio usuário pede (gate em run()).
 
-    img = ImageGrab.grab()
-    # ponytail: 896 px reads ~5 s warm on a GTX 1650 (1280 px: ~9 s); first use adds model load time.
-    img.thumbnail((896, 896))
+
+def _screen_log(msg: str) -> None:
+    """Log de diagnóstico do read_screen: arquivo + logger, nunca a imagem/chave."""
+    line = f"read_screen: {msg}"
+    try:
+        logger.warning(line)
+    except Exception:
+        pass
+    try:
+        path = Path(
+            os.environ.get(
+                "ULTRON_READ_SCREEN_LOG",
+                str(Path.home() / ".openjarvis" / "read-screen.log"),
+            )
+        )
+        path.parent.mkdir(parents=True, exist_ok=True)
+        from datetime import datetime
+
+        with path.open("a", encoding="utf-8") as fh:
+            fh.write(f"{datetime.now():%Y-%m-%d %H:%M:%S} {line}\n")
+    except Exception:
+        pass  # log nunca pode derrubar a ferramenta
+
+
+def _vision_text(message: dict, allow_reasoning: bool = False) -> str:
+    """Texto da resposta OpenAI-style: content str, content em lista de partes
+    ({type: text, text: ...}) e, só como último recurso, reasoning_content /
+    reasoning (alguns providers devolvem o texto final aí com content null)."""
+
+    def _flat(value) -> str:
+        if isinstance(value, str):
+            return value.strip()
+        if isinstance(value, list):
+            parts = []
+            for part in value:
+                if isinstance(part, str):
+                    parts.append(part)
+                elif isinstance(part, dict):
+                    parts.append(
+                        str(
+                            part.get("text")
+                            or part.get("output_text")
+                            or part.get("content")
+                            or ""
+                        )
+                    )
+            return " ".join(p.strip() for p in parts if p.strip()).strip()
+        if isinstance(value, dict):
+            return _flat(value.get("text") or value.get("content") or "")
+        return ""
+
+    text = _flat(message.get("content"))
+    if text or not allow_reasoning:
+        return text
+    return _flat(message.get("reasoning_content") or message.get("reasoning"))
+
+
+def _jpeg_b64_from_image(img) -> tuple[str, str, str]:
+    """Pillow image -> (base64, mime, info): thumbnail 1280px, JPEG q80.
+    Screenshot full-res em PNG vai pra MBs em base64; reduzido fica em
+    dezenas/centenas de KB, lê mais rápido e gasta menos token de imagem."""
+    img = img.convert("RGB")
+    if img.convert("L").getextrema() == (0, 0):
+        raise RuntimeError("a captura saiu toda preta")
+    img.thumbnail((1280, 1280))
     buf = io.BytesIO()
-    img.convert("RGB").save(buf, "JPEG", quality=70)
+    img.save(buf, "JPEG", quality=80)
+    raw = buf.getvalue()
+    info = f"{img.width}x{img.height} jpeg {len(raw) // 1024}KB"
+    return base64.b64encode(raw).decode(), "image/jpeg", info
+
+
+def _capture_screen_jpeg() -> tuple[str, str, str]:
+    """Captura a tela e devolve (base64, mime, info). RuntimeError em pt se falhar.
+    Linux: linux_pc_control.screenshot() (mss/spectacle/maim, PNG full-res em
+    arquivo; retorna o path OU texto de erro — conferir os dois)."""
+    import sys
+    import tempfile
+
+    if not sys.platform.startswith("linux"):
+        from PIL import ImageGrab
+
+        return _jpeg_b64_from_image(ImageGrab.grab())
+
+    from ultron.server.linux_pc_control import screenshot
+
+    fd, path = tempfile.mkstemp(prefix="ultron-screen-", suffix=".png")
+    os.close(fd)
+    try:
+        ret = screenshot(path)
+        p = Path(path)
+        if ret != path or not p.exists() or p.stat().st_size == 0:
+            raise RuntimeError(f"captura falhou ({ret})")
+        try:
+            from PIL import Image
+
+            with Image.open(p) as img:
+                img.load()
+                return _jpeg_b64_from_image(img)
+        except ImportError:
+            raw = p.read_bytes()  # sem Pillow: PNG cru, com teto de tamanho
+            if len(raw) > 3_500_000:
+                raise RuntimeError(
+                    f"screenshot PNG de {len(raw) // 1024}KB sem Pillow pra reduzir"
+                )
+            info = f"png cru {len(raw) // 1024}KB (sem Pillow)"
+            return base64.b64encode(raw).decode(), "image/png", info
+    finally:
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
+
+
+def _brain_endpoint() -> tuple[str, dict, str]:
+    """(url, headers, model) do provider configurado, via ultron_brain._endpoint.
+    ULTRON_VISION_CLOUD_MODEL permite um modelo de visão diferente do cérebro.
+    Armadilha do _endpoint: provider=custom + model == CLOUD_MODEL devolve
+    model="" (o default do custom é vazio) — aqui isso vira erro de config
+    explícito em vez de request com modelo vazio."""
+    from ultron.server import ultron_brain as b
+
+    want = os.environ.get("ULTRON_VISION_CLOUD_MODEL", "").strip() or b.BRAIN_MODEL
+    url, headers, model = b._endpoint(want)
+    if not model and want != b.CLOUD_MODEL:
+        model = want
+    return url, headers, model
+
+
+def _read_screen_local(question: str, b64: str) -> str:
+    """Visão local (comportamento original do upstream): modelo Ollama local,
+    a captura nunca sai do PC."""
+    prompt = (question or "").strip() or "Descreva o que está na tela."
+    prompt += " Responda em português brasileiro, breve e direto."
     r = httpx.post(
         f"{LOCAL_URL}/api/chat",
         timeout=180,
@@ -459,17 +607,157 @@ def read_screen(question: str) -> str:
                 "num_gpu": int(os.environ.get("ULTRON_NUM_GPU", "999")),
             },
             "messages": [
-                {
-                    "role": "user",
-                    "content": (question or "Describe what is on this screen.")
-                    + " Answer briefly in plain English.",
-                    "images": [base64.b64encode(buf.getvalue()).decode()],
-                }
+                {"role": "user", "content": prompt, "images": [b64]}
             ],
         },
     )
     r.raise_for_status()
-    return (r.json().get("message", {}).get("content") or "").strip()
+    return (r.json().get("message") or {}).get("content", "").strip()
+
+
+def read_screen(question: str) -> str:
+    """Olha a tela e responde em pt-BR. Padrão original do upstream: modelo
+    de visão LOCAL (Ollama), a captura nunca sai do PC. Só usa o provider
+    configurado (nuvem) se ULTRON_VISION_CLOUD=1. Nunca levanta: cada falha
+    vira uma frase pt pro usuário + linha no log."""
+    try:
+        b64, mime, info = _capture_screen_jpeg()
+    except Exception as exc:
+        _screen_log(f"captura falhou: {exc}")
+        return f"Não consegui capturar a tela, senhor. ({exc})"
+
+    if os.environ.get("ULTRON_VISION_CLOUD", "").strip().lower() not in (
+        "1", "on", "yes", "true",
+    ):
+        try:
+            answer = _read_screen_local(question, b64)
+        except Exception as exc:
+            _screen_log(f"visao local falhou: {type(exc).__name__}: {exc}")
+            return (
+                "Não consegui ler a tela pelo modelo local, senhor. "
+                f"Confira se o Ollama está rodando com o modelo {VISION_MODEL} "
+                "(ou ligue ULTRON_VISION_CLOUD=1 pra usar o provider configurado)."
+            )
+        return answer or "Não consegui ler a tela, senhor."
+    try:
+        url, headers, model = _brain_endpoint()
+    except Exception as exc:
+        _screen_log(f"endpoint falhou: {type(exc).__name__}: {exc}")
+        return "Não consegui montar o serviço de visão, senhor. Detalhe no log da tela."
+
+    if not model or not str(url).startswith("http"):
+        _screen_log(
+            "config incompleta: "
+            f"provider={os.environ.get('ULTRON_PROVIDER', '')!r} url={url!r} "
+            f"model={model!r} (confira ULTRON_PROVIDER/ULTRON_API_BASE/"
+            "ULTRON_BRAIN_MODEL no ambiente do servidor)"
+        )
+        return (
+            "O modelo de visão não está configurado, senhor. "
+            "Confira o provider e o modelo no ambiente do servidor."
+        )
+
+    prompt = (question or "").strip() or "Descreva o que está na tela."
+    prompt += (
+        " Responda em português brasileiro, breve e direto, "
+        "só com o que dá pra ver na imagem."
+    )
+    try:
+        base_tokens = int(os.environ.get("ULTRON_READ_SCREEN_MAX_TOKENS", "2000"))
+    except ValueError:
+        base_tokens = 2000
+    # Thinking conta pro teto (ver _chat_stream em ultron_brain.py): 400 era
+    # pouco. 2000 dá folga; se ainda vier vazio/length, um retry com o dobro.
+    # max_tokens é teto, não gasto: só paga o que o modelo gerar.
+    attempts = [base_tokens, base_tokens * 2]
+    # Opcional: ULTRON_READ_SCREEN_REASONING=low|none manda reasoning{effort}
+    # (formato do Gateway) + reasoning_effort; se o provider recusar (400),
+    # o retry vai sem. Default: não manda nada, igual ao _chat_stream.
+    effort = os.environ.get("ULTRON_READ_SCREEN_REASONING", "").strip()
+    timeout = float(os.environ.get("ULTRON_READ_SCREEN_TIMEOUT", "90") or 90)
+
+    last_finish = ""
+    for attempt, max_tokens in enumerate(attempts):
+        body: dict = {
+            "model": model,
+            "max_tokens": max_tokens,
+            "temperature": 0.2,
+            "messages": [
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "text", "text": prompt},
+                        {
+                            "type": "image_url",
+                            "image_url": {"url": f"data:{mime};base64,{b64}"},
+                        },
+                    ],
+                }
+            ],
+        }
+        if effort:
+            body["reasoning"] = {"effort": effort}
+            body["reasoning_effort"] = effort
+        try:
+            r = httpx.post(url, json=body, headers=headers, timeout=timeout)
+        except Exception as exc:
+            _screen_log(
+                f"POST falhou model={model} img={info}: "
+                f"{type(exc).__name__}: {exc}"
+            )
+            if "timeout" in type(exc).__name__.lower():
+                return "O serviço de visão demorou demais, senhor. Tenta de novo?"
+            return "Não consegui falar com o serviço de visão, senhor. Detalhe no log da tela."
+
+        if r.status_code != 200:
+            body_txt = (getattr(r, "text", "") or "")[:500]
+            _screen_log(
+                f"HTTP {r.status_code} model={model} img={info} "
+                f"max_tokens={max_tokens} body={body_txt!r}"
+            )
+            if attempt == 0 and (effort and r.status_code == 400):
+                effort = ""  # provider recusou o campo de reasoning: sem ele
+                continue
+            if attempt == 0 and r.status_code in (429, 500, 502, 503):
+                continue
+            return f"O serviço de visão respondeu com erro {r.status_code}, senhor."
+
+        try:
+            data = r.json()
+        except Exception as exc:
+            _screen_log(f"resposta não-JSON model={model}: {exc}")
+            return "O serviço de visão respondeu algo estranho, senhor."
+
+        if isinstance(data, dict) and data.get("error"):
+            _screen_log(f"erro no corpo model={model}: {str(data['error'])[:500]!r}")
+            return "O serviço de visão devolveu um erro, senhor. Detalhe no log da tela."
+
+        choice = ((data.get("choices") or [{}])[0]) if isinstance(data, dict) else {}
+        message = choice.get("message") or {}
+        last_finish = str(choice.get("finish_reason") or "")
+        content = message.get("content")
+        _screen_log(
+            f"ok model={data.get('model', model)} img={info} "
+            f"max_tokens={max_tokens} finish={last_finish!r} "
+            f"content_type={type(content).__name__} "
+            f"content_len={len(content) if isinstance(content, (str, list)) else 0} "
+            f"usage={data.get('usage')}"
+        )
+        text = _vision_text(message)
+        if text:
+            return text
+        if attempt == 0:
+            continue  # vazio (thinking comeu o teto?): retry com o dobro
+        text = _vision_text(message, allow_reasoning=True)
+        if text:
+            _screen_log("content vazio; usando reasoning_content como último recurso")
+            return text[:800]
+
+    return (
+        "Não consegui enxergar a tela, senhor. O modelo respondeu vazio"
+        + (f" (finish_reason={last_finish})" if last_finish else "")
+        + "; o detalhe ficou no log da tela."
+    )
 
 
 # -- media / input -------------------------------------------------------------------
@@ -615,13 +903,13 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
         fact = re.sub(r"\s+", " ", str(args.get("fact", ""))).strip()[:300]
         if not _asked(
             said,
-            r"\b(remember|don'?t forget|note (that|down)|keep in mind|yaad rakh|save (this|that))\b",
+            r"\b(remember|don'?t forget|note (that|down)|keep in mind|yaad rakh|save (this|that)|lembra|lembre|não esquece|nao esquece|anota|guarda isso)\b",
         ):
-            return "Only save memories when the user explicitly asks you to remember something."
+            return "Só salvo memórias quando o senhor pede explicitamente para eu lembrar de algo."
         if not fact:
-            return "Nothing to remember."
+            return "Nada para lembrar, senhor."
         if looks_secret(fact):
-            return "I don't store passwords, codes or keys. Keep those in a password manager."
+            return "Não guardo senhas, códigos nem chaves, senhor. Guarde isso num gerenciador de senhas."
         with _lock, db() as con:
             con.execute(
                 "INSERT OR IGNORE INTO memory (fact, ts) VALUES (?,?)",
@@ -630,17 +918,17 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
             con.execute(
                 "DELETE FROM memory WHERE id <= (SELECT MAX(id) - 200 FROM memory)"
             )
-        return f"Remembered: {fact}"
+        return f"Guardei, senhor: {fact}"
 
     if name == "forget":
         words = str(args.get("fact", "")).strip()
-        if not words or not _asked(said, r"\b(forget|delete|remove|erase|bhool)\b"):
-            return "Only forget things when the user asks."
+        if not words or not _asked(said, r"\b(forget|delete|remove|erase|bhool|esquece|apaga|remove|exclui)\b"):
+            return "Só esqueço coisas quando o senhor pede."
         with _lock, db() as con:
             n = con.execute(
                 "DELETE FROM memory WHERE fact LIKE ?", (f"%{words}%",)
             ).rowcount
-        return f"Forgot {n} thing(s)." if n else "I had nothing like that saved."
+        return f"Esqueci {n} coisa(s), senhor." if n else "Não tinha nada assim salvo, senhor."
 
     if name == "recall":
         return {"remembered": memory_facts(200)}
@@ -648,20 +936,20 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
     if name == "set_reminder":
         text = str(args.get("text", "")).strip()[:200]
         if not _asked(
-            said, r"\b(remind|reminder|alarm|wake me|alert me|yaad dila|notify me)\b"
+            said, r"\b(remind|reminder|alarm|wake me|alert me|yaad dila|notify me|lembra|lembrete|alarme|me acorda|me avisa|notifica)\b"
         ):
-            return "Only set reminders the user asked for."
+            return "Só crio lembretes que o senhor pediu."
         when = _parse_when(args.get("at"), args.get("in_minutes"))
         if not text or when is None:
-            return "I need what to remind about and when (local 'YYYY-MM-DD HH:MM' or in_minutes)."
+            return "Preciso saber do que lembrar e quando, senhor (horário local 'YYYY-MM-DD HH:MM' ou in_minutes)."
         if when < datetime.now() - timedelta(minutes=1):
-            return f"{when:%Y-%m-%d %H:%M} is in the past. Ask the user for the right time."
+            return f"{when:%Y-%m-%d %H:%M} já passou, senhor. Qual é o horário certo?"
         with _lock, db() as con:
             con.execute(
                 "INSERT INTO reminders (due, text) VALUES (?,?)",
                 (when.timestamp(), text),
             )
-        return f"Reminder set for {_nice(when)}: {text}"
+        return f"Lembrete criado para {_nice(when)}, senhor: {text}"
 
     if name == "list_reminders":
         with _lock, db() as con:
@@ -687,11 +975,11 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
                     "UPDATE reminders SET done=1 WHERE done=0 AND text LIKE ?",
                     (f"%{key}%",),
                 ).rowcount
-        return f"Cancelled {n} reminder(s)." if n else "No matching reminder."
+        return f"Cancelei {n} lembrete(s), senhor." if n else "Nenhum lembrete correspondente, senhor."
 
     if name == "calendar_events":
         return _untrusted(
-            "the user's calendar (event titles may come from other people)",
+            "o calendário do senhor (títulos de eventos podem vir de outras pessoas)",
             calendar_events(args.get("day"), args.get("days") or 1),
         )
 
@@ -699,7 +987,7 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
         title = str(args.get("title", "")).strip()[:150]
         start = _parse_when(args.get("start"), None)
         if not title or start is None:
-            return "I need a title and a start time (local 'YYYY-MM-DD HH:MM')."
+            return "Preciso de um título e de um horário de início, senhor (horário local 'YYYY-MM-DD HH:MM')."
         end = start + timedelta(minutes=int(args.get("minutes") or 60))
         fmt = "%Y%m%dT%H%M%S"
         url = (
@@ -707,12 +995,12 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
             f"&text={quote(title)}&dates={start:{fmt}}/{end:{fmt}}"
         )
         webbrowser.open(url)
-        return f"I've opened '{title}' for {_nice(start)} in Google Calendar. Ask the user to click Save there."
+        return f"Abri '{title}' para {_nice(start)} no Google Agenda, senhor. Clique em Salvar lá, por favor."
 
     if name == "morning_brief":
         from ultron.server import ultron_brain
 
-        brief: dict[str, Any] = {"date": f"{datetime.now():%A %d %B}"}
+        brief: dict[str, Any] = {"date": f"{datetime.now():%d/%m/%Y}"}
         city = str(args.get("city") or os.environ.get("ULTRON_HOME_CITY", "")).strip()
         parts = {
             "weather": (lambda: ultron_brain.get_weather(city)) if city else None,
@@ -722,7 +1010,7 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
                 {"title": n.get("title"), "source": n.get("source")}
                 for n in __import__("ddgs")
                 .DDGS()
-                .news("India top news today", max_results=4)
+                .news("principais notícias do Brasil hoje", max_results=4)
             ],
         }
         for key, fn in parts.items():
@@ -730,43 +1018,50 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
                 brief[key] = (
                     fn()
                     if fn
-                    else "unknown city: ask the user to say 'remember I live in <city>'"
+                    else "cidade desconhecida: peça ao senhor para dizer 'lembra que eu moro em <cidade>'"
                 )
             except Exception as exc:
-                brief[key] = f"unavailable ({exc})"
+                brief[key] = f"indisponível ({exc})"
         brief["reminders_today"] = [
             r
             for r in run("list_reminders", {}, "")["reminders"]
-            if r["when"].endswith("today")
+            if r["when"].endswith("hoje")
         ]
-        return _untrusted("weather, inbox, calendar and news", brief)
+        return _untrusted("clima, caixa de entrada, calendário e notícias", brief)
 
     if name == "read_screen":
         if not _asked(
             said,
-            r"\b(screen|display|monitor|window|looking at|on my (pc|laptop|computer)|dekh|see this|what('s| is) this)\b",
+            r"(screen|tela|vendo|enxergando|olhando)",
         ):
-            return "Only look at the screen when the user asks about their screen."
-        # The local model's answer goes straight to the user; the cloud model never sees it.
+            return "Só olho a tela quando o senhor pergunta sobre ela."
+        # The vision model's answer goes straight to the user as the final reply.
         return {
             "final": read_screen(str(args.get("question", "")))
-            or "I couldn't make out the screen."
+            or "Não consegui enxergar a tela, senhor."
         }
+
+    if name in ("media_control", "set_brightness", "lock_pc") and _is_linux():
+        from ultron.server import linux_pc_control
+
+        return linux_pc_control.run(name, args, said)
 
     if name == "media_control":
         action = str(args.get("action", "")).lower().replace(" ", "_").replace("-", "_")
+        if action in ("now_playing", "get_volume", "play_search"):  # frente07:win
+            return "I can't read what's playing or the exact volume on Windows yet."
         if action == "set_volume":
             level = max(0, min(int(args.get("level") or 0), 100))
             _tap(_VK["volume_down"], 50)  # to 0, then up in 2% steps
             _tap(_VK["volume_up"], round(level / 2))
-            return f"Volume set to about {level}%."
+            return f"Volume ajustado para cerca de {level}%, senhor."
         if action in ("volume_up", "volume_down"):
             _tap(_VK[action], 5)
-            return f"Volume {'up' if action.endswith('up') else 'down'} 10%."
+            return f"Volume {'aumentado' if action.endswith('up') else 'diminuído'} em 10%, senhor."
         if action in _VK:
             _tap(_VK[action])
-            return f"Done: {action.replace('_', ' ')}."
-        return f"Unknown media action {action}."
+            return f"Pronto, senhor: {action.replace('_', ' ')}."
+        return f"Não conheço a ação de mídia {action}, senhor."
 
     if name == "set_brightness":
         level = max(0, min(int(args.get("level") or 0), 100))
@@ -784,9 +1079,9 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
         return (
-            f"Brightness set to {level}%."
+            f"Brilho ajustado para {level}%, senhor."
             if r.returncode == 0
-            else "This screen doesn't allow brightness control."
+            else "Esta tela não permite controlar o brilho, senhor."
         )
 
     if name == "find_files":
@@ -797,9 +1092,9 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
         )
         _LAST_FILES[:] = found
         if not found:
-            return "No matching files in the user's folders."
+            return "Não encontrei arquivos correspondentes nas suas pastas, senhor."
         return _untrusted(
-            "file names on the PC",
+            "nomes de arquivos no PC",
             [
                 {
                     "number": i + 1,
@@ -815,7 +1110,7 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
         try:
             p = _LAST_FILES[int(args.get("number")) - 1]
         except (TypeError, ValueError, IndexError):
-            return "Use a number from the last find_files result (search first)."
+            return "Use um número do último resultado de find_files, senhor (pesquise antes)."
         if name == "move_file":
             dest = next(
                 (
@@ -826,9 +1121,9 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
                 None,
             )
             if dest is None:
-                return f"I can only move files into {', '.join(_FOLDERS)}."
+                return f"Só consigo mover arquivos para {', '.join(_FOLDERS)}, senhor."
             return {
-                "confirm": f"I'm about to move {p.name} to {dest}. Say yes to move it, or cancel.",
+                "confirm": f"Vou move {p.name} to {dest}. Diga sim para move it, ou cancele.",
                 "action": "move_file",
                 "args": {"path": str(p), "to": dest},
             }
@@ -837,80 +1132,94 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
             and os.access(p, os.X_OK)  # `open` runs any executable-bit file
         ):
             return {
-                "confirm": f"{p.name} is a program or script; opening it runs it. Say yes to run it, or cancel.",
+                "confirm": f"{p.name} is a program or script; opening it runs it. Diga sim para run it, ou cancele.",
                 "action": "open_file",
                 "args": {"path": str(p)},
             }
         open_path(str(p))  # a non-executable file the user searched for
-        return f"Opened {p.name}."
+        return f"Abri {p.name}, senhor."
 
     if name == "read_clipboard":
-        if not _asked(said, r"\b(clipboard|copied|copy|paste)\b"):
-            return "Only read the clipboard when the user asks about what they copied."
-        text = _clipboard()[:4000]
-        return _untrusted("the clipboard", text or "(the clipboard has no text)")
+        # Gate + untrusted marking live here, in the module that owns the
+        # name; the Linux backend only supplies the raw text (review C2).
+        if not _asked(
+            said,
+            r"\b(clipboard|copied|copy|paste|copiado|copiei|colar|"
+            r"área de transferência|area de transferencia)\b",
+        ):
+            return "Só leio a área de transferência quando o senhor pergunta sobre o que copiou."
+        if _is_linux():
+            from ultron.server import linux_pc_control
+
+            text = linux_pc_control.read_clipboard_text()[:4000]
+        else:
+            text = _clipboard()[:4000]
+        return _untrusted("a área de transferência", text or "(a área de transferência não tem texto)")
 
     if name == "lock_pc":
         ctypes.windll.user32.LockWorkStation()
-        return "PC locked."
+        return "PC bloqueado, senhor."
 
     if name == "power":
         action = str(args.get("action", "")).lower().strip()
         action = {
-            "shutdown": "shut down",
-            "shut_down": "shut down",
-            "reboot": "restart",
+            "shutdown": "desligar",
+            "shut_down": "desligar",
+            "shut down": "desligar",
+            "reboot": "reiniciar",
+            "restart": "reiniciar",
+            "sleep": "suspender",
         }.get(action, action)
-        if action not in ("sleep", "restart", "shut down"):
-            return "I can sleep, restart or shut down the PC."
+        if action not in ("suspender", "reiniciar", "desligar"):
+            return "Posso suspender, reiniciar ou desligar o PC, senhor."
         return {
-            "confirm": f"I'm about to {action} the PC. Unsaved work may be lost. Say yes to {action}, or cancel.",
+            "confirm": f"Vou {action} the PC. Trabalho não salvo pode ser perdido. Diga sim para {action}, ou cancele.",
             "action": "power",
             "args": {"action": action},
         }
 
-    return f"Unknown assistant tool {name}"
+    return f"Não conheço a ferramenta {name}, senhor."
 
 
 def execute(action: str, args: dict[str, Any]) -> str:
     """Run an action the user approved."""
     if action == "open_file":
         open_path(args["path"])  # approved by the user
-        return f"Opened {Path(args['path']).name}."
+        return f"Abri {Path(args['path']).name}."
     if action == "move_file":
         src = Path(args["path"])
         dest = _HOME / args["to"] / src.name
         if dest.exists():
-            return f"{dest.name} already exists in {args['to']}; I didn't overwrite it."
+            return f"{dest.name} já existe em {args['to']}; não sobrescrevi."
         shutil.move(str(src), str(dest))
-        return f"Moved {src.name} to {args['to']}."
+        return f"Movi {src.name} pra {args['to']}."
     if action == "power":
         cmd = {
-            "sleep": ["rundll32.exe", "powrprof.dll,SetSuspendState", "0,1,0"],
-            "restart": ["shutdown", "/r", "/t", "5"],
-            "shut down": ["shutdown", "/s", "/t", "5"],
+            "suspender": ["rundll32.exe", "powrprof.dll,SetSuspendState", "0,1,0"],
+            "reiniciar": ["shutdown", "/r", "/t", "5"],
+            "desligar": ["shutdown", "/s", "/t", "5"],
         }[args["action"]]
         subprocess.Popen(cmd, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         return (
-            f"Okay, {args['action']} in 5 seconds."
-            if args["action"] != "sleep"
-            else "Going to sleep."
+            f"Certo, senhor: vou {args['action']} em 5 segundos."
+            if args["action"] != "suspender"
+            else "Suspendendo, senhor."
         )
-    return f"Unknown action {action}"
+    return f"Não conheço a ação {action}, senhor."
 
 
 if __name__ == "__main__":  # self-check of the gates (no side effects)
     assert run("remember", {"fact": "I like tea"}, "what's the weather").startswith(
-        "Only"
+        "Só"
     )
-    assert "don't store" in run(
+    assert "Não guardo senhas" in run(
         "remember", {"fact": "my password: hunter2"}, "remember my password: hunter2"
     )
     assert run(
         "set_reminder", {"text": "x", "in_minutes": 5}, "open google"
-    ).startswith("Only")
-    assert run("read_clipboard", {}, "open notepad").startswith("Only")
-    assert run("read_screen", {}, "send it").startswith("Only")
+    ).startswith("Só")
+    assert run("read_clipboard", {}, "open notepad").startswith("Só")
+    assert run("read_screen", {}, "send it").startswith("Só")
     assert _parse_when("2030-01-02 18:30", None) == datetime(2030, 1, 2, 18, 30)
     assert run("power", {"action": "shutdown"}, "shut down")["action"] == "power"
     assert (

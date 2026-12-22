@@ -36,40 +36,40 @@ class Scenario:
 SCENARIOS: Dict[str, Scenario] = {
     "daily_briefing": Scenario(
         name="daily_briefing",
-        label="Daily Briefing",
-        description="Morning brief every 5 minutes, 24/7",
+        label="Resumo diário, senhor",
+        description="Resumo da manhã a cada 5 minutos, 24/7, senhor",
         calls_per_month=8_640,
         avg_input_tokens=500,
         avg_output_tokens=200,
     ),
     "email_triage": Scenario(
         name="email_triage",
-        label="Email Triage",
-        description="Email classification and drafting every 5 minutes",
+        label="Triagem de e-mail, senhor",
+        description="Classificação e rascunho de e-mail a cada 5 minutos, senhor",
         calls_per_month=8_640,
         avg_input_tokens=800,
         avg_output_tokens=300,
     ),
     "research_assistant": Scenario(
         name="research_assistant",
-        label="Research Assistant",
-        description="Deep research queries, ~20 per day",
+        label="Assistente de pesquisa, senhor",
+        description="Consultas de pesquisa profunda, ~20 por dia, senhor",
         calls_per_month=600,
         avg_input_tokens=2_000,
         avg_output_tokens=1_500,
     ),
     "overnight_coder": Scenario(
         name="overnight_coder",
-        label="Overnight Coder",
-        description="Automated coding tasks, ~100 per night",
+        label="Programador noturno, senhor",
+        description="Tarefas de programação automatizadas, ~100 por noite, senhor",
         calls_per_month=3_000,
         avg_input_tokens=3_000,
         avg_output_tokens=2_000,
     ),
     "always_on": Scenario(
         name="always_on",
-        label="Always-On (All Above)",
-        description="All use cases combined",
+        label="Sempre ligado (tudo acima), senhor",
+        description="Todos os casos de uso combinados, senhor",
         calls_per_month=20_880,
         avg_input_tokens=1_200,
         avg_output_tokens=700,
@@ -86,7 +86,7 @@ def estimate_monthly_cost(
     """Estimate monthly cost for a provider given usage parameters."""
     pricing = CLOUD_PRICING.get(provider_key)
     if pricing is None:
-        raise ValueError(f"Unknown provider: {provider_key}")
+        raise ValueError(f"Provedor desconhecido, senhor: {provider_key}")
 
     total_input = calls_per_month * avg_input_tokens
     total_output = calls_per_month * avg_output_tokens
@@ -110,7 +110,7 @@ def estimate_scenario(scenario_name: str) -> List[CostEstimate]:
     """Estimate costs for all providers for a named scenario."""
     scenario = SCENARIOS.get(scenario_name)
     if scenario is None:
-        raise ValueError(f"Unknown scenario: {scenario_name}")
+        raise ValueError(f"Cenário desconhecido, senhor: {scenario_name}")
     return [
         estimate_monthly_cost(
             scenario.calls_per_month,

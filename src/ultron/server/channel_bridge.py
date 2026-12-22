@@ -16,16 +16,16 @@ _DEFAULT_MAX_LENGTH = 4000
 _SMS_MAX_LENGTH = 1600
 
 _HELP_TEXT = """\
-Available commands:
-/agents — list running agents
-/agent <id> status — agent state and current task
-/agent <id> <message> — send a message to an agent
-/agent <id> pause — pause an agent
-/agent <id> resume — resume an agent
-/notify <channel> — set where to receive notifications
-/sessions — list your active sessions
-/more — get the rest of a truncated response
-/help — show this message\
+Comandos disponíveis, senhor:
+/agents — listar agentes rodando
+/agent <id> status — estado do agente e tarefa atual
+/agent <id> <message> — enviar uma mensagem a um agente
+/agent <id> pause — pausar um agente
+/agent <id> resume — retomar um agente
+/notify <channel> — definir onde receber notificações
+/sessions — listar suas sessões ativas
+/more — pegar o resto de uma resposta cortada
+/help — mostrar esta mensagem\
 """
 
 # Events the bridge subscribes to for notifications
@@ -157,7 +157,7 @@ class ChannelBridge:
             self._session_store.set_notification_preference(
                 sender_id, channel_type, pref
             )
-            return f"Notifications will be sent to {pref}."
+            return f"As notificações serão enviadas para {pref}, senhor."
 
         if cmd == "/sessions":
             return self._handle_sessions(sender_id)
@@ -179,41 +179,41 @@ class ChannelBridge:
         if pending:
             self._session_store.clear_pending_response(sender_id, channel_type)
             return pending
-        return "No pending response."
+        return "Nenhuma resposta pendente, senhor."
 
     def _handle_agents_list(self) -> str:
         if not self._agent_manager:
-            return "No agent manager configured."
+            return "Nenhum gerenciador de agentes configurado, senhor."
         agents = self._agent_manager.list_agents()
         if not agents:
-            return "No agents currently running."
+            return "Nenhum agente rodando agora, senhor."
         lines = []
         for a in agents:
             name = a.get("name", a.get("agent_id", "unknown"))
             status = a.get("status", "unknown")
             lines.append(f"  {name} — {status}")
-        return "Running agents:\n" + "\n".join(lines)
+        return "Agentes rodando, senhor:\n" + "\n".join(lines)
 
     def _handle_agent_command(self, agent_id: str, action: str) -> str:
         if not self._agent_manager:
-            return "No agent manager configured."
+            return "Nenhum gerenciador de agentes configurado, senhor."
         action_lower = action.strip().lower()
         if action_lower == "status":
             state = self._agent_manager.get_agent(agent_id)
             if state is None:
-                return f"Agent '{agent_id}' not found."
+                return f"Agente '{agent_id}' não encontrado, senhor."
             name = state.get("name", agent_id)
             status = state.get("status", "unknown")
-            return f"Agent '{name}': {status}"
+            return f"Agente '{name}', senhor: {status}"
         if action_lower == "pause":
             self._agent_manager.pause_agent(agent_id)
-            return f"Agent '{agent_id}' paused."
+            return f"Agente '{agent_id}' pausado, senhor."
         if action_lower == "resume":
             self._agent_manager.resume_agent(agent_id)
-            return f"Agent '{agent_id}' resumed."
+            return f"Agente '{agent_id}' retomado, senhor."
         # Treat as a message to the agent
         result = self._agent_manager.send_message(agent_id, action)
-        return str(result) if result else f"Message sent to agent '{agent_id}'."
+        return str(result) if result else f"Mensagem enviada ao agente '{agent_id}', senhor."
 
     # --------------------------------------------------------------
     # Chat handling
@@ -223,14 +223,14 @@ class ChannelBridge:
         targets = self._session_store.get_notification_targets()
         user_sessions = [t for t in targets if t["sender_id"] == sender_id]
         if not user_sessions:
-            return "No active sessions with notification preferences."
+            return "Nenhuma sessão ativa com preferências de notificação, senhor."
         lines = []
         for s in user_sessions:
             lines.append(
                 f"  {s['channel_type']} -> "
-                f"notifications: {s['preferred_notification_channel']}"
+                f"notificações: {s['preferred_notification_channel']}"
             )
-        return "Your sessions:\n" + "\n".join(lines)
+        return "Suas sessões, senhor:\n" + "\n".join(lines)
 
     def _handle_chat(
         self,
@@ -252,17 +252,17 @@ class ChannelBridge:
         query = content
         if context_str:
             query = (
-                f"Previous conversation:\n{context_str}\n\nCurrent message: {content}"
+                f"Conversa anterior:\n{context_str}\n\nMensagem atual: {content}"
             )
 
         # Try DeepResearchAgent first
         if self._deep_research_agent is not None:
             try:
                 result = self._deep_research_agent.run(content)
-                response_text = result.content or "No results found."
+                response_text = result.content or "Nenhum resultado encontrado, senhor."
             except Exception as exc:
                 logger.error("DeepResearch agent failed: %s", exc)
-                response_text = f"Research error: {exc}"
+                response_text = f"Erro na pesquisa, senhor: {exc}"
         elif self._system is not None:
             try:
                 result = self._system.ask(query)
@@ -270,7 +270,7 @@ class ChannelBridge:
             except Exception:
                 logger.exception("Error in UltronSystem.ask()")
                 error_msg = (
-                    "Sorry, I couldn't process that right now. Try again in a moment."
+                    "Desculpe, senhor, não consegui processar isso agora. Tente de novo daqui a pouco."
                 )
                 self._session_store.append_message(
                     sender_id, channel_type, "assistant", error_msg
@@ -278,7 +278,7 @@ class ChannelBridge:
                 return error_msg
         else:
             error_msg = (
-                "Sorry, I couldn't process that right now. Try again in a moment."
+                "Desculpe, senhor, não consegui processar isso agora. Tente de novo daqui a pouco."
             )
             self._session_store.append_message(
                 sender_id, channel_type, "assistant", error_msg
@@ -347,17 +347,17 @@ class ChannelBridge:
 
         if event.event_type == EventType.AGENT_TICK_END:
             summary = data.get("summary", data.get("result", ""))
-            return f"Agent '{name}' finished: {summary}" if summary else None
+            return f"Agente '{name}' terminou, senhor: {summary}" if summary else None
         if event.event_type == EventType.AGENT_TICK_ERROR:
             error = data.get("error", "unknown error")
-            return f"Agent '{name}' error: {error}"
+            return f"Erro no agente '{name}', senhor: {error}"
         if event.event_type == EventType.AGENT_BUDGET_EXCEEDED:
-            return f"Agent '{name}' hit budget limit."
+            return f"Agente '{name}' atingiu o limite de orçamento, senhor."
         if event.event_type == EventType.SCHEDULER_TASK_END:
             if data.get("success", True):
-                return f"Scheduled task '{name}' completed."
+                return f"Tarefa agendada '{name}' concluída, senhor."
             error = data.get("error", "unknown error")
-            return f"Scheduled task '{name}' failed: {error}"
+            return f"Tarefa agendada '{name}' falhou, senhor: {error}"
         return None
 
     def _send_notification(

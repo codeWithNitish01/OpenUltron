@@ -20,7 +20,12 @@ import { track, hashId } from './lib/analytics';
 import { offerAnalyticsChoice } from './lib/analytics-invitation';
 
 export default function App() {
-  const [setupDone, setSetupDone] = useState(!isTauri());
+  // App desktop local (loader manda ?app=1): quem cuida do setup sao os
+  // servicos systemd; o invoke get_setup_status nao atravessa pra origem
+  // remota 127.0.0.1:5173 no Tauri 2, entao nao travar na tela de setup.
+  const [setupDone, setSetupDone] = useState(
+    !isTauri() || new URLSearchParams(window.location.search).has("app"),
+  );
   const handleSetupReady = useCallback(() => {
     setSetupDone(true);
     // Only fire once per install — guard against setup screen re-appearing

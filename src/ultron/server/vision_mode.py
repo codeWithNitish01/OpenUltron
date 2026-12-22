@@ -53,7 +53,7 @@ PROMPT = (
     "cooked or raw, translate text, name plant pests or diseases with the fix, "
     "and judge what the person is doing with their face, hands or "
     "body (makeup, posture, form) and how to do it better. Say clearly when you "
-    "can't tell. Under 120 words, plain text."
+    "can't tell. Answer in Brazilian Portuguese (pt-BR), addressing the user as 'senhor'. Under 120 words, plain text."
 )
 
 
@@ -63,7 +63,7 @@ def jpeg_b64(data_url: str) -> str:
     if not base64.b64decode(raw[:64] + "=" * (-len(raw[:64]) % 4)).startswith(
         b"\xff\xd8"
     ):
-        raise ValueError("not a JPEG")
+        raise ValueError("não é um JPEG, senhor")
     return raw
 
 
@@ -82,7 +82,7 @@ def look(
     from ultron.server.cloud_router import _load_keys
 
     b64 = jpeg_b64(image)
-    text = prompt or PROMPT.format(q=question.strip()[:400] or "What do you see?")
+    text = prompt or PROMPT.format(q=question.strip()[:400] or "O que o senhor está vendo?")
     keys = _load_keys()
     for base, key_name, model in sorted(CLOUD, key=lambda c: prefer not in c[2]):
         key = keys.get(key_name) or os.environ.get(key_name)

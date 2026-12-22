@@ -1,0 +1,12 @@
+[Unit]
+Description=OpenUltron voice (wake word pt-BR)
+After=graphical-session.target ultron-server.service
+
+[Service]
+WorkingDirectory=%h/OpenUltron
+ExecStart=%h/OpenUltron/.venv/bin/python %h/OpenUltron/voice_linux.py
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

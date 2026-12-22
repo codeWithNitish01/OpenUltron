@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Ultron surdo (alternar)
+Exec=python3 %h/OpenUltron/ultron-surdo-toggle.py
+Icon=audio-input-microphone-muted
+NoDisplay=true
+X-KDE-Shortcuts=Ctrl+Alt+U

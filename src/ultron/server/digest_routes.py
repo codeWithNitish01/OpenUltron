@@ -30,7 +30,7 @@ def _generate_digest_sync() -> str:
     from ultron.sdk import Ultron
 
     with Ultron() as ultron:
-        return ultron.ask("Generate my morning digest", agent="morning_digest")
+        return ultron.ask("Gere meu resumo da manhã em português brasileiro, chamando-me de senhor", agent="morning_digest")
 
 
 def create_digest_router(*, db_path: str = "") -> APIRouter:
@@ -43,7 +43,7 @@ def create_digest_router(*, db_path: str = "") -> APIRouter:
         """Return the latest digest artifact."""
         artifact = store.get_today()
         if artifact is None:
-            raise HTTPException(status_code=404, detail="No digest for today")
+            raise HTTPException(status_code=404, detail="Sem resumo para hoje, senhor.")
         return {
             "text": artifact.text,
             "sections": artifact.sections,
@@ -61,9 +61,9 @@ def create_digest_router(*, db_path: str = "") -> APIRouter:
         """Stream the digest audio file."""
         artifact = store.get_today()
         if artifact is None:
-            raise HTTPException(status_code=404, detail="No digest for today")
+            raise HTTPException(status_code=404, detail="Sem resumo para hoje, senhor.")
         if not artifact.audio_path.exists():
-            raise HTTPException(status_code=404, detail="Audio not available")
+            raise HTTPException(status_code=404, detail="Áudio indisponível, senhor.")
         return FileResponse(
             str(artifact.audio_path),
             media_type="audio/mpeg",
@@ -113,7 +113,7 @@ def create_digest_router(*, db_path: str = "") -> APIRouter:
         except Exception as exc:
             raise HTTPException(
                 status_code=500,
-                detail=f"Failed to save config: {exc}",
+                detail=f"Não consegui salvar a configuração, senhor: {exc}",
             )
 
         # Sync with the TaskScheduler

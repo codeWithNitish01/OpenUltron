@@ -69,9 +69,12 @@ const getSettingsApiUrl = (): string => {
   return '';
 };
 
+const normalizeLoopback = (url: string): string =>
+  url.replace(/^(https?:\/\/)localhost(?=[:/]|$)/i, '$1127.0.0.1');
+
 export const getBase = (): string => {
   const settingsUrl = getSettingsApiUrl();
-  if (settingsUrl) return settingsUrl;
+  if (settingsUrl) return normalizeLoopback(settingsUrl);
   if (import.meta.env.VITE_API_URL) return import.meta.env.VITE_API_URL;
   if (isTauri()) return _tauriApiBase || DESKTOP_API_FALLBACK;
   return '';
@@ -287,15 +290,12 @@ export async function fetchServerInfo(): Promise<ServerInfo> {
 }
 
 export async function checkHealth(): Promise<boolean> {
-  if (isTauri()) {
-    try {
-      await tauriInvoke('check_health', { apiUrl: getBase() });
-      return true;
-    } catch {
-      return false;
-    }
-  }
-  // In the browser, hit /health relative to the page origin so the request
+  // Sempre HTTP, inclusive no app desktop: o app local (app-desktop) nao
+  // registra o comando Tauri check_health e a ACL do Tauri 2 bloqueia invoke
+  // vindo da origem remota (127.0.0.1:5173/8000) — o invoke falhava sempre e
+  // o banner dizia "desconectado" com o servidor de pe. Quem responde a
+  // verdade e o /health.
+  // Hit /health relative to the page origin so the request
   // flows through whatever path is already serving the SPA — the Vite
   // proxy in dev, FastAPI's static mount in prod. This avoids the
   // false-negative "Cannot reach backend" banner when getBase() points at
@@ -383,7 +383,7 @@ export async function transcribeAudio(audioBlob: Blob, filename = 'recording.web
       });
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      throw new Error(msg || 'Transcription failed');
+      throw new Error(msg || 'Transcrição falhou');
     }
   }
   const formData = new FormData();
@@ -400,7 +400,7 @@ export async function transcribeAudio(audioBlob: Blob, filename = 'recording.web
     } catch {
       // Keep the status-only message below when the body is not JSON.
     }
-    throw new Error(detail || `Transcription failed: ${res.status}`);
+    throw new Error(detail || `Transcrição falhou: ${res.status}`);
   }
   return res.json();
 }
@@ -431,7 +431,7 @@ export async function synthesizeSpeech(
     } catch {
       // Keep the status-only message below when the body is not JSON.
     }
-    throw new Error(detail || `Speech synthesis failed: ${res.status}`);
+    throw new Error(detail || `Síntese de voz falhou: ${res.status}`);
   }
   return res.blob();
 }
@@ -1092,10 +1092,10 @@ export async function getMemoryStats(): Promise<MemoryStats> {
   try {
     res = await apiFetch(`/v1/memory/stats`);
   } catch {
-    throw new Error('Could not reach the Ultron API. Check the server status and API URL, then retry.');
+    throw new Error('Não consegui falar com a API do Ultron. Confira o status do servidor e a URL da API e tente de novo.');
   }
   if (!res.ok) {
-    const detail = await memoryErrorDetail(res, 'Memory status request failed');
+    const detail = await memoryErrorDetail(res, 'Falha ao consultar o status da memória');
     throw new Error(`${detail} (HTTP ${res.status})`);
   }
   return res.json();

@@ -77,13 +77,75 @@ def warm() -> None:
         import scipy.signal  # noqa: F401
         import soundfile  # noqa: F401
 
+        _piper_synth("Pronto, senhor.")  # load local voice now, not on first reply
+        for phrase in ("Pronto, senhor.", "Sim, senhor?", "Modo Pilot ligado, senhor.",
+                       "Modo Pilot desligado, senhor."):
+            try:
+                synth(phrase)
+            except Exception:
+                pass
+
     threading.Thread(target=load, name="ultron-voice-warm", daemon=True).start()
 
 
+_SYNTH_CACHE: dict[tuple, tuple[np.ndarray, int]] = {}
+
+# Local Piper voice (pt-BR): synth ~0.3 s on his i5 vs ~1.2 s for Edge TTS
+# round-trip. ULTRON_TTS=edge forces the cloud voice; default is piper when
+# the voice file exists, Edge otherwise/on failure.
+_PIPER = None
+_PIPER_PATH = os.path.expanduser(
+    os.environ.get("ULTRON_PIPER_VOICE", "~/.local/share/piper/pt_BR-faber-medium.onnx")
+)
+
+
+def _piper_synth(text: str) -> tuple[np.ndarray, int] | None:
+    global _PIPER
+    if os.environ.get("ULTRON_TTS", "piper").lower() == "edge":
+        return None
+    if not os.path.exists(_PIPER_PATH):
+        return None
+    try:
+        if _PIPER is None:
+            from piper import PiperVoice
+
+            _PIPER = PiperVoice.load(_PIPER_PATH)
+        chunks = list(_PIPER.synthesize(text))
+        if not chunks:
+            return None
+        sr = chunks[0].sample_rate
+        audio = np.concatenate(
+            [np.frombuffer(c.audio_int16_bytes, dtype=np.int16) for c in chunks]
+        ).astype(np.float32) / 32768.0
+        return audio, sr
+    except Exception:
+        return None
+
+
 def synth(text: str, voice: str | None = None) -> tuple[np.ndarray, int]:
-    """Text -> (mono float32 audio with the Ultron effect, sample rate). Needs internet (Edge TTS)."""
+    """Text -> (mono float32 audio with the Ultron effect, sample rate). Needs internet (Edge TTS).
+
+    Short repeated phrases ("Pronto, senhor.") are cached: Edge TTS costs
+    ~1.1 s even for 15 chars, every single time."""
     import edge_tts
     import soundfile as sf
+
+    resolved = HINDI_VOICE if is_hindi(text) else voice or VOICE
+    key = (text, resolved, RATE, PITCH, os.environ.get("ULTRON_FX", "1"),
+           os.environ.get("ULTRON_TTS", "piper"))
+    if len(text) <= 120 and key in _SYNTH_CACHE:
+        return _SYNTH_CACHE[key]
+
+    if not is_hindi(text):
+        local = _piper_synth(text)
+        if local is not None:
+            data, sr = local
+            out = (fx(data, sr), sr)
+            if len(text) <= 120:
+                if len(_SYNTH_CACHE) >= 50:
+                    _SYNTH_CACHE.pop(next(iter(_SYNTH_CACHE)))
+                _SYNTH_CACHE[key] = out
+            return out
 
     async def grab() -> bytes:
         buf = b""
@@ -98,7 +160,12 @@ def synth(text: str, voice: str | None = None) -> tuple[np.ndarray, int]:
         return buf
 
     data, sr = sf.read(io.BytesIO(asyncio.run(grab())), dtype="float32")
-    return fx(data, sr), sr
+    out = (fx(data, sr), sr)
+    if len(text) <= 120:
+        if len(_SYNTH_CACHE) >= 50:
+            _SYNTH_CACHE.pop(next(iter(_SYNTH_CACHE)))
+        _SYNTH_CACHE[key] = out
+    return out
 
 
 def wav_bytes(

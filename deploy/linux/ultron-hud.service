@@ -1,0 +1,13 @@
+[Unit]
+Description=OpenUltron HUD (dev server, opcional — o app usa o build estatico na 8000)
+After=ultron-server.service
+Wants=ultron-server.service
+
+[Service]
+WorkingDirectory=%h/OpenUltron
+ExecStart=%h/OpenUltron/.venv/bin/ultron gui --no-server --no-browser
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=default.target

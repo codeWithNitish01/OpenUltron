@@ -42,7 +42,7 @@ PROTECTED = re.compile(
     r"|LICENSE|NOTICE|uv\.lock|.*package-lock\.json|.*\.env)"
 )
 # Only the user's own words can approve: a model or a web page can't say "go" for them.
-_GO = re.compile(r"\b(go|go ahead|yes|approve[d]?|proceed|do it|start coding)\b", re.I)
+_GO = re.compile(r"\b(go|go ahead|yes|approve[d]?|proceed|do it|start coding|sim|confirma|autorizo|pode|faz isso|constrói|constroi)\b", re.I)
 
 TOOLS = [
     {
@@ -195,7 +195,7 @@ def _claude(
         out, _ = proc.communicate(timeout=timeout)
     except subprocess.TimeoutExpired:
         _kill(proc)
-        raise RuntimeError(f"the agent ran past {timeout // 60} minutes") from None
+        raise RuntimeError(f"o agente passou de {timeout // 60} minutos, senhor") from None
     if _job.get("state") == "stopped":
         raise RuntimeError("stopped")
     return out.strip()
@@ -207,10 +207,10 @@ def _checks(wt: Path) -> tuple[bool, list[str]]:
         line[3:].strip().strip('"')
         for line in _git("status", "--porcelain", "-uall", cwd=wt).splitlines()
     ]
-    notes, ok = [f"Changed: {', '.join(changed) or 'nothing'}."], bool(changed)
+    notes, ok = [f"Alterado, senhor: {', '.join(changed) or 'nada'}."], bool(changed)
     bad = [f for f in changed if PROTECTED.match(f)]
     if bad:
-        return False, notes + [f"Refused: it touched protected files {bad}."]
+        return False, notes + [f"Recusado, senhor: tocou em arquivos protegidos {bad}."]
     py = [f for f in changed if f.endswith(".py") and (wt / f).exists()]
     py_exe = str(REPO / ".venv" / "Scripts" / "python.exe")
     if py:
@@ -219,7 +219,7 @@ def _checks(wt: Path) -> tuple[bool, list[str]]:
                 ["uvx", "ruff", *cmd, *py], cwd=wt, capture_output=True, text=True
             )
             ok &= r.returncode == 0
-            notes.append(f"ruff {cmd[0]}: {'pass' if not r.returncode else 'FAIL'}")
+            notes.append(f"ruff {cmd[0]}: {'passou' if not r.returncode else 'FALHOU'}")
     tests = [f for f in py if f.startswith("tests/")]
     if tests:
         r = subprocess.run(
@@ -231,19 +231,19 @@ def _checks(wt: Path) -> tuple[bool, list[str]]:
         )
         ok &= r.returncode == 0
         tail = (r.stdout.strip().splitlines() or ["?"])[-1]
-        notes.append(f"tests: {tail}")
+        notes.append(f"testes: {tail}")
     else:
-        notes.append("No test was added or changed.")
+        notes.append("Nenhum teste foi adicionado ou alterado, senhor.")
     if any(f.startswith("frontend/") for f in changed):
-        notes.append("Frontend files changed: not type-checked in phase 0.")
+        notes.append("Arquivos de frontend alterados, senhor: tipos não verificados na fase 0.")
     return ok, notes
 
 
 def _plan() -> None:
     _job["plan"] = _claude(
         "Plan this change to Ultron (this repository), do not edit anything: "
-        f"{_job['request']}\n\nRead the relevant code first. Reply with at most 6 "
-        "short plain-English steps naming the files, then one line with the main risk. "
+        f"{_job['request']}\n\nRead the relevant code first. Reply in Brazilian Portuguese, addressing the user as senhor, with at most 6 "
+        "short plain steps naming the files, then one line with the main risk. "
         "No code blocks: this is read aloud.",
         PLANNER,
         tools="Read,Grep,Glob",
@@ -254,7 +254,7 @@ def _plan() -> None:
     _job["state"] = "awaiting_go"
     plan = _job["plan"][:900]
     plan = plan[: plan.rfind(".") + 1] or plan  # end on a whole sentence
-    _say(f"Here's my plan. {plan} Say go to build it, or stop.")
+    _say(f"Aqui está meu plano, senhor. {plan} Diga sim para construir, ou pare.")
 
 
 def _review(wt: Path) -> str:
@@ -307,15 +307,15 @@ def _build() -> None:
     approved = _job["review"].lstrip().upper().startswith("APPROVE")
     _job["state"] = "checking"
     ok, notes = _checks(wt)
-    notes.append("Reviewer approved." if approved else "Reviewer still wants changes.")
+    notes.append("O revisor aprovou, senhor." if approved else "O revisor ainda quer alterações, senhor.")
     _job["checks"] = notes
     if ok:
         _git("add", "-A", cwd=wt)
         _git("commit", "-qm", f"Self-dev: {_job['request'][:60]}", cwd=wt)
     _job["state"] = "done" if ok and approved else "failed"
     _say(
-        f"{'Done' if ok and approved else 'Finished, but it is not ready'}. "
-        f"{' '.join(notes)} It's on branch {_job['branch']}, not pushed."
+        f"{'Pronto, senhor' if ok and approved else 'Terminei, senhor, mas não está pronto'}. "
+        f"{' '.join(notes)} Está na branch {_job['branch']}, sem push."
     )
 
 
@@ -326,7 +326,7 @@ def _run(step) -> None:
         if _job.get("state") != "stopped":
             _job["state"] = "failed"
             _job["error"] = str(exc)
-            _say(f"Self-dev stopped: {exc}")
+            _say(f"Auto-desenvolvimento parado, senhor: {exc}")
 
 
 def start(request: str) -> str:
@@ -338,7 +338,7 @@ def start(request: str) -> str:
             "reviewing",
             "checking",
         ):
-            return "I'm already working on one change. Ask for its status, or stop it."
+            return "Já estou trabalhando numa alteração, senhor. Pergunte o status, ou pare."
         jid = time.strftime("%Y%m%d-%H%M%S")
         slug = re.sub(r"[^a-z0-9]+", "-", request.lower())[:30].strip("-") or "change"
         wt = HOME / "jobs" / jid
@@ -355,36 +355,36 @@ def start(request: str) -> str:
             at=time.time(),
         )
     threading.Thread(target=_run, args=(_plan,), daemon=True, name="self-dev").start()
-    return "Planning that change now; I'll read you the plan in a minute or two."
+    return "Planejando essa alteração agora, senhor; leio o plano para o senhor em um ou dois minutos."
 
 
 def go(said: str) -> str:
     if _job.get("state") != "awaiting_go":
-        return "There's no plan waiting for approval."
+        return "Não há plano esperando aprovação, senhor."
     if not _GO.search(said or ""):
-        return "I need you to say go yourself before I change my code."
+        return "Preciso que o senhor mesmo diga sim antes de eu alterar meu código."
     _job["state"] = "coding"
     _save()
     threading.Thread(target=_run, args=(_build,), daemon=True, name="self-dev").start()
-    return "Building it now in a separate copy of my code. I'll report when it's done."
+    return "Construindo agora numa cópia separada do meu código, senhor. Aviso quando terminar."
 
 
 def note(text: str) -> str:
     """Add the user's extra wish to the change before it is coded."""
     if _job.get("state") not in ("planning", "awaiting_go"):
-        return "There's no change waiting to be coded."
+        return "Não há alteração esperando para ser programada, senhor."
     _job["request"] += f" Also: {text[:300]}"
-    return "Noted; I'll follow that when I code it."
+    return "Anotado, senhor; sigo isso quando programar."
 
 
 def apply(said: str) -> str:
     """Merge a finished, checked job into the running code: only on the user's word."""
     if _job.get("state") != "done":
-        return "There's no finished change to apply."
-    if not re.search(r"\b(apply|merge|install|yes)\b", said or "", re.I):
-        return "I need you to say apply it yourself before I change my running code."
+        return "Não há alteração pronta para aplicar, senhor."
+    if not re.search(r"\b(apply|merge|install|yes|aplica|aplicar|sim|confirma)\b", said or "", re.I):
+        return "Preciso que o senhor mesmo diga aplica antes de eu alterar meu código em execução."
     if _git("status", "--porcelain", "--untracked-files=no").strip():
-        return "My running code has uncommitted changes, so I won't merge over them."
+        return "Meu código em execução tem alterações sem commit, senhor, então não vou mesclar por cima."
     _git(
         "merge",
         "--no-ff",
@@ -394,16 +394,16 @@ def apply(said: str) -> str:
     )
     _job["state"] = "applied"
     _save()
-    return "Applied to my running code. Say restart yourself to load it."
+    return "Aplicado ao meu código em execução, senhor. Diga reinicia para carregar."
 
 
 def stop() -> str:
     if not _job or _job.get("state") in ("done", "failed", "stopped"):
-        return "Nothing is running."
+        return "Nada está rodando, senhor."
     _job["state"] = "stopped"
     if p := _job.get("proc"):
         _kill(p)
-    return f"Stopped. The work so far stays on branch {_job['branch']}."
+    return f"Parei, senhor. O trabalho até aqui fica na branch {_job['branch']}."
 
 
 REPORT = HOME / "last-self-test.txt"
@@ -413,7 +413,7 @@ _test: dict[str, Any] = {}  # the running or last self-test
 def _last_total() -> int:
     """Checks in the last run: the yardstick for a real percentage."""
     try:
-        return int(re.search(r"(\d+) checks", REPORT.read_text("utf-8"))[1])
+        return int(re.search(r"(\d+) (?:checks|verificações)", REPORT.read_text("utf-8"))[1])
     except (OSError, TypeError):
         return 0
 
@@ -461,13 +461,13 @@ def selftest() -> str:
             ok = proc.wait() == 0
         except Exception as exc:
             ok = False
-            _test["failed"].append(f"could not run: {exc}")
+            _test["failed"].append(f"não consegui rodar, senhor: {exc}")
         took = time.time() - _test["at"]
         _test.update(state="passed" if ok else "failed", took=took, end=time.time())
         REPORT.parent.mkdir(parents=True, exist_ok=True)
         REPORT.write_text(
-            f"Self test {time.ctime()}: {_test['done']} checks, "
-            f"{len(_test['failed'])} failed, {took:.0f} s\n\n" + "\n".join(lines),
+            f"Autoteste {time.ctime()}: {_test['done']} verificações, "
+            f"{len(_test['failed'])} falharam, {took:.0f} s\n\n" + "\n".join(lines),
             encoding="utf-8",
         )
         _say(test_line())
@@ -475,10 +475,10 @@ def selftest() -> str:
     threading.Thread(target=work, daemon=True, name="self-test").start()
     total = _test["total"]
     return (
-        f"Running my regression checks now, about {total} of them; "
-        "ask me for the progress any time."
+        f"Rodando minhas verificações de regressão agora, senhor, cerca de {total}; "
+        "pergunte o progresso quando quiser."
         if total
-        else "Running my regression checks now; ask me for the progress any time."
+        else "Rodando minhas verificações de regressão agora, senhor; pergunte o progresso quando quiser."
     )
 
 
@@ -488,20 +488,20 @@ def test_line() -> str:
         return ""
     t, done, bad = _test, _test["done"], _test["failed"]
     if t["state"] == "running":
-        pct = f", about {min(99, 100 * done // t['total'])}%" if t["total"] else ""
+        pct = f", cerca de {min(99, 100 * done // t['total'])}%" if t["total"] else ""
         return (
-            f"My self test is running: {done} checks done{pct}, now on "
-            f"{t['section']}, {time.time() - t['at']:.0f} seconds in."
+            f"Meu autoteste está rodando, senhor: {done} verificações feitas{pct}, agora em "
+            f"{t['section']}, {time.time() - t['at']:.0f} segundos."
         )
     if t["state"] == "passed":
         return (
-            f"Self test passed: all {done} checks good in {t['took']:.0f} seconds "
-            "(lint, format, types, imports, and the live server). "
-            "Say show the report to see every check."
+            f"Autoteste passou, senhor: todas as {done} verificações boas em {t['took']:.0f} segundos "
+            "(lint, formato, tipos, imports e o servidor ao vivo). "
+            "Diga mostra o relatório para ver cada verificação."
         )
     return (
-        f"Self test failed: {len(bad)} of {done} checks failed: "
-        f"{'; '.join(bad[:3])}. Say show the report to see every check."
+        f"Autoteste falhou, senhor: {len(bad)} de {done} verificações falharam: "
+        f"{'; '.join(bad[:3])}. Diga mostra o relatório para ver cada verificação."
     )
 
 
@@ -521,16 +521,16 @@ def checklist() -> str:
         pass
     if not groups:
         return (
-            "My self test checks GitHub CI, then lint, formatting, TypeScript types "
-            "and imports, then the live server: health, the HUD, its endpoints, the "
-            "security guards, the brain and the voice. Say run it to start."
+            "Meu autoteste verifica o CI do GitHub, depois lint, formatação, tipos TypeScript "
+            "e imports, depois o servidor ao vivo: saúde, o HUD, seus endpoints, as "
+            "proteções de segurança, o cérebro e a voz, senhor. Diga roda para começar."
         )
     total = sum(len(v) for v in groups.values())
     parts = [f"{k}: {', '.join(v)}" for k, v in groups.items()]
     return (
-        f"I run {total} checks in {len(groups)} groups. "
+        f"Rodo {total} verificações em {len(groups)} grupos, senhor. "
         + ". ".join(parts)
-        + ". Say run the self test to start."
+        + ". Diga roda o autoteste para começar, senhor."
     )
 
 
@@ -545,38 +545,38 @@ def syscheck() -> str:
 
     st = ultron_brain.machine_stats(sample=0.5)
     items = [
-        ("CPU headroom", 100 - st["cpu"], f"{st['cpu']:.0f}% busy"),
+        ("folga de CPU", 100 - st["cpu"], f"{st['cpu']:.0f}% ocupado"),
         (
-            "Memory free",
+            "memória livre",
             100 - 100 * st["ram_used"] / st["ram_total"],
-            f"{st['ram_used']} of {st['ram_total']} GB used",
+            f"{st['ram_used']} de {st['ram_total']} GB usados",
         ),
     ]
     if gpu := st.get("gpu"):
-        items.append(("GPU headroom", 100 - gpu["util"], f"{gpu['util']:.0f}% busy"))
+        items.append(("folga de GPU", 100 - gpu["util"], f"{gpu['util']:.0f}% ocupado"))
         items.append(
             (
-                "GPU mem free",
+                "memória de GPU livre",
                 100 - 100 * gpu["vram_used"] / gpu["vram_total"],
-                f"{gpu['vram_used']} of {gpu['vram_total']} GB used",
+                f"{gpu['vram_used']} de {gpu['vram_total']} GB usados",
             )
         )
     disk = psutil.disk_usage(Path.home().anchor)
-    items.append(("Disk free", 100 - disk.percent, f"{disk.free / 2**30:.0f} GB free"))
+    items.append(("disco livre", 100 - disk.percent, f"{disk.free / 2**30:.0f} GB livres"))
     if (bat := psutil.sensors_battery()) is not None:
-        items.append(("Battery", bat.percent, "charging" if bat.power_plugged else ""))
+        items.append(("bateria", bat.percent, "carregando" if bat.power_plugged else ""))
     try:  # the cloud brain's gateway answers
         import httpx
 
         if httpx.get(f"{OMNIROUTE}/v1/models", timeout=3).status_code >= 500:
             raise RuntimeError  # any answer (even 401: needs a key) means it's up
-        items.append(("Brain link", 100, "OmniRoute up"))
+        items.append(("ligação do cérebro", 100, "OmniRoute no ar"))
     except Exception:
-        items.append(("Brain link", 0, "OmniRoute down: local fallback"))
+        items.append(("ligação do cérebro", 0, "OmniRoute fora: reserva local"))
     if ms := st["reply_ms"]:
         items.append(
             (
-                "Brain speed",
+                "velocidade do cérebro",
                 max(0, min(100, 100 - (ms - 1500) / 100)),
                 f"{ms / 1000:.1f} s",
             )
@@ -585,7 +585,7 @@ def syscheck() -> str:
         ok = sum(c["ok"] for c in _test.get("checks", [])) or (
             _test["done"] - len(_test["failed"])
         )
-        items.append(("Self test", 100 * ok / _test["done"], _test["state"]))
+        items.append(("autoteste", 100 * ok / _test["done"], _test["state"]))
     scored = [
         {"name": n, "score": round(max(0, min(100, v))), "detail": d}
         for n, v, d in items
@@ -595,13 +595,13 @@ def syscheck() -> str:
     _health.update(score=overall, items=scored, at=time.time())
     weak = min(scored, key=lambda i: i["score"])
     return (
-        f"System check: {overall}% healthy across {len(scored)} checks. "
+        f"Verificação do sistema, senhor: {overall}% saudável em {len(scored)} verificações. "
         + (
-            f"Weakest is {weak['name'].lower()} at {weak['score']}%, {weak['detail']}."
+            f"O ponto mais fraco é {weak['name'].lower()}, com {weak['score']}%, {weak['detail']}, senhor."
             if weak["score"] < 60
-            else "Everything looks good."
+            else "Tudo parece bem, senhor."
         )
-        + " The details are on the System panel."
+        + " Os detalhes estão no painel Sistema, senhor."
     )
 
 
@@ -610,7 +610,7 @@ def activity() -> str:
     parts = []
     if _job.get("state"):
         parts.append(
-            f"Self-dev job '{_job.get('request', '')[:80]}' is {_job['state']}"
+            f"Tarefa de auto-desenvolvimento '{_job.get('request', '')[:80]}' está {_job['state']}, senhor"
             + (f" ({_job['error']})" if _job.get("error") else "")
             + "."
         )
@@ -654,8 +654,8 @@ def run(name: str, args: dict[str, Any], said: str) -> str:
         return syscheck()
     if action == "report" and REPORT.exists():
         open_path(REPORT)  # our own report file, in the default text viewer
-        return test_line() or "Opened my last self-test report."
-    return activity() or "Nothing is running right now."
+        return test_line() or "Abri meu último relatório de autoteste, senhor."
+    return activity() or "Nada está rodando agora, senhor."
 
 
 _load()

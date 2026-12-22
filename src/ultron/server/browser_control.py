@@ -332,10 +332,10 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
         url = raw if raw.startswith(("http://", "https://")) else f"https://{raw}"
         host = urlparse(url).hostname or ""
         if urlparse(url).scheme not in ("http", "https") or not host:
-            return "That isn't a web address I can open."
+            return "Isso não é um endereço da web que eu consiga abrir, senhor."
         if not _named_by_user(host, said):
             return {
-                "confirm": f"I'd like to open {host} in the Ultron browser. Say yes to open it, or cancel.",
+                "confirm": f"I'd like to open {host} in the Ultron browser. Diga sim para open it, ou cancele.",
                 "action": "browser_goto",
                 "args": {"url": url},
             }
@@ -368,11 +368,11 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
     if name == "browser_click":
         target = str(args.get("text", "")).strip()[:100]
         if not target:
-            return "What should I click?"
+            return "No que devo clicar, senhor?"
         if _RISKY_CLICK.search(target):
             return {
-                "confirm": f"I'm about to click “{target}” in the Ultron browser. That may buy, send, submit or "
-                "change something. Say yes to click it, or cancel.",
+                "confirm": f"Vou click “{target}” in the Ultron browser. That may buy, send, submit or "
+                "change something. Diga sim para click it, ou cancele.",
                 "action": "browser_click",
                 "args": {"text": target},
             }
@@ -384,7 +384,7 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
             str(args.get("text", ""))[:2000],
         )
         if re.search(r"pass(word|code)|\bpin\b|otp|cvv|card number", field, re.I):
-            return "I don't type passwords, PINs, codes or card numbers. Please type that yourself in the Ultron browser."
+            return "Não digito senhas, PINs, códigos nem números de cartão, senhor. Digite isso o senhor mesmo no navegador do Ultron, por favor."
 
         def type_(w: _Worker) -> str:
             page = w._page()
@@ -401,15 +401,15 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
                     loc = cand.first
                     break
             if loc is None:
-                return f"I couldn't find a field called {field} on this page."
+                return f"Não consegui encontrar um campo chamado {field} nesta página, senhor."
             if (loc.get_attribute("type") or "").lower() == "password" or re.search(
                 r"pass(word|code)|\bpin\b|otp|cvv", field, re.I
             ):
-                return "I don't type passwords, PINs or codes. Please type that one yourself in the Ultron browser."
+                return "Não digito senhas, PINs nem códigos, senhor. Digite esse o senhor mesmo no navegador do Ultron, por favor."
             loc.fill(text)
             if args.get("press_enter"):
                 loc.press("Enter")
-            return f"Typed into {field}."
+            return f"Digitei em {field}, senhor."
 
         return _w().call(type_)
 
@@ -418,7 +418,7 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
         if key == "f12":
             return execute("browser_devtools", {})
         if key not in _KEYS:
-            return f"I can press {', '.join(sorted(_KEYS))}."
+            return f"Consigo apertar {', '.join(sorted(_KEYS))}, senhor."
         canon = {
             "pagedown": "PageDown",
             "pageup": "PageUp",
@@ -428,13 +428,13 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
             "arrowright": "ArrowRight",
         }.get(key, key.capitalize())
         return _w().call(
-            lambda w: (w._page().keyboard.press(canon), f"Pressed {canon}.")[1]
+            lambda w: (w._page().keyboard.press(canon), f"Apertei {canon}, senhor.")[1]
         )
 
     if name == "browser_devtools":
         return execute("browser_devtools", {})
 
-    return f"Unknown browser tool {name}"
+    return f"Não conheço a ferramenta de navegador {name}, senhor."
 
 
 def execute(action: str, args: dict[str, Any]) -> str:
@@ -444,7 +444,7 @@ def execute(action: str, args: dict[str, Any]) -> str:
             page = w._page()
             page.goto(args["url"], wait_until="domcontentloaded", timeout=30000)
             page.bring_to_front()
-            return f"Opened {page.title() or urlparse(args['url']).hostname} in the Ultron browser."
+            return f"Abri {page.title() or urlparse(args['url']).hostname} no navegador do Ultron, senhor."
 
         return _w().call(go)
 
@@ -454,10 +454,10 @@ def execute(action: str, args: dict[str, Any]) -> str:
             page = w._page()
             loc = _locate(page, args["text"])
             if loc is None:
-                return f"I couldn't find “{args['text']}” on this page."
+                return f"Não consegui encontrar “{args['text']}” nesta página, senhor."
             loc.click(timeout=10000)
             page.wait_for_load_state("domcontentloaded", timeout=15000)
-            return f"Clicked “{args['text']}”. Now on: {page.title()}."
+            return f"Cliquei em “{args['text']}”, senhor. Agora estou em: {page.title()}."
 
         return _w().call(click)
 
@@ -468,11 +468,13 @@ def execute(action: str, args: dict[str, Any]) -> str:
         # second would close DevTools again. Ignore repeats within 3 s.
         global _last_f12
         if time.monotonic() - _last_f12 < 3:
-            return "Developer tools are already open in the Ultron browser."
+            return "As ferramentas de desenvolvedor já estão abertas no navegador do Ultron, senhor."
         _last_f12 = time.monotonic()
         from ultron.server.ultron_brain import desktop_control_enabled
 
-        if desktop_control_enabled():
+        import sys
+
+        if desktop_control_enabled() and sys.platform == "win32":
             # Real F12: bring the Ultron Edge to the front and press F12 at the OS
             # level (instant, keeps the page and its state).
             from ultron.server import desktop_control
@@ -482,7 +484,7 @@ def execute(action: str, args: dict[str, Any]) -> str:
             if hwnd and desktop_control.focus(hwnd):
                 desktop_control.press("f12")
                 _confirm_f12_prompt()
-                return "Pressed F12: developer tools toggled in the Ultron browser."
+                return "Apertei F12, senhor: alternei as ferramentas de desenvolvedor no navegador do Ultron."
         # Desktop control off (ULTRON_DISABLE_DESKTOP_CONTROL), or Windows refused
         # focus: relaunch with DevTools on through Playwright, open tabs restored.
         # No OS-level input on this path (issue #30).
@@ -507,7 +509,7 @@ def execute(action: str, args: dict[str, Any]) -> str:
             first_page = w._page(devtools=True)
             if was_devtools_alive:
                 first_page.bring_to_front()
-                return "Developer tools are open in the Ultron browser."
+                return "As ferramentas de desenvolvedor estão abertas no navegador do Ultron, senhor."
 
             restored = [first_page]
             if open_urls:
@@ -525,8 +527,8 @@ def execute(action: str, args: dict[str, Any]) -> str:
                 )
                 w._active = target
                 target.bring_to_front()
-            return "Developer tools are open in the Ultron browser."
+            return "As ferramentas de desenvolvedor estão abertas no navegador do Ultron, senhor."
 
         return _w().call(dev, timeout=90)
 
-    return f"Unknown browser action {action}"
+    return f"Não conheço a ação de navegador {action}, senhor."

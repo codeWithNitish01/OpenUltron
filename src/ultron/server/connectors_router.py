@@ -210,7 +210,7 @@ def create_connectors_router():
         if provider is None:
             raise HTTPException(
                 status_code=400,
-                detail=f"No OAuth provider configured for '{connector_id}'",
+                detail=f"Nenhum provedor OAuth configurado para '{connector_id}', senhor.",
             )
 
         client_id, client_secret = raw.split(":", 1)
@@ -220,8 +220,8 @@ def create_connectors_router():
             raise HTTPException(
                 status_code=400,
                 detail=(
-                    "Malformed credentials — expected 'CLIENT_ID:CLIENT_SECRET'. "
-                    f"Create an OAuth client at: {provider.setup_url}"
+                    "Credenciais malformadas, senhor — esperado 'CLIENT_ID:CLIENT_SECRET'. "
+                    f"Crie um cliente OAuth em: {provider.setup_url}"
                 ),
             )
 
@@ -274,8 +274,8 @@ def create_connectors_router():
             raise HTTPException(
                 status_code=409,
                 detail=(
-                    f"Sync for '{connector_id}' is still stopping; "
-                    "retry disconnect before reconnecting or syncing"
+                    f"A sincronização de '{connector_id}' ainda está parando, senhor; "
+                    "tente desconectar de novo antes de reconectar ou sincronizar"
                 ),
             )
 
@@ -310,13 +310,13 @@ def create_connectors_router():
     def _translate_sync_error(raw: str) -> str:
         """Map common backend exceptions to a short user-facing message."""
         if "401" in raw or "Unauthorized" in raw:
-            return "Authentication failed — credentials may have expired."
+            return "Autenticação falhou, senhor — as credenciais podem ter expirado."
         if "429" in raw or "Too Many Requests" in raw or "rate limited" in raw.lower():
-            return "Rate limited — wait a minute and try again."
+            return "Limite de taxa atingido, senhor — espere um minuto e tente de novo."
         if "403" in raw or "Forbidden" in raw:
-            return "Permission denied — check API scopes."
+            return "Permissão negada, senhor — confira os escopos da API."
         if "timeout" in raw.lower():
-            return "Connection timed out."
+            return "A conexão expirou, senhor."
         return raw
 
     @_serialized_sync
@@ -456,7 +456,7 @@ def create_connectors_router():
         if not ConnectorRegistry.contains(connector_id):
             raise HTTPException(
                 status_code=404,
-                detail=f"Connector '{connector_id}' not found",
+                detail=f"Conector '{connector_id}' não encontrado, senhor.",
             )
         instance = _get_or_create(connector_id)
 
@@ -513,7 +513,7 @@ def create_connectors_router():
         if not ConnectorRegistry.contains(connector_id):
             raise HTTPException(
                 status_code=404,
-                detail=f"Connector '{connector_id}' not found",
+                detail=f"Conector '{connector_id}' não encontrado, senhor.",
             )
         _reject_pending_disconnect(connector_id)
         instance = _get_or_create(connector_id)
@@ -588,7 +588,7 @@ def create_connectors_router():
 
             elif connector_id in {"github_notifications", "oura"}:
                 if not req.token:
-                    raise HTTPException(status_code=400, detail="A token is required")
+                    raise HTTPException(status_code=400, detail="Um token é obrigatório, senhor.")
                 # These token connectors persist their credentials themselves;
                 # they intentionally do not expose the OAuth-only ``_token``
                 # attribute or ``handle_callback`` hook.
@@ -597,12 +597,12 @@ def create_connectors_router():
             elif connector_id == "weather":
                 if not req.token:
                     raise HTTPException(
-                        status_code=400, detail="An OpenWeather API key is required"
+                        status_code=400, detail="Uma chave de API do OpenWeather é obrigatória, senhor."
                     )
                 location = (req.config or {}).get("location")
                 if not isinstance(location, str) or not location.strip():
                     raise HTTPException(
-                        status_code=400, detail="A weather location is required"
+                        status_code=400, detail="Um local para o clima é obrigatório, senhor."
                     )
                 instance.configure(api_key=req.token, location=location)
 
@@ -610,7 +610,7 @@ def create_connectors_router():
                 feeds = (req.config or {}).get("feeds")
                 if not isinstance(feeds, list):
                     raise HTTPException(
-                        status_code=400, detail="At least one RSS feed URL is required"
+                        status_code=400, detail="Pelo menos uma URL de feed RSS é obrigatória, senhor."
                     )
                 instance.configure(feeds)
 
@@ -650,7 +650,7 @@ def create_connectors_router():
         if not ConnectorRegistry.contains(connector_id):
             raise HTTPException(
                 status_code=404,
-                detail=f"Connector '{connector_id}' not found",
+                detail=f"Conector '{connector_id}' não encontrado, senhor.",
             )
         instance = _get_or_create(connector_id)
         with _sync_lock:
@@ -673,8 +673,8 @@ def create_connectors_router():
             raise HTTPException(
                 status_code=409,
                 detail=(
-                    f"Sync for '{connector_id}' is still stopping; "
-                    "indexed content was not purged"
+                    f"A sincronização de '{connector_id}' ainda está parando, senhor; "
+                    "o conteúdo indexado não foi apagado"
                 ),
             )
 
@@ -726,7 +726,7 @@ def create_connectors_router():
             logger.exception("Disconnect cleanup failed for %s", connector_id)
             raise HTTPException(
                 status_code=500,
-                detail=f"Disconnected, but indexed-data cleanup failed: {exc}",
+                detail=f"Desconectado, senhor, mas a limpeza dos dados indexados falhou: {exc}",
             )
 
         with _sync_lock:
@@ -755,18 +755,18 @@ def create_connectors_router():
 
         _ensure_connectors_registered()
         if not ConnectorRegistry.contains(connector_id):
-            raise HTTPException(404, f"Connector '{connector_id}' not found")
+            raise HTTPException(404, f"Conector '{connector_id}' não encontrado, senhor.")
 
         provider = get_provider_for_connector(connector_id)
         if not provider:
-            raise HTTPException(400, f"No OAuth provider for '{connector_id}'")
+            raise HTTPException(400, f"Nenhum provedor OAuth para '{connector_id}', senhor.")
 
         creds = get_client_credentials(provider)
         if not creds:
             raise HTTPException(
                 400,
-                f"No client credentials configured for {provider.display_name}. "
-                f"Set up at: {provider.setup_url}",
+                f"Nenhuma credencial de cliente configurada para {provider.display_name}, senhor. "
+                f"Configure em: {provider.setup_url}",
             )
 
         client_id, _ = creds
@@ -816,7 +816,7 @@ def create_connectors_router():
             return HTMLResponse(
                 content=(
                     f"<html><body style='{_style}'>"
-                    f"<h2 style='color:#ef4444'>Authorization Failed</h2>"
+                    f"<h2 style='color:#ef4444'>Autorização falhou, senhor</h2>"
                     f"<p>{error}</p>"
                     "<script>setTimeout(()=>window.close(),3000)</script>"
                     "</body></html>"
@@ -825,15 +825,15 @@ def create_connectors_router():
             )
 
         if not code:
-            raise HTTPException(400, "Missing authorization code")
+            raise HTTPException(400, "Falta o código de autorização, senhor.")
 
         provider = get_provider_for_connector(connector_id)
         if not provider:
-            raise HTTPException(400, f"No OAuth provider for '{connector_id}'")
+            raise HTTPException(400, f"Nenhum provedor OAuth para '{connector_id}', senhor.")
 
         creds = get_client_credentials(provider)
         if not creds:
-            raise HTTPException(400, "No client credentials configured")
+            raise HTTPException(400, "Nenhuma credencial de cliente configurada, senhor.")
 
         client_id, client_secret = creds
         base_url = str(request.base_url).rstrip("/")
@@ -849,7 +849,7 @@ def create_connectors_router():
             return HTMLResponse(
                 content=(
                     f"<html><body style='{_style}'>"
-                    f"<h2 style='color:#ef4444'>Token Exchange Failed</h2>"
+                    f"<h2 style='color:#ef4444'>Troca de token falhou, senhor</h2>"
                     f"<p>{exc}</p>"
                     "</body></html>"
                 ),
@@ -875,8 +875,8 @@ def create_connectors_router():
         return HTMLResponse(
             content=(
                 f"<html><body style='{_style}'>"
-                "<h2 style='color:#22c55e'>Connected!</h2>"
-                "<p>You can close this tab and return to Ultron.</p>"
+                "<h2 style='color:#22c55e'>Conectado, senhor!</h2>"
+                "<p>O senhor pode fechar esta aba e voltar ao Ultron.</p>"
                 "<script>setTimeout(()=>window.close(),2000)</script>"
                 "</body></html>"
             )
@@ -890,14 +890,14 @@ def create_connectors_router():
         if not ConnectorRegistry.contains(connector_id):
             raise HTTPException(
                 status_code=404,
-                detail=f"Connector '{connector_id}' not found",
+                detail=f"Conector '{connector_id}' não encontrado, senhor.",
             )
         inst = _get_or_create(connector_id)
         _reject_pending_disconnect(connector_id)
         if not inst.is_connected():
             raise HTTPException(
                 status_code=400,
-                detail=f"Connector '{connector_id}' is not connected",
+                detail=f"Conector '{connector_id}' não está conectado, senhor.",
             )
         status = _start_sync(connector_id, inst)
         return {"connector_id": connector_id, "status": status}
@@ -909,7 +909,7 @@ def create_connectors_router():
         if not ConnectorRegistry.contains(connector_id):
             raise HTTPException(
                 status_code=404,
-                detail=f"Connector '{connector_id}' not found",
+                detail=f"Conector '{connector_id}' não encontrado, senhor.",
             )
         instance = _get_or_create(connector_id)
         try:

@@ -59,7 +59,7 @@ async def approve_action(action_id: str) -> Dict[str, Any]:
     store = _get_store()
     action = store.get_action(action_id)
     if action is None:
-        raise HTTPException(status_code=404, detail="Action not found")
+        raise HTTPException(status_code=404, detail="Ação não encontrada, senhor.")
     store.update_status(action_id, STATUS_APPROVED)
     logger.info("Action %s approved via UI", action_id)
     return {"status": "approved", "id": action_id}
@@ -70,7 +70,7 @@ async def deny_action(action_id: str) -> Dict[str, Any]:
     store = _get_store()
     action = store.get_action(action_id)
     if action is None:
-        raise HTTPException(status_code=404, detail="Action not found")
+        raise HTTPException(status_code=404, detail="Ação não encontrada, senhor.")
     store.update_status(action_id, STATUS_DENIED)
     logger.info("Action %s denied via UI", action_id)
     return {"status": "denied", "id": action_id}
