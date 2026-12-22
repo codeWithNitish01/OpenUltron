@@ -10,6 +10,14 @@
     <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
     <uses-feature android:name="android.hardware.camera.any" android:required="false" />
 
+    <!-- "Hey Ultron" (WakeService.kt), off until you switch it on: notifications are asked for then,
+         and "Display over other apps" only if you want Ultron to open by itself when you call. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+
     <!-- Android 11+ hides other apps: let VoicePlugin find the speech services. -->
     <queries>
         <intent><action android:name="android.speech.RecognitionService" /></intent>
@@ -41,6 +49,18 @@
                 <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Hears "Hey Ultron", in its own process: closing Ultron doesn't end it, and Ultron needn't stay in memory. -->
+        <service
+            android:name=".WakeService"
+            android:exported="false"
+            android:foregroundServiceType="microphone"
+            android:process=":wake" />
+        <!-- How it opens Ultron. Not exported, so no other app can make Ultron start listening. -->
+        <activity-alias
+            android:name=".Called"
+            android:exported="false"
+            android:targetActivity=".MainActivity" />
 
         <!-- Pilot: off until you switch it on in Android's Accessibility settings. Only Android can start it. -->
         <service
