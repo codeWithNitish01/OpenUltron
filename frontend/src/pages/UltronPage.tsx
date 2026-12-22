@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type React from 'react';
 import { useNavigate } from 'react-router';
-import { ChevronDown, Crosshair, Eye, History, Mic, MicOff, Send, Settings2, Square, X } from 'lucide-react';
+import { ChevronDown, Crosshair, Eye, History, LayoutGrid, Mic, MicOff, Send, Settings2, Square, X } from 'lucide-react';
 import { authHeaders, synthesizeSpeech, transcribeAudio } from '../lib/api';
 import { cameraCommand, checkLink, fetchHistory, hub, isSynced, listenOnce, loadLink, logTurn, onPhone, saveLink, speakNative, stopNative, type Cam, type PhoneLink } from '../lib/phone';
 import { drawSphere, fire, makeMesh } from '../lib/neuralSphere';
@@ -404,6 +404,39 @@ export function UltronPage() {
     };
   }, [relink]);
   const [draft, setDraft] = useState('');
+  // Tool menu in the chat bar: opened by its button, or by typing "/" followed by a filter.
+  const [tools, setTools] = useState<{ name: string; description: string; group: string; on: boolean }[]>([]);
+  const [toolMenu, setToolMenu] = useState(false);
+  const toolsOpen = toolMenu || draft.startsWith('/');
+  const toolFilter = draft.startsWith('/') ? draft.slice(1).trim().toLowerCase() : '';
+  const shownTools = tools.filter((t) => `${t.name} ${t.description}`.toLowerCase().includes(toolFilter));
+  const loadTools = useCallback(() => {
+    fetch(hub() + '/v1/ultron/tools', { headers: authHeaders() })
+      .then((r) => (r.ok ? r.json() : []))
+      .then(setTools)
+      .catch(() => setTools([]));
+  }, []);
+  useEffect(() => {
+    if (toolsOpen) loadTools();
+  }, [toolsOpen, loadTools]);
+  // The box shows what the server has: a refused or failed switch is read back.
+  const switchTool = (name: string, on: boolean) => {
+    setTools((all) => all.map((t) => (t.name === name ? { ...t, on } : t)));
+    fetch(hub() + '/v1/ultron/tools', {
+      method: 'POST',
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ name, on }),
+    })
+      .then((r) => {
+        if (!r.ok) loadTools();
+      })
+      .catch(loadTools);
+  };
+  const pickTool = (name: string) => {
+    setDraft(`${name.replace(/_/g, ' ')}: `);
+    setToolMenu(false);
+    document.getElementById('jv-input')?.focus();
+  };
   // Owner lock: when on, only this window can change or restart Ultron.
   const [locked, setLocked] = useState(() => !!localStorage.getItem('ultron.owner'));
   const toggleOwner = useCallback((on: boolean) => {
@@ -1334,8 +1367,9 @@ export function UltronPage() {
   const sendTyped = (e: React.FormEvent) => {
     e.preventDefault();
     const t = draft.trim();
-    if (!t) return;
+    if (!t || t.startsWith('/')) return; // "/" only filters the tool menu
     setDraft('');
+    setToolMenu(false);
     ask(t);
   };
   const savePhoneLink = (l: PhoneLink) => {
@@ -1357,12 +1391,15 @@ export function UltronPage() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const typing = (e.target as HTMLElement)?.closest('input, textarea, select');
+      const typing = (e.target as HTMLElement)?.closest('input, textarea, select, .jv-tools, .jv-toolbtn');
       if (e.code === 'Space' && !typing) {
         e.preventDefault();
         onCore();
       } else if (e.key === 'Escape') {
-        if (showSettings) setShowSettings(false);
+        if (toolsOpen) {
+          setToolMenu(false);
+          if (draft.startsWith('/')) setDraft('');
+        } else if (showSettings) setShowSettings(false);
         else if (actions) setActions(null);
         else {
           shutdown();
@@ -1372,7 +1409,7 @@ export function UltronPage() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [actions, navigate, onCore, showSettings, shutdown]);
+  }, [actions, draft, navigate, onCore, showSettings, shutdown, toolsOpen]);
 
   useEffect(() => () => shutdown(), [shutdown]);
   // The setup's sentences start with "Ultron": don't answer them.
@@ -1937,6 +1974,30 @@ export function UltronPage() {
         <button type="button" className={`jv-mic ${listening ? 'on' : ''}`} onClick={onCore} aria-label={listening ? 'Stop listening' : 'Start listening'}>
           {phase === 'speaking' || phase === 'thinking' ? <Square size={18} /> : listening ? <Mic size={20} /> : <MicOff size={20} />}
         </button>
+        <button type="button" className="jv-icon jv-toolbtn" onClick={() => setToolMenu((o) => !o)} aria-label="Tools" aria-expanded={toolsOpen}>
+          <LayoutGrid size={18} />
+        </button>
+        {toolsOpen && (
+          <div className="jv-tools" role="group" aria-label="Tools">
+            {shownTools.length === 0 && <p>No matching tool.</p>}
+            {[...new Set(shownTools.map((t) => t.group))].map((group) => (
+              <section key={group}>
+                <h3>{group.replace(/_tools$|_control$/, '').replace(/_/g, ' ')}</h3>
+                {shownTools
+                  .filter((t) => t.group === group)
+                  .map((t) => (
+                    <div key={t.name} className={t.on ? '' : 'off'}>
+                      <button type="button" onClick={() => pickTool(t.name)} disabled={!t.on} title={t.description}>
+                        <b>{t.name.replace(/_/g, ' ')}</b>
+                        <span>{t.description}</span>
+                      </button>
+                      <input type="checkbox" checked={t.on} onChange={(e) => switchTool(t.name, e.target.checked)} aria-label={`Enable ${t.name}`} />
+                    </div>
+                  ))}
+              </section>
+            ))}
+          </div>
+        )}
         <label className="sr-only" htmlFor="jv-input">Message Ultron</label>
         <input id="jv-input" value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="Type a command…" autoComplete="off" />
         <button type="submit" className="jv-icon" aria-label="Send" disabled={!draft.trim()}>
@@ -2567,6 +2628,15 @@ const CSS = `
 .jv-dot{width:8px;height:8px;border-radius:50%;background:var(--acc);box-shadow:0 0 10px var(--acc)}
 .jv-listening .jv-dot,.jv-speaking .jv-dot{animation:jv-blink 1.2s ease-in-out infinite}
 .jv-bar{position:relative;display:flex;gap:10px;align-items:center;width:min(760px,calc(100% - 32px));margin:0 auto 22px;padding:8px;border:1px solid var(--line);border-radius:16px;background:var(--panel);backdrop-filter:blur(6px)}
+.jv-tools{position:absolute;bottom:calc(100% + 8px);left:0;right:0;max-height:min(420px,50vh);overflow-y:auto;padding:10px 14px;border:1px solid var(--line);border-radius:14px;background:#061118;z-index:9;text-align:left}
+.jv-tools h3{margin:10px 0 4px;font-size:11px;letter-spacing:.2em;text-transform:uppercase;color:var(--acc)}
+.jv-tools section>div{display:flex;align-items:center;gap:10px}
+.jv-tools section>div>button{flex:1;min-width:0;display:flex;gap:10px;align-items:baseline;padding:6px 4px;border:0;background:transparent;color:var(--text);text-align:left;cursor:pointer}
+.jv-tools section>div>button:hover:not(:disabled),.jv-tools section>div>button:focus-visible{background:var(--panel)}
+.jv-tools b{flex:none;font-size:13px}
+.jv-tools span{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:12px;color:var(--muted)}
+.jv-tools .off{opacity:.45}
+.jv-tools input[type=checkbox]{flex:none;width:16px;height:16px}
 .jv-bar input{flex:1;min-width:0;height:44px;padding:0 12px;border:0;background:transparent;color:var(--text);font:16px/1 inherit}
 .jv-bar input::placeholder{color:var(--muted)}
 .jv-bar input:focus-visible{outline:none}
