@@ -62,3 +62,14 @@ def test_the_hindi_voice_and_detection_come_from_the_pack():
     assert ultron_voice.is_hindi("नमस्ते सर")
     assert ultron_voice.is_hindi("Haan, sir, Vishal sir ne kiya hai. Koi aur baat?")
     assert not ultron_voice.is_hindi("Open my email and read the latest message.")
+
+
+@pytest.mark.parametrize(
+    "tool, args, refusal",
+    [
+        ("forget", {"fact": "x"}, "Only forget things when the user asks."),
+        ("set_reminder", {"text": "x"}, "Only set reminders the user asked for."),
+    ],
+)
+def test_the_tools_check_the_words_from_the_packs(tool, args, refusal):
+    assert assistant_tools.run(tool, args, said="open my mail") == refusal
