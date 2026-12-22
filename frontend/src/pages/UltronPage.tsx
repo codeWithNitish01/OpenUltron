@@ -16,6 +16,8 @@ import { UltronTour, VOICE } from '../components/UltronTour';
 import { PhoneHud, useBack, type Sheet } from '../components/PhoneHud';
 import { LinkQr, PhoneLinkSettings, PhoneScan } from '../components/PhoneLink';
 import { PhoneSetup, type SetupStep } from '../components/PhoneSetup';
+import { PhoneWake } from '../components/PhoneWake';
+import { onCalled, wakeBusy } from '../lib/wake';
 import { answer, cloudNames, forgetPcKeys, gemmaState, pcKeys, routes as phoneRoutes, warmGemma, why } from '../lib/brain';
 import { hydrateVault } from '../lib/vault';
 import { parseCommand, runCommand } from '../lib/commands';
@@ -484,6 +486,7 @@ export function UltronPage() {
   const ctxRef = useRef<AudioContext | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const phoneEarsRef = useRef(false); // Android: mic on (the phone's own recognizer)
+  const silencesRef = useRef(-1); // Android, called by "Hey Ultron": silences in a row. -1: you tapped
   const resumeRef = useRef<() => void>(() => {});
   const micAnalyserRef = useRef<AnalyserNode | null>(null);
   const pcmRef = useRef<Ring | null>(null); // the last 20 s of mic audio, for the voice check
@@ -790,7 +793,12 @@ export function UltronPage() {
       void listenOnce(settingsRef.current.lang).then(
         (said) => {
           if (!phoneEarsRef.current || phaseRef.current !== 'listening') return;
-          if (!said) return resumeRef.current();
+          if (!said) {
+            // Called by name: nobody is there to tap the microphone off again, so two silences do.
+            if (silencesRef.current >= 0 && ++silencesRef.current > 1) phoneEarsRef.current = false;
+            return resumeRef.current();
+          }
+          if (silencesRef.current > 0) silencesRef.current = 0;
           // The phone's recognizer gives no audio to check: refused while a yes is pending (#81).
           void checkNoAudio().then((v) => {
             if (v.owner) return heardRef.current(said);
@@ -1320,11 +1328,49 @@ export function UltronPage() {
       resume();
     } else if (onPhone()) {
       phoneEarsRef.current = !phoneEarsRef.current;
+      silencesRef.current = -1;
       if (!phoneEarsRef.current) stopNative();
       resume();
     } else if (streamRef.current) stopMic();
     else void startMic();
   }, [interrupt, resume, startMic, stopMic]);
+
+  // Android: someone said "Hey Ultron" (WakeService.kt), maybe with Ultron closed until now.
+  const calledRef = useRef(() => {});
+  calledRef.current = () => {
+    if (scan || setup) return; // in the middle of setting it up
+    setShowSettings(false);
+    setSheet(null);
+    setPilotCard(null);
+    if (phaseRef.current === 'listening') return;
+    interrupt();
+    phoneEarsRef.current = true;
+    silencesRef.current = 0;
+    resume();
+  };
+  useEffect(() => {
+    if (onPhone()) onCalled(() => calledRef.current());
+  }, []);
+  useEffect(() => {
+    if (!onPhone()) return;
+    wakeBusy(phase !== 'idle');
+    if (phase === 'idle') return;
+    const again = setInterval(() => wakeBusy(true), 45_000); // it forgets after two minutes
+    return () => clearInterval(again);
+  }, [phase]);
+  // "Hey Ultron" lets Android's recognizer work in the background too: end that when you leave.
+  useEffect(() => {
+    if (!onPhone()) return;
+    const left = () => {
+      if (!document.hidden || !phoneEarsRef.current || flyingRef.current) return;
+      phoneEarsRef.current = false;
+      if (phaseRef.current !== 'listening') return; // an answer may finish
+      stopNative();
+      go('idle');
+    };
+    document.addEventListener('visibilitychange', left);
+    return () => document.removeEventListener('visibilitychange', left);
+  }, [go]);
 
   const ask = (t: string) => {
     interrupt();
@@ -2071,6 +2117,7 @@ export function UltronPage() {
                 onSetup={() => setSetup('start')}
                 onForget={() => (forgetPcKeys(), savePhoneLink({ ...phoneLink, address: '', key: '', standalone: true, paid: '' }))} />
             )}
+            {onPhone() && <PhoneWake />}
             <fieldset>
               <legend>Theme</legend>
               <div className="jv-swatches">
