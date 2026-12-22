@@ -787,7 +787,7 @@ async def _handle_agent_stream(
                 choices=[
                     StreamChoice(
                         delta=DeltaMessage(
-                            content=f"Sorry, an error occurred: {exc}",
+                            content=f"Desculpe, senhor, ocorreu um erro: {exc}",
                         ),
                         finish_reason="stop",
                     )
@@ -925,7 +925,7 @@ async def _handle_stream_tools(
                 choices=[
                     StreamChoice(
                         delta=DeltaMessage(
-                            content=f"\n\nError during generation: {exc}",
+                            content=f"\n\nErro durante a geração, senhor: {exc}",
                         ),
                         finish_reason="stop",
                     )
@@ -1093,7 +1093,7 @@ async def _handle_stream(
                 choices=[
                     StreamChoice(
                         delta=DeltaMessage(
-                            content=f"\n\nError during generation: {exc}",
+                            content=f"\n\nErro durante a geração, senhor: {exc}",
                         ),
                         finish_reason="stop",
                     )
@@ -1222,7 +1222,7 @@ async def pull_model(request: Request):
     body = await request.json()
     model_name = body.get("model", "").strip()
     if not model_name:
-        raise HTTPException(status_code=400, detail="'model' field is required")
+        raise HTTPException(status_code=400, detail="O campo 'model' é obrigatório, senhor.")
 
     engine = request.app.state.engine
     engine_name = getattr(request.app.state, "engine_name", "")
@@ -1230,7 +1230,7 @@ async def pull_model(request: Request):
     if engine_name != "ollama" and getattr(engine, "engine_id", "") != "ollama":
         raise HTTPException(
             status_code=501,
-            detail="Model pulling is only supported with the Ollama engine",
+            detail="Baixar modelo só é suportado com o motor Ollama, senhor.",
         )
 
     import httpx as _httpx
@@ -1244,11 +1244,11 @@ async def pull_model(request: Request):
             )
         resp.raise_for_status()
     except (_httpx.ConnectError, _httpx.TimeoutException) as exc:
-        raise HTTPException(status_code=502, detail=f"Ollama unreachable: {exc}")
+        raise HTTPException(status_code=502, detail=f"Ollama inalcançável, senhor: {exc}")
     except _httpx.HTTPStatusError as exc:
         raise HTTPException(
             status_code=exc.response.status_code,
-            detail=f"Ollama error: {exc.response.text[:300]}",
+            detail=f"Erro do Ollama, senhor: {exc.response.text[:300]}",
         )
 
     return {"status": "ok", "model": model_name}
@@ -1260,7 +1260,7 @@ async def delete_model(model_name: str, request: Request):
     engine = request.app.state.engine
     engine_name = getattr(request.app.state, "engine_name", "")
     if engine_name != "ollama" and getattr(engine, "engine_id", "") != "ollama":
-        raise HTTPException(status_code=501, detail="Only supported with Ollama engine")
+        raise HTTPException(status_code=501, detail="Só suportado com o motor Ollama, senhor.")
 
     import httpx as _httpx
 
@@ -1274,11 +1274,11 @@ async def delete_model(model_name: str, request: Request):
             )
         resp.raise_for_status()
     except (_httpx.ConnectError, _httpx.TimeoutException) as exc:
-        raise HTTPException(status_code=502, detail=f"Ollama unreachable: {exc}")
+        raise HTTPException(status_code=502, detail=f"Ollama inalcançável, senhor: {exc}")
     except _httpx.HTTPStatusError as exc:
         raise HTTPException(
             status_code=exc.response.status_code,
-            detail=f"Ollama error: {exc.response.text[:300]}",
+            detail=f"Erro do Ollama, senhor: {exc.response.text[:300]}",
         )
 
     return {"status": "deleted", "model": model_name}
@@ -1337,7 +1337,7 @@ async def reload_cloud_engine(request: Request):
         if not cloud.health():
             return {
                 "status": "no_cloud",
-                "message": "No cloud models available (check API keys)",
+                "message": "Nenhum modelo na nuvem disponível, senhor (confira as chaves de API)",
             }
     except Exception as exc:
         return {"status": "error", "message": str(exc)}
@@ -1363,7 +1363,7 @@ async def reload_cloud_engine(request: Request):
             request.app.state.engine = new_multi
         request.app.state.engine_name = "multi"
 
-    return {"status": "ok", "message": "Cloud engine reloaded"}
+    return {"status": "ok", "message": "Motor na nuvem recarregado, senhor."}
 
 
 @router.get("/v1/savings")
@@ -1466,7 +1466,7 @@ async def health(request: Request):
     engine = request.app.state.engine
     healthy = engine.health()
     if not healthy:
-        raise HTTPException(status_code=503, detail="Engine unhealthy")
+        raise HTTPException(status_code=503, detail="Motor não está saudável, senhor.")
     return {"status": "ok"}
 
 
@@ -1480,7 +1480,7 @@ async def list_channels(request: Request):
     """List available messaging channels."""
     bridge = getattr(request.app.state, "channel_bridge", None)
     if bridge is None:
-        return {"channels": [], "message": "Channel bridge not configured"}
+        return {"channels": [], "message": "Ponte de canais não configurada, senhor."}
     channels = bridge.list_channels()
     return {"channels": channels, "status": bridge.status().value}
 
@@ -1490,7 +1490,7 @@ async def channel_send(request: Request):
     """Send a message to a channel."""
     bridge = getattr(request.app.state, "channel_bridge", None)
     if bridge is None:
-        raise HTTPException(status_code=503, detail="Channel bridge not configured")
+        raise HTTPException(status_code=503, detail="Ponte de canais não configurada, senhor.")
 
     body = await request.json()
     channel_name = body.get("channel", "")
@@ -1500,12 +1500,12 @@ async def channel_send(request: Request):
     if not channel_name or not content:
         raise HTTPException(
             status_code=400,
-            detail="'channel' and 'content' are required",
+            detail="'channel' e 'content' são obrigatórios, senhor.",
         )
 
     ok = bridge.send(channel_name, content, conversation_id=conversation_id)
     if not ok:
-        raise HTTPException(status_code=502, detail="Failed to send message")
+        raise HTTPException(status_code=502, detail="Não consegui enviar a mensagem, senhor.")
     return {"status": "sent", "channel": channel_name}
 
 

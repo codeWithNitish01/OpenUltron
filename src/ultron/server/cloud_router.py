@@ -175,7 +175,7 @@ async def _stream_openai(
     keys = _load_keys()
     api_key = keys.get(api_key_name, "")
     if not api_key:
-        raise ValueError(f"{api_key_name} not set — add it in the Cloud Models tab")
+        raise ValueError(f"{api_key_name} não definida, senhor — adicione na aba Modelos na Nuvem")
 
     payload = {
         "model": model,
@@ -220,7 +220,7 @@ async def _stream_anthropic(
     keys = _load_keys()
     api_key = keys.get("ANTHROPIC_API_KEY", "")
     if not api_key:
-        raise ValueError("ANTHROPIC_API_KEY not set — add it in the Cloud Models tab")
+        raise ValueError("ANTHROPIC_API_KEY não definida, senhor — adicione na aba Modelos na Nuvem")
 
     system_text, chat_msgs = _to_anthropic_msgs(messages)
     payload: dict[str, Any] = {
@@ -268,7 +268,7 @@ async def _stream_google(
     keys = _load_keys()
     api_key = keys.get("GEMINI_API_KEY") or keys.get("GOOGLE_API_KEY", "")
     if not api_key:
-        raise ValueError("GEMINI_API_KEY not set — add it in the Cloud Models tab")
+        raise ValueError("GEMINI_API_KEY não definida, senhor — adicione na aba Modelos na Nuvem")
 
     contents = _to_google_contents(messages)
     payload: dict[str, Any] = {
@@ -404,7 +404,7 @@ async def stream_cloud(
         api_key = keys.get("OPENROUTER_API_KEY", "")
         if not api_key:
             raise ValueError(
-                "OPENROUTER_API_KEY not set — add it in the Cloud Models tab"
+                "OPENROUTER_API_KEY não definida, senhor — adicione na aba Modelos na Nuvem"
             )
         async for token in _stream_openai(
             _openrouter_model_id(model),
@@ -421,7 +421,7 @@ async def stream_cloud(
         api_key = keys.get("ATLASCLOUD_API_KEY", "")
         if not api_key:
             raise ValueError(
-                "ATLASCLOUD_API_KEY not set — add it in the Cloud Models tab"
+                "ATLASCLOUD_API_KEY não definida, senhor — adicione na aba Modelos na Nuvem"
             )
         async for token in _stream_openai(
             model.removeprefix(_ATLASCLOUD_PREFIX),
@@ -437,7 +437,7 @@ async def stream_cloud(
         keys = _load_keys()
         api_key = keys.get("MINIMAX_API_KEY", "")
         if not api_key:
-            raise ValueError("MINIMAX_API_KEY not set — add it in the Cloud Models tab")
+            raise ValueError("MINIMAX_API_KEY não definida, senhor — adicione na aba Modelos na Nuvem")
         async for token in _stream_openai(
             model,
             messages,
@@ -449,4 +449,4 @@ async def stream_cloud(
             yield token
 
     else:
-        raise ValueError(f"Unknown cloud provider for model: {model!r}")
+        raise ValueError(f"Provedor de nuvem desconhecido para o modelo, senhor: {model!r}")

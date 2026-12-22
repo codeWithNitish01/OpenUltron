@@ -10,8 +10,8 @@ export function Layout() {
   const sidebarOpen = useAppStore((s) => s.sidebarOpen);
   const [apiReachable, setApiReachable] = useState<boolean | null>(null);
 
+  const check = () => checkHealth().then(setApiReachable);
   useEffect(() => {
-    const check = () => checkHealth().then(setApiReachable);
     check();
     const interval = setInterval(check, 30000);
     const onFocus = () => check();
@@ -44,13 +44,20 @@ export function Layout() {
             className="w-1.5 h-1.5 rounded-full shrink-0"
             style={{ background: 'var(--color-error)' }}
           />
-          <span>Cannot reach Ultron backend</span>
+          <span>Não consegui falar com o servidor do Ultron</span>
           <button
-            onClick={() => navigate('/settings')}
+            onClick={check}
             className="text-sm underline cursor-pointer ml-auto shrink-0"
             style={{ color: 'var(--color-accent)' }}
           >
-            Change URL
+            Tentar de novo
+          </button>
+          <button
+            onClick={() => navigate('/settings')}
+            className="text-sm underline cursor-pointer shrink-0"
+            style={{ color: 'var(--color-accent)' }}
+          >
+            Trocar URL
           </button>
         </div>
       )}

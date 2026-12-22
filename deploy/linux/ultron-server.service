@@ -1,0 +1,13 @@
+[Unit]
+Description=OpenUltron server
+After=graphical-session.target
+
+[Service]
+WorkingDirectory=%h/OpenUltron
+# Optional, off by default: uncomment to enable desktop control/Pilot
+#Environment=ULTRON_ENABLE_DESKTOP_CONTROL=1
+ExecStart=%h/OpenUltron/.venv/bin/ultron serve --host 127.0.0.1 --port 8000
+Restart=on-failure
+
+[Install]
+WantedBy=default.target

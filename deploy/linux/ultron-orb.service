@@ -1,0 +1,11 @@
+[Unit]
+Description=OpenUltron orb
+After=graphical-session.target ultron-server.service
+
+[Service]
+WorkingDirectory=%h/OpenUltron
+ExecStart=%h/OpenUltron/.venv/bin/python %h/OpenUltron/orb_linux.py
+Restart=on-failure
+
+[Install]
+WantedBy=default.target

@@ -115,7 +115,7 @@ async def list_agents(request: Request):
         result = _execute_agent_admin_tool(request, AgentListTool(), {})
         _raise_agent_tool_failure(result)
     except ImportError:
-        raise HTTPException(status_code=501, detail="Agent tools not available")
+        raise HTTPException(status_code=501, detail="Ferramentas de agente indisponíveis, senhor.")
 
     registered = []
     try:
@@ -165,7 +165,7 @@ async def create_agent(req: AgentCreateRequest, request: Request):
             "metadata": result.metadata,
         }
     except ImportError:
-        raise HTTPException(status_code=501, detail="Agent tools not available")
+        raise HTTPException(status_code=501, detail="Ferramentas de agente indisponíveis, senhor.")
 
 
 @agents_router.delete("/{agent_id}")
@@ -179,7 +179,7 @@ async def kill_agent(agent_id: str, request: Request):
         _raise_agent_tool_failure(result, not_found=True)
         return {"status": "stopped", "agent_id": agent_id}
     except ImportError:
-        raise HTTPException(status_code=501, detail="Agent tools not available")
+        raise HTTPException(status_code=501, detail="Ferramentas de agente indisponíveis, senhor.")
 
 
 @agents_router.post("/{agent_id}/message")
@@ -197,7 +197,7 @@ async def message_agent(agent_id: str, req: AgentMessageRequest, request: Reques
         _raise_agent_tool_failure(result, not_found=True)
         return {"status": "sent", "content": result.content}
     except ImportError:
-        raise HTTPException(status_code=501, detail="Agent tools not available")
+        raise HTTPException(status_code=501, detail="Ferramentas de agente indisponíveis, senhor.")
 
 
 # ---- Memory routes ----
@@ -241,7 +241,7 @@ def memory_store(req: MemoryStoreRequest, request: Request):
     if backend is None:
         # Memory is intentionally disabled; report it honestly instead of a
         # 200 that silently discards the write (#502).
-        raise HTTPException(status_code=503, detail="Memory is not configured")
+        raise HTTPException(status_code=503, detail="Memória não configurada, senhor.")
     try:
         backend.store(req.content, metadata=req.metadata or {})
         return {"status": "stored"}
@@ -346,7 +346,7 @@ def memory_index(req: MemoryIndexRequest, request: Request):
 
         target = Path(req.path).expanduser().resolve()
         if not target.exists():
-            raise HTTPException(status_code=404, detail=f"Path not found: {req.path}")
+            raise HTTPException(status_code=404, detail=f"Caminho não encontrado, senhor: {req.path}")
 
         # Sandbox: when workspace roots are configured via OPENJARVIS_WORKSPACE
         # (os.pathsep-separated), only allow indexing inside them. This endpoint
@@ -361,17 +361,17 @@ def memory_index(req: MemoryIndexRequest, request: Request):
             if not any(target == root or root in target.parents for root in roots):
                 raise HTTPException(
                     status_code=403,
-                    detail="Path is outside the allowed workspace directories.",
+                    detail="O caminho está fora dos diretórios de trabalho permitidos, senhor.",
                 )
         # Never ingest sensitive files (.env, private keys, credentials, ...).
         if target.is_file() and is_sensitive_file(target):
             raise HTTPException(
-                status_code=403, detail="Refusing to index a sensitive file."
+                status_code=403, detail="Recusando indexar um arquivo sensível, senhor."
             )
 
         backend = _get_memory_backend(request)
         if backend is None:
-            raise HTTPException(status_code=503, detail="Memory is not configured")
+            raise HTTPException(status_code=503, detail="Memória não configurada, senhor.")
 
         chunks = ingest_path(target)
         stored = 0
@@ -388,7 +388,7 @@ def memory_index(req: MemoryIndexRequest, request: Request):
             # so a folder of short notes doesn't look like a successful no-op
             # (#502 follow-up).
             result["note"] = (
-                "no content was indexed — the path contained no readable "
+                "nenhum conteúdo foi indexado, senhor — o caminho não tinha documentos legíveis "
                 "documents with indexable text"
             )
         return result
@@ -445,10 +445,10 @@ async def get_trace(trace_id: str, request: Request):
     try:
         store = getattr(request.app.state, "trace_store", None)
         if store is None:
-            raise HTTPException(status_code=404, detail="Trace not found")
+            raise HTTPException(status_code=404, detail="Rastro não encontrado, senhor.")
         trace = store.get(trace_id)
         if trace is None:
-            raise HTTPException(status_code=404, detail="Trace not found")
+            raise HTTPException(status_code=404, detail="Rastro não encontrado, senhor.")
         return _serialise_trace(trace)
     except HTTPException:
         raise
@@ -572,7 +572,7 @@ async def install_skill(request: Request):
     """Install a skill (placeholder)."""
     return {
         "status": "not_implemented",
-        "message": "Use TOML files in ~/.openjarvis/skills/",
+        "message": "Use arquivos TOML em ~/.openjarvis/skills/, senhor.",
     }
 
 
@@ -581,7 +581,7 @@ async def remove_skill(skill_name: str, request: Request):
     """Remove a skill (placeholder)."""
     return {
         "status": "not_implemented",
-        "message": "Skill removal not yet supported via API",
+        "message": "Remover skill ainda não é suportado via API, senhor.",
     }
 
 
@@ -613,7 +613,7 @@ async def get_session(session_id: str, request: Request):
         store = SessionStore()
         session = store.get(session_id)
         if session is None:
-            raise HTTPException(status_code=404, detail="Session not found")
+            raise HTTPException(status_code=404, detail="Sessão não encontrada, senhor.")
         return session.to_dict() if hasattr(session, "to_dict") else {"id": session_id}
     except HTTPException:
         raise
@@ -794,14 +794,14 @@ async def websocket_chat_stream(websocket: WebSocket):
                 data = json.loads(raw)
             except (json.JSONDecodeError, ValueError):
                 await websocket.send_json(
-                    {"type": "error", "detail": "Invalid JSON"},
+                    {"type": "error", "detail": "JSON inválido, senhor."},
                 )
                 continue
 
             message = data.get("message")
             if not message:
                 await websocket.send_json(
-                    {"type": "error", "detail": "Missing 'message' field"},
+                    {"type": "error", "detail": "Falta o campo 'message', senhor."},
                 )
                 continue
 
@@ -813,7 +813,7 @@ async def websocket_chat_stream(websocket: WebSocket):
             engine = getattr(websocket.app.state, "engine", None)
             if engine is None:
                 await websocket.send_json(
-                    {"type": "error", "detail": "No engine configured"},
+                    {"type": "error", "detail": "Nenhum motor configurado, senhor."},
                 )
                 continue
 
@@ -1002,26 +1002,26 @@ async def transcribe_speech(request: Request):
     """Transcribe uploaded audio to text."""
     backend = getattr(request.app.state, "speech_backend", None)
     if backend is None:
-        raise HTTPException(status_code=501, detail="Speech backend not configured")
+        raise HTTPException(status_code=501, detail="Backend de fala não configurado, senhor.")
 
     content_length = request.headers.get("content-length")
     if content_length is not None:
         try:
             declared_length = int(content_length)
         except ValueError:
-            raise HTTPException(status_code=400, detail="Invalid Content-Length")
+            raise HTTPException(status_code=400, detail="Content-Length inválido, senhor.")
         if declared_length > (
             _MAX_SPEECH_UPLOAD_BYTES + _SPEECH_MULTIPART_OVERHEAD_BYTES
         ):
             raise HTTPException(
                 status_code=413,
-                detail=f"Audio upload exceeds {_MAX_SPEECH_UPLOAD_BYTES} bytes",
+                detail=f"O envio de áudio passa de {_MAX_SPEECH_UPLOAD_BYTES} bytes, senhor.",
             )
 
     form = await request.form()
     audio_file = form.get("file")
     if audio_file is None:
-        raise HTTPException(status_code=400, detail="Missing 'file' field")
+        raise HTTPException(status_code=400, detail="Falta o campo 'file', senhor.")
 
     # Starlette records the actual uploaded file size while parsing multipart.
     # Check it before reading, then retain a bounded read for implementations
@@ -1030,7 +1030,7 @@ async def transcribe_speech(request: Request):
     if file_size is not None and file_size > _MAX_SPEECH_UPLOAD_BYTES:
         raise HTTPException(
             status_code=413,
-            detail=f"Audio upload exceeds {_MAX_SPEECH_UPLOAD_BYTES} bytes",
+            detail=f"O envio de áudio passa de {_MAX_SPEECH_UPLOAD_BYTES} bytes, senhor.",
         )
 
     chunks = []
@@ -1043,7 +1043,7 @@ async def transcribe_speech(request: Request):
         if total_bytes > _MAX_SPEECH_UPLOAD_BYTES:
             raise HTTPException(
                 status_code=413,
-                detail=f"Audio upload exceeds {_MAX_SPEECH_UPLOAD_BYTES} bytes",
+                detail=f"O envio de áudio passa de {_MAX_SPEECH_UPLOAD_BYTES} bytes, senhor.",
             )
         chunks.append(chunk)
     audio_bytes = b"".join(chunks)
@@ -1056,7 +1056,7 @@ async def transcribe_speech(request: Request):
 
         clip = await asyncio.to_thread(decode_audio, io.BytesIO(audio_bytes))
         if not await asyncio.to_thread(voice_id.is_owner, clip):
-            return {"text": "", "ignored": "not the owner's voice"}
+            return {"text": "", "ignored": "não é a voz do dono, senhor"}
 
     # Detect format from filename
     filename = getattr(audio_file, "filename", "audio.wav")
@@ -1073,7 +1073,7 @@ async def transcribe_speech(request: Request):
         logger.exception("Speech transcription failed")
         raise HTTPException(
             status_code=500,
-            detail=f"Speech transcription failed: {exc}",
+            detail=f"A transcrição de fala falhou, senhor: {exc}",
         ) from exc
 
     return {
@@ -1089,7 +1089,7 @@ async def speech_health(request: Request):
     """Check if a speech backend is available."""
     backend = getattr(request.app.state, "speech_backend", None)
     if backend is None:
-        return {"available": False, "reason": "No speech backend configured"}
+        return {"available": False, "reason": "Nenhum backend de fala configurado, senhor."}
     try:
         available = backend.health()
         reason = None
@@ -1186,17 +1186,17 @@ async def synthesize_speech(request: Request, body: SpeechSynthesizeRequest):
     """Synthesize text to speech and return the audio as WAV."""
     text = body.text.strip()
     if not text:
-        raise HTTPException(status_code=400, detail="Missing 'text'")
+        raise HTTPException(status_code=400, detail="Falta 'text', senhor.")
     if len(text) > _MAX_TTS_CHARS:
         raise HTTPException(
             status_code=413,
-            detail=f"Text exceeds {_MAX_TTS_CHARS} characters",
+            detail=f"O texto passa de {_MAX_TTS_CHARS} caracteres, senhor.",
         )
 
     backend = await _resolve_tts_backend(request)
     if backend is None:
         raise HTTPException(
-            status_code=501, detail="No text-to-speech backend available"
+            status_code=501, detail="Nenhum backend de texto para fala disponível, senhor."
         )
 
     voice_id, speed = _tts_voice_and_speed(request, backend)
@@ -1215,7 +1215,7 @@ async def synthesize_speech(request: Request, body: SpeechSynthesizeRequest):
         )
     except Exception as exc:
         logger.exception("Speech synthesis failed")
-        raise HTTPException(status_code=500, detail="Speech synthesis failed") from exc
+        raise HTTPException(status_code=500, detail="A síntese de fala falhou, senhor.") from exc
 
     return Response(
         content=result.audio,
@@ -1232,7 +1232,7 @@ async def tts_health(request: Request):
     """Report whether voice output is available, and with which voice."""
     backend = await _resolve_tts_backend(request)
     if backend is None:
-        return {"available": False, "reason": "No text-to-speech backend available"}
+        return {"available": False, "reason": "Nenhum backend de texto para fala disponível, senhor."}
 
     voice_id, speed = _tts_voice_and_speed(request, backend)
     return {
@@ -1257,7 +1257,7 @@ async def submit_feedback(req: FeedbackScoreRequest, request: Request):
 
         db_path = DEFAULT_CONFIG_DIR / "traces.db"
         if not db_path.exists():
-            raise HTTPException(status_code=404, detail="No trace database")
+            raise HTTPException(status_code=404, detail="Sem banco de rastros, senhor.")
 
         store = TraceStore(db_path)
         updated = store.update_feedback(req.trace_id, req.score)
@@ -1265,7 +1265,7 @@ async def submit_feedback(req: FeedbackScoreRequest, request: Request):
 
         if not updated:
             raise HTTPException(
-                status_code=404, detail=f"Trace '{req.trace_id}' not found"
+                status_code=404, detail=f"Rastro '{req.trace_id}' não encontrado, senhor."
             )
         return {"status": "recorded", "trace_id": req.trace_id}
     except HTTPException:

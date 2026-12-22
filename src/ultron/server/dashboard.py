@@ -9,11 +9,11 @@ dashboard_router = APIRouter()
 
 DASHBOARD_HTML = """\
 <!DOCTYPE html>
-<html lang="en">
+<html lang="pt-BR">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Ultron — Savings Dashboard</title>
+<title>Ultron — Painel de Economia, senhor</title>
 <style>
   *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
   :root {
@@ -158,29 +158,29 @@ DASHBOARD_HTML = """\
   <!-- Top stats -->
   <div class="stats-row">
     <div class="stat-card">
-      <div class="label">Total Requests</div>
+      <div class="label">Total de requisições, senhor</div>
       <div class="value accent" id="total-calls">0</div>
       <div class="sub">inference calls served locally</div>
     </div>
     <div class="stat-card">
-      <div class="label">Prompt Tokens</div>
+      <div class="label">Tokens de prompt, senhor</div>
       <div class="value" id="prompt-tokens">0</div>
       <div class="sub">input tokens processed</div>
     </div>
     <div class="stat-card">
-      <div class="label">Completion Tokens</div>
+      <div class="label">Tokens de conclusão, senhor</div>
       <div class="value" id="completion-tokens">0</div>
       <div class="sub">output tokens generated</div>
     </div>
     <div class="stat-card">
-      <div class="label">Total Tokens</div>
+      <div class="label">Total de tokens, senhor</div>
       <div class="value" id="total-tokens">0</div>
       <div class="sub">tokens kept on-device</div>
     </div>
   </div>
 
   <!-- Provider savings -->
-  <div class="providers-heading">Dollars Saved vs Cloud Providers</div>
+  <div class="providers-heading">Dólares economizados vs provedores de nuvem, senhor</div>
   <div class="providers">
     <div class="provider-card openai">
       <div class="pname">OpenAI</div>
@@ -188,11 +188,11 @@ DASHBOARD_HTML = """\
       <div class="savings-amount" id="save-openai">$0.00</div>
       <div class="breakdown">
         <div class="item">
-          <div class="blabel">Input saved</div>
+          <div class="blabel">Entrada economizada, senhor</div>
           <div class="bvalue" id="save-openai-in">$0.00</div>
         </div>
         <div class="item">
-          <div class="blabel">Output saved</div>
+          <div class="blabel">Saída economizada, senhor</div>
           <div class="bvalue" id="save-openai-out">$0.00</div>
         </div>
       </div>
@@ -203,11 +203,11 @@ DASHBOARD_HTML = """\
       <div class="savings-amount" id="save-anthropic">$0.00</div>
       <div class="breakdown">
         <div class="item">
-          <div class="blabel">Input saved</div>
+          <div class="blabel">Entrada economizada, senhor</div>
           <div class="bvalue" id="save-anthropic-in">$0.00</div>
         </div>
         <div class="item">
-          <div class="blabel">Output saved</div>
+          <div class="blabel">Saída economizada, senhor</div>
           <div class="bvalue" id="save-anthropic-out">$0.00</div>
         </div>
       </div>
@@ -218,19 +218,19 @@ DASHBOARD_HTML = """\
       <div class="savings-amount" id="save-google">$0.00</div>
       <div class="breakdown">
         <div class="item">
-          <div class="blabel">Input saved</div>
+          <div class="blabel">Entrada economizada, senhor</div>
           <div class="bvalue" id="save-google-in">$0.00</div>
         </div>
         <div class="item">
-          <div class="blabel">Output saved</div>
+          <div class="blabel">Saída economizada, senhor</div>
           <div class="bvalue" id="save-google-out">$0.00</div>
         </div>
       </div>
     </div>
   </div>
 
-  <!-- Monthly Projection -->
-  <div class="providers-heading">Monthly Projection</div>
+  <!-- Projeção mensal, senhor -->
+  <div class="providers-heading">Projeção mensal, senhor</div>
   <div class="providers">
     <div class="provider-card openai">
       <div class="pname">vs OpenAI</div>
@@ -256,20 +256,20 @@ DASHBOARD_HTML = """\
   <div class="providers-heading">vs Cloud Agent Platforms</div>
   <div class="providers" style="grid-template-columns: 1fr;">
     <div class="provider-card" style="border-top: 3px solid var(--purple);">
-      <div class="pname">Typical Cloud Agent Platform</div>
+      <div class="pname">Plataforma típica de agentes na nuvem, senhor</div>
       <div class="pmodel">based on published API pricing tiers</div>
       <div style="display:grid;grid-template-columns:1fr 1fr 1fr;
         gap:20px;margin-top:16px">
         <div>
-          <div class="blabel">MODERATE USE</div>
+          <div class="blabel">USO MODERADO, SENHOR</div>
           <div class="bvalue orange">$15&ndash;60/mo</div>
         </div>
         <div>
-          <div class="blabel">HEAVY USE</div>
+          <div class="blabel">USO INTENSO, SENHOR</div>
           <div class="bvalue" style="color: var(--red);">$100&ndash;400+/mo</div>
         </div>
         <div>
-          <div class="blabel">YOUR COST</div>
+          <div class="blabel">SEU CUSTO, SENHOR</div>
           <div class="bvalue green" style="font-size: 24px;">$0.00</div>
           <div class="sub">local inference</div>
         </div>

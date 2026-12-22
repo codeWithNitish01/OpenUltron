@@ -207,13 +207,13 @@ class AgentStreamBridge:
                     or ("400" in error_str and "too long" in error_str.lower())
                 ):
                     error_content = (
-                        "The input is too long for the model's context window. "
-                        "Please try a shorter message."
+                        "A entrada é longa demais para a janela de contexto do modelo, senhor. "
+                        "Tente uma mensagem mais curta, por favor."
                     )
                 elif "400" in error_str:
-                    error_content = f"The model returned an error: {error_str}"
+                    error_content = f"O modelo retornou um erro, senhor: {error_str}"
                 else:
-                    error_content = f"Sorry, an error occurred: {error_str}"
+                    error_content = f"Desculpe, senhor, ocorreu um erro: {error_str}"
                 error_chunk = ChatCompletionChunk(
                     id=self._chunk_id,
                     model=self._model,

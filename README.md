@@ -6,6 +6,8 @@
 
 ### One free, open-source Windows app: a full voice assistant **and** Pilot, an AI that drives your PC by voice. A free alternative to OpenAI's Skydive.
 
+> 🐧 **Linux (Debian/KDE, X11) + Brazilian Portuguese (pt-BR) port** by [@lboyseeven](https://github.com/lboyseeven) — see [README-LINUX-PTBR.md](README-LINUX-PTBR.md). Original project by [codeWithNitish01](https://github.com/codeWithNitish01/OpenUltron), Apache 2.0.
+
 | 🎙️ **Ask it anything** | 🖱️ **Let it take the mouse** |
 | :---: | :---: |
 | <img src="assets/ultron-demo.gif" alt="The Ultron neural orb reacting to the wake word, listening, thinking and speaking" width="400"> | <img src="assets/pilot-demo.gif" alt="Pilot mode: an AI cursor clicks Calculator's buttons by itself and gets 42, then 56" width="400"> |

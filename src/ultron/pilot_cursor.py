@@ -11,15 +11,24 @@ from __future__ import annotations
 
 import collections
 import ctypes
-import ctypes.wintypes as w
 import logging
+import os
+import sys
 import threading
 import time
 
-import numpy as np
-from PIL import Image
+_WINDOWS = sys.platform == "win32"
 
-from ultron import cursor_render as cr
+if _WINDOWS:  # the layered-window overlay is Windows-only. On Linux the
+    # real pointer already moves via xdotool (linux_desktop_control) and
+    # the orb/HUD renders the published CURSOR state, so start() below is
+    # a silent no-op there -- never an import error, never a traceback.
+    import ctypes.wintypes as w
+
+    import numpy as np
+    from PIL import Image
+
+    from ultron import cursor_render as cr
 
 logger = logging.getLogger(__name__)
 
@@ -29,33 +38,40 @@ LINGER_S = 2.5  # the "done" chip stays this long after a run
 _thread: threading.Thread | None = None
 
 
-class _BMI(ctypes.Structure):  # BITMAPINFOHEADER (no colour table for 32-bit)
-    _fields_ = [
-        ("size", w.DWORD),
-        ("width", w.LONG),
-        ("height", w.LONG),
-        ("planes", w.WORD),
-        ("bits", w.WORD),
-        ("compression", w.DWORD),
-        ("image_size", w.DWORD),
-        ("xppm", w.LONG),
-        ("yppm", w.LONG),
-        ("used", w.DWORD),
-        ("important", w.DWORD),
-    ]
+if _WINDOWS:
+    class _BMI(ctypes.Structure):  # BITMAPINFOHEADER (no colour table for 32-bit)
+        _fields_ = [
+            ("size", w.DWORD),
+            ("width", w.LONG),
+            ("height", w.LONG),
+            ("planes", w.WORD),
+            ("bits", w.WORD),
+            ("compression", w.DWORD),
+            ("image_size", w.DWORD),
+            ("xppm", w.LONG),
+            ("yppm", w.LONG),
+            ("used", w.DWORD),
+            ("important", w.DWORD),
+        ]
 
 
-class _Blend(ctypes.Structure):
-    _fields_ = [
-        ("op", ctypes.c_byte),
-        ("flags", ctypes.c_byte),
-        ("alpha", ctypes.c_ubyte),
-        ("format", ctypes.c_byte),
-    ]
+    class _Blend(ctypes.Structure):
+        _fields_ = [
+            ("op", ctypes.c_byte),
+            ("flags", ctypes.c_byte),
+            ("alpha", ctypes.c_ubyte),
+            ("format", ctypes.c_byte),
+        ]
 
 
 def start() -> None:
-    """Start the overlay thread once; it shows itself only while Pilot works."""
+    """Start the overlay thread once; it shows itself only while Pilot works.
+
+    No-op (silent) off Windows: there is no layered window to draw, and
+    the Linux backend already moves the real pointer with xdotool.
+    """
+    if not _WINDOWS:
+        return
     global _thread
     if _thread is None or not _thread.is_alive():
         _thread = threading.Thread(target=_run, daemon=True, name="pilot-cursor")
@@ -63,7 +79,8 @@ def start() -> None:
 
 
 def _visible() -> bool:
-    from ultron.server import desktop_control as dc
+    from ultron.server.platform_control import desktop_module
+    dc = desktop_module()
     from ultron.server import pilot_mode
 
     c = dc.CURSOR
@@ -78,11 +95,15 @@ def _run() -> None:
     try:
         _loop()
     except Exception:  # never take the server down for a drawing problem
-        logger.warning("Pilot cursor stopped", exc_info=True)
+        logger.warning(
+            "Pilot cursor stopped",
+            exc_info=bool(os.environ.get("ULTRON_DEBUG")),
+        )
 
 
 def _loop() -> None:  # noqa: PLR0915
-    from ultron.server import desktop_control as dc
+    from ultron.server.platform_control import desktop_module
+    dc = desktop_module()
 
     u32, g32 = ctypes.windll.user32, ctypes.windll.gdi32
     u32.SetThreadDpiAwarenessContext(ctypes.c_void_p(-4))  # real pixels, like UIA

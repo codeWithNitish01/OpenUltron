@@ -50,14 +50,14 @@ class AuthMiddleware(BaseHTTPMiddleware):
             auth = request.headers.get("Authorization", "")
             if not auth:
                 return JSONResponse(
-                    {"detail": "Missing Authorization header"},
+                    {"detail": "Falta o cabeçalho Authorization, senhor."},
                     status_code=401,
                 )
             scheme, _, token = auth.partition(" ")
             # Constant-time comparison to avoid leaking the key via timing.
             if scheme.lower() != "bearer" or not _api_keys_match(token, self._api_key):
                 return JSONResponse(
-                    {"detail": "Invalid API key"},
+                    {"detail": "Chave de API inválida, senhor."},
                     status_code=401,
                 )
         return await call_next(request)

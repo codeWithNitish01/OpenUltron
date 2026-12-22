@@ -132,7 +132,7 @@ async def ingest_paste(body: PasteRequest) -> IngestResponse:
     """Ingest pasted text into the knowledge store."""
     text = body.content.strip()
     if not text:
-        raise HTTPException(status_code=400, detail="Content is empty")
+        raise HTTPException(status_code=400, detail="Conteúdo vazio, senhor.")
 
     store = _get_store()
     doc_id = str(uuid.uuid4())
@@ -171,7 +171,7 @@ async def ingest_files(
             allowed = ", ".join(sorted(_ALLOWED_EXTENSIONS))
             raise HTTPException(
                 status_code=400,
-                detail=(f"Unsupported file type: {ext}. Allowed: {allowed}"),
+                detail=(f"Tipo de arquivo não suportado, senhor: {ext}. Permitidos: {allowed}"),
             )
 
         data = await upload.read()

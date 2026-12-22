@@ -48,7 +48,7 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api", tags=["research"])
 
-_WEB_CLARIFY_RESPONSE = "no clarification available in web session"
+_WEB_CLARIFY_RESPONSE = "nenhum esclarecimento disponível na sessão web, senhor"
 _LEGACY_PLANNER_ENGINE = "ollama"
 
 # Sentinel placed on the queue when the agent thread terminates.
@@ -433,7 +433,7 @@ async def _stream_research(
         yield _sse(
             {
                 "type": "error",
-                "message": f"Research failed: {type(exc).__name__}: {exc}",
+                "message": f"Pesquisa falhou, senhor: {type(exc).__name__}: {exc}",
             }
         )
         yield _sse({"type": "done", "usage": {}})
@@ -545,7 +545,7 @@ async def _stream_research(
         yield _sse(
             {
                 "type": "error",
-                "message": f"Research failed: {type(exc).__name__}: {exc}",
+                "message": f"Pesquisa falhou, senhor: {type(exc).__name__}: {exc}",
             }
         )
         yield _sse({"type": "done", "usage": final_usage, "sources": final_sources})

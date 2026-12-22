@@ -245,7 +245,7 @@ def press(combo: str) -> None:
         elif len(k) == 1 and k.isalnum():
             vks.append(ord(k.upper()))
         else:
-            raise ValueError(f"Unknown key: {k}")
+            raise ValueError(f"Não conheço a tecla {k}, senhor")
     if HALT():
         return
     for vk in vks:
@@ -714,7 +714,7 @@ def _numbered(win: Any, n: Any) -> tuple[_El | None, str]:
     if not isinstance(n, int) or not 1 <= n <= len(shown):
         return (
             None,
-            f"There is no item #{n}. Call desktop_elements to see the numbered list.",
+            f"Não há item #{n}, senhor. Chame desktop_elements para ver a lista numerada.",
         )
     was = shown[n - 1]
     now = next(
@@ -729,8 +729,8 @@ def _numbered(win: Any, n: Any) -> tuple[_El | None, str]:
     )
     if now is None:
         return None, (
-            f"#{n} “{was.name}” is no longer there: the page changed. "
-            "Call desktop_elements again and use the new numbers."
+            f"#{n} “{was.name}” não está mais lá, senhor: a página mudou. "
+            "Chame desktop_elements de novo e use os números novos."
         )
     return now, ""
 
@@ -799,12 +799,12 @@ def _point(win: Any, app: str, args: dict[str, Any]) -> Any:
     """Find a described target by sight and click it, like Open Skydive's point command."""
     target = str(args.get("target", "")).strip()[:200]
     if not target:
-        return "Say what to click."
+        return "Diga no que clicar, senhor."
     if any(e.password for e in _snapshot(win, fresh=True)):
-        return "A password field is on screen, so I won't send a picture of it. Click it yourself."
+        return "Há um campo de senha na tela, senhor, então não vou enviar uma imagem dele. Clique o senhor mesmo."
     at = _locate(win, target)
     if at is None:
-        return f"I looked but couldn't see “{target}” in {win.Name}."
+        return f"Olhei, mas não consegui ver “{target}” em {win.Name}, senhor."
     payload = {
         "name": target,
         "app": app,
@@ -814,8 +814,8 @@ def _point(win: Any, app: str, args: dict[str, Any]) -> Any:
     }
     if _RISKY.search(target):
         return {
-            "confirm": f"I'm about to click “{target}” in {win.Name}. That may delete, send, buy, "
-            "install or change something. Say yes to click it, or cancel.",
+            "confirm": f"Vou click “{target}” in {win.Name}. That may delete, send, buy, "
+            "install or change something. Diga sim para click it, ou cancele.",
             "action": "click",
             "args": payload,
         }
@@ -884,7 +884,7 @@ def _enter_sends(win: Any) -> str:
         # Enter there does nothing to send.
         if f.ControlTypeName == "DocumentControl" and name and name in (win.Name or ""):
             return ""
-        return f"the text box “{name[:40]}”" if name else "this text box"
+        return f"a caixa de texto “{name[:40]}”" if name else "esta caixa de texto"
     send = next(
         (
             e.name
@@ -893,7 +893,7 @@ def _enter_sends(win: Any) -> str:
         ),
         "",
     )
-    return f"the “{send[:40]}” button" if send else ""
+    return f"o botão “{send[:40]}”" if send else ""
 
 
 def run(name: str, args: dict[str, Any], said: str) -> Any:
@@ -905,8 +905,8 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
             combo = str(args.get("keys", "")).strip().lower().replace(" ", "")
             if _risky_combo(combo):
                 return {
-                    "confirm": f"I'm about to press {combo} in {app or 'the active window'}. That can close or delete "
-                    "things. Say yes to press it, or cancel.",
+                    "confirm": f"Vou press {combo} in {app or 'the active window'}. That can close or delete "
+                    "things. Diga sim para press it, ou cancele.",
                     "action": "keys",
                     "args": {"keys": combo, "app": app},
                 }
@@ -915,9 +915,9 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
                 why = _enter_sends(win) if win is not None else ""
                 if why:
                     return {
-                        "confirm": f"I'm about to press {combo} in {win.Name}. With {why} "
-                        "there, that may send, post or submit what's typed. Say yes to "
-                        "press it, or cancel.",
+                        "confirm": f"Vou press {combo} in {win.Name}. With {why} "
+                        "there, that may send, post or submit what's typed. Diga sim para "
+                        "press it, ou cancele.",
                         "action": "keys",
                         "args": {"keys": combo, "app": app},
                     }
@@ -925,7 +925,7 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
 
         win = _window(app)
         if win is None:
-            return f"I can't see a window for {app}. Is it open?"
+            return f"Não consigo ver uma janela de {app}, senhor. Ela está aberta?"
 
         if name == "desktop_elements":
             shown = _SHOWN[win.NativeWindowHandle] = _elements(win)
@@ -946,8 +946,8 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
                 ctrl = _find(win, target) if target else None
             if ctrl is None:
                 return (
-                    f"I couldn't find “{target}” in {win.Name}. Try desktop_elements to see "
-                    "what's there, or desktop_point to find it by sight."
+                    f"Não consegui encontrar “{target}” em {win.Name}, senhor. Tente desktop_elements para ver "
+                    "o que há lá, ou desktop_point para encontrar pela visão."
                 )
             payload = {
                 "name": ctrl.name,
@@ -958,8 +958,8 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
             # A text box named "Post body" only takes typing; buttons and links act.
             if ctrl.type not in _TEXT_BOXES and _RISKY.search(ctrl.name or target):
                 return {
-                    "confirm": f"I'm about to click “{ctrl.name}” in {win.Name}. That may delete, send, buy, install "
-                    "or change something. Say yes to click it, or cancel.",
+                    "confirm": f"Vou click “{ctrl.name}” in {win.Name}. That may delete, send, buy, install "
+                    "or change something. Diga sim para click it, ou cancele.",
                     "action": "click",
                     "args": payload,
                 }
@@ -975,7 +975,7 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
                 str(args.get("field", "") or "").strip(),
             )
             if re.search(r"pass(word|code)|\bpin\b|otp|cvv|card number", field, re.I):
-                return "I don't type passwords, PINs, codes or card numbers. Please type that yourself."
+                return "Não digito senhas, PINs, códigos nem números de cartão, senhor. Digite isso o senhor mesmo, por favor."
             if args.get("id") is not None:
                 ctrl, why = _numbered(win, args["id"])
                 if ctrl is None:
@@ -985,17 +985,17 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
                 ctrl = _find(win, field)
             if field:
                 if ctrl is None:
-                    return f"I couldn't find a field called {field} in {win.Name}."
+                    return f"Não consegui encontrar um campo chamado {field} em {win.Name}, senhor."
                 if ctrl.password:
-                    return "That's a password field, so I won't type into it. Please type it yourself."
+                    return "Esse é um campo de senha, senhor, então não vou digitar nele. Digite o senhor mesmo, por favor."
                 focus(win.NativeWindowHandle)
                 aim(ctrl)
                 click_at(ctrl.x, ctrl.y)
             elif not focus(win.NativeWindowHandle):
-                return f"Windows wouldn't let me focus {win.Name}."
+                return f"Não consegui focar {win.Name}, senhor: o Windows não deixou."
             focused = auto.GetFocusedControl()
             if focused is not None and getattr(focused, "IsPassword", False):
-                return "The focused field is a password field, so I won't type into it."
+                return "O campo focado é um campo de senha, senhor, então não vou digitar nele."
             if GLIDE and not field and focused is not None:  # Pilot: fly to the field
                 r = focused.BoundingRectangle
                 if r.right > r.left:
@@ -1014,9 +1014,9 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
             # break lines with Shift+Enter (a new line in chats, X and comment boxes).
             newline = "shift+enter" if "\n" in text and _enter_sends(win) else "enter"
             type_text(text, newline=newline)
-            return f"Typed into {field or win.Name}."
+            return f"Digitei em {field or win.Name}, senhor."
 
-    return f"Unknown desktop tool {name}"
+    return f"Não conheço a ferramenta de área de trabalho {name}, senhor."
 
 
 def execute(action: str, args: dict[str, Any]) -> str:
@@ -1026,20 +1026,20 @@ def execute(action: str, args: dict[str, Any]) -> str:
         win = _window(args.get("app", ""))
         if action == "keys":
             if win is not None and not focus(win.NativeWindowHandle):
-                return f"Windows wouldn't let me focus {win.Name}."
+                return f"Não consegui focar {win.Name}, senhor: o Windows não deixou."
             press(args["keys"])
-            return f"Pressed {args['keys']}" + (
-                f" in {win.Name}." if win is not None else "."
+            return f"Apertei {args['keys']}" + (
+                f" em {win.Name}, senhor." if win is not None else ", senhor."
             )
         if action == "click":
             if win is None:
-                return "That window is gone."
+                return "Essa janela sumiu, senhor."
             if args.get("at"):  # just checked: the very item asked for, not a namesake
                 ctrl = _El(args["name"], "", *args["at"], False)
             else:  # after a "yes": find it again, it may have moved
                 ctrl = _find(win, args["name"])
             if ctrl is None:
-                return f"“{args['name']}” is no longer there."
+                return f"“{args['name']}” não está mais lá, senhor."
             # Pilot mode (GLIDE) reads the screen again itself: no checking here,
             # which took ~0.8 s a click.
             before = [] if GLIDE else [e.name for e in _snapshot(win)]
@@ -1063,17 +1063,17 @@ def execute(action: str, args: dict[str, Any]) -> str:
             new = _dialogs(win) - dialogs
             if new:  # e.g. Facebook's "Reel" opens Windows' file picker over the page
                 return (
-                    f"Clicked “{ctrl.name}”; a window “{sorted(new)[0]}” opened over the page. If "
-                    "the user didn't ask for that, close it with desktop_keys esc."
+                    f"Cliquei em “{ctrl.name}”, senhor; uma janela “{sorted(new)[0]}” abriu sobre a página. Se "
+                    "o senhor não pediu isso, feche com desktop_keys esc."
                 )
             if GLIDE:
-                return f"Clicked “{ctrl.name}” in {win.Name}."
-            return f"Clicked “{ctrl.name}” in {win.Name}" + (
-                "; the page changed. If that was all the user asked, stop and say so."
+                return f"Cliquei em “{ctrl.name}” em {win.Name}, senhor."
+            return f"Cliquei em “{ctrl.name}” em {win.Name}, senhor" + (
+                "; a página mudou. Se era só isso que o senhor pediu, pare e diga."
                 if changed
-                else ", but nothing on the page changed."
+                else ", mas nada na página mudou."
             )
-    return f"Unknown desktop action {action}"
+    return f"Não conheço a ação de área de trabalho {action}, senhor."
 
 
 if __name__ == "__main__":  # read-only self-check: what's in the active window?

@@ -1,0 +1,11 @@
+#!/bin/bash
+# Liga/desliga o Ultron inteiro (server, hud, orb, voice)
+if systemctl --user is-active --quiet ultron-server; then
+  systemctl --user stop ultron-server ultron-hud ultron-orb ultron-voice
+  notify-send "Ultron desligado" "Nenhum processo rodando" 2>/dev/null
+  echo "Ultron DESLIGADO"
+else
+  systemctl --user start ultron-server ultron-hud ultron-orb ultron-voice
+  notify-send "Ultron ligado" "Acordando, senhor" 2>/dev/null
+  echo "Ultron LIGADO"
+fi

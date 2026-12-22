@@ -130,7 +130,7 @@ def set_preference(choice: AnalyticsPreference, request: Request) -> AnalyticsId
         except (OSError, ValueError, TypeError) as exc:
             logger.warning("Could not save analytics preference: %s", exc)
             raise HTTPException(
-                status_code=500, detail="Could not save your analytics choice."
+                status_code=500, detail="Não consegui salvar sua escolha de analytics, senhor."
             ) from exc
         finally:
             if temporary is not None:

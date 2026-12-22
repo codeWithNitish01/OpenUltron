@@ -26,8 +26,20 @@ export const visionFrame: { grab: () => string | null } = { grab: () => null };
 // The two gestures. A gesture counts once it is seen in 4 of the last 6 frames with
 // score >= 0.6 from a hand close to the camera, then held for `hold` ms.
 const GESTURES: Record<string, { action: VisionGesture; label: string; done: string; hold: number; whenBusy: boolean }> = {
-  Open_Palm: { action: 'stop', label: '✋ Hold to stop', done: 'Stopped', hold: 600, whenBusy: true },
-  Pointing_Up: { action: 'ask', label: '☝ Hold to ask', done: 'Looking…', hold: 900, whenBusy: false },
+  Open_Palm: { action: 'stop', label: '✋ Segure pra parar', done: 'Parado', hold: 600, whenBusy: true },
+  Pointing_Up: { action: 'ask', label: '☝ Segure pra perguntar', done: 'Olhando…', hold: 900, whenBusy: false },
+};
+const OBJ_PT: Record<string, string> = {
+  chair: 'Cadeira', couch: 'Sofá', bed: 'Cama', 'dining table': 'Mesa', tv: 'Televisão',
+  laptop: 'Notebook', 'cell phone': 'Celular', keyboard: 'Teclado', mouse: 'Mouse',
+  remote: 'Controle', book: 'Livro', clock: 'Relógio', scissors: 'Tesoura', knife: 'Faca',
+  fork: 'Garfo', spoon: 'Colher', bowl: 'Tigela', cup: 'Xícara', bottle: 'Garrafa',
+  'wine glass': 'Taça', banana: 'Banana', apple: 'Maçã', orange: 'Laranja', pizza: 'Pizza',
+  cake: 'Bolo', sandwich: 'Sanduíche', backpack: 'Mochila', handbag: 'Bolsa',
+  suitcase: 'Mala', umbrella: 'Guarda-chuva', tie: 'Gravata', dog: 'Cachorro', cat: 'Gato',
+  car: 'Carro', bicycle: 'Bicicleta', motorcycle: 'Moto', bus: 'Ônibus', truck: 'Caminhão',
+  'potted plant': 'Planta', vase: 'Vaso', toothbrush: 'Escova de dentes', sink: 'Pia',
+  toilet: 'Vaso sanitário', refrigerator: 'Geladeira', oven: 'Forno', microwave: 'Micro-ondas',
 };
 const TIPS = [4, 8, 12, 16, 20];
 
@@ -78,13 +90,14 @@ export function VisionMode({
   useEffect(() => {
     let mine: MediaStream | null = null;
     let dead = false;
-    navigator.mediaDevices
-      .getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false })
+    (navigator.mediaDevices
+      ? navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false })
+      : Promise.reject(new Error('a câmera exige localhost ou HTTPS')))
       .then((s) => {
         if (dead) s.getTracks().forEach((t) => t.stop());
         else setStream((mine = s));
       })
-      .catch((e: Error) => setError(`Camera unavailable: ${e.message}`));
+      .catch((e: Error) => setError(`Câmera indisponível: ${e.message}`));
     return () => {
       dead = true;
       mine?.getTracks().forEach((t) => t.stop());
@@ -130,7 +143,7 @@ export function VisionMode({
         const st = w.document.createElement('style');
         st.textContent = PIP_CSS;
         w.document.head.append(st);
-        w.document.title = 'Ultron vision';
+        w.document.title = 'Ultron visão';
         w.addEventListener('pagehide', () => {
           setPip(null);
           setFloat('none');
@@ -300,7 +313,7 @@ export function VisionMode({
           g.lineTo(cx + sx * L, cy);
         }
         g.stroke();
-        chip(g, obj.label.replace(/^./, (s) => s.toUpperCase()), x1, y1 - 12, 'left');
+        chip(g, OBJ_PT[obj.label] ?? obj.label.replace(/^./, (s) => s.toUpperCase()), x1, y1 - 12, 'left');
         g.restore();
       } else delete sm.obj;
 
@@ -363,7 +376,7 @@ export function VisionMode({
     };
   }, [track, stream]);
 
-  const trackLabel = !track ? 'Gestures off' : trackState === 'on' ? 'Gestures on' : trackState === 'failed' ? 'Gestures failed' : 'Gestures loading…';
+  const trackLabel = !track ? 'Gestos desligados' : trackState === 'on' ? 'Gestos ligados' : trackState === 'failed' ? 'Gestos falharam' : 'Gestos carregando…';
 
   return (
     <>
@@ -373,7 +386,7 @@ export function VisionMode({
         style={float === 'page' ? { left: pos.x, top: pos.y } : undefined}
         onPointerDown={drag}
         role="region"
-        aria-label="Vision mode camera"
+        aria-label="Câmera do modo visão"
       >
         <video
           ref={(v) => {
@@ -386,41 +399,41 @@ export function VisionMode({
         />
         <canvas ref={canvasRef} className="jv-vis-marks" aria-hidden />
         <div className="jv-vis-badge">
-          <span /> VISION · {stream ? 'camera on' : error ? 'no camera' : 'starting camera'}
+          <span /> VISÃO · {stream ? 'câmera ligada' : error ? 'sem câmera' : 'iniciando a câmera'}
         </div>
         <div className="jv-vis-bar">
           {float === 'none' ? (
-            <button onClick={() => void mini()} title="Float the camera over other apps while Ultron works">
+            <button onClick={() => void mini()} title="Flutuar a câmera sobre os outros apps enquanto o Ultron trabalha">
               ⧉ Mini
             </button>
           ) : (
-            <button onClick={full}>⤢ Full screen</button>
+            <button onClick={full}>⤢ Tela cheia</button>
           )}
           {float === 'none' && (
-            <button onClick={() => setTrack((t) => !t)} aria-pressed={track} title="Hand gestures and object labels">
+            <button onClick={() => setTrack((t) => !t)} aria-pressed={track} title="Gestos de mão e rótulos de objetos">
               {trackLabel}
             </button>
           )}
-          <button onClick={onExit}>✕ Exit vision</button>
+          <button onClick={onExit}>✕ Sair da visão</button>
         </div>
         {float === 'none' && track && trackState === 'on' && (
           <div className="jv-vis-help" aria-hidden>
-            <span>✋ hold while I talk: stop</span>
-            <span>☝ hold: “what is this?”</span>
+            <span>✋ segure enquanto eu falo: parar</span>
+            <span>☝ segure: “o que é isso?”</span>
           </div>
         )}
         {error && <p className="jv-vis-err">{error}</p>}
       </div>
-      {track && <iframe ref={frameRef} src="/vision-tracker/index.html" sandbox="allow-scripts" title="Vision tracker" hidden />}
+      {track && <iframe ref={frameRef} src="/vision-tracker/index.html" sandbox="allow-scripts" title="Rastreador de visão" hidden />}
       {pip &&
         createPortal(
           <div className="pip">
             <video ref={attach} autoPlay muted playsInline />
             <div className="pip-badge">
-              <span /> ULTRON · VISION
+              <span /> ULTRON · VISÃO
             </div>
             <div className="pip-bar">
-              <button onClick={full}>⤢ Back</button>
+              <button onClick={full}>⤢ Voltar</button>
               <button onClick={onExit}>✕</button>
             </div>
           </div>,

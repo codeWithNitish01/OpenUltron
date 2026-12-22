@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Ultron
+Comment=Assistente Ultron — painel local
+Exec=env WEBKIT_DISABLE_DMABUF_RENDERER=1 ultron-app
+Icon=ultron
+Terminal=false
+Categories=Utility;
+StartupWMClass=ultron-app

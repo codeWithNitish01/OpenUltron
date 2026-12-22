@@ -363,16 +363,16 @@ def _pick_recommended_model(
         # Never recommend an embed-only model — chat would 400.
         return {
             "model": "",
-            "reason": "No local chat model available",
+            "reason": "Nenhum modelo local de conversa disponível, senhor.",
         }
     sized = sorted(local, key=_parse_param_count, reverse=True)
     if len(sized) == 1:
-        return {"model": sized[0], "reason": "Only local chat model available"}
+        return {"model": sized[0], "reason": "Só modelo local de conversa disponível, senhor."}
     pick = sized[1]  # second-largest
     params = _parse_param_count(pick)
     return {
         "model": pick,
-        "reason": f"Second-largest local model ({params}B parameters)",
+        "reason": f"Segundo maior modelo local, senhor ({params}B parâmetros)",
     }
 
 
@@ -433,8 +433,8 @@ def build_tools_list() -> List[Dict[str, Any]]:
                 {
                     "name": "browser",
                     "description": (
-                        "Web browser automation"
-                        " (navigate, click, type, screenshot, extract)"
+                        "Automação do navegador da web, senhor"
+                        " (navegar, clicar, digitar, capturar tela, extrair)"
                     ),
                     "category": "browser",
                     "source": "tool",
@@ -837,12 +837,12 @@ def _sse_chunk(chunk_id: str, model: str, content: str) -> str:
 def _tool_progress_label(tool_name: str, args: str) -> str:
     """Human-readable label for a tool call in progress."""
     labels = {
-        "knowledge_search": "Searching your knowledge base",
-        "knowledge_sql": "Querying data with SQL",
-        "scan_chunks": "Scanning documents for semantic matches",
-        "think": "Planning next step",
+        "knowledge_search": "Pesquisando sua base de conhecimento, senhor",
+        "knowledge_sql": "Consultando dados com SQL, senhor",
+        "scan_chunks": "Varrendo documentos em busca de correspondências semânticas, senhor",
+        "think": "Planejando o próximo passo, senhor",
     }
-    label = labels.get(tool_name, f"Using {tool_name}")
+    label = labels.get(tool_name, f"Usando {tool_name}, senhor")
     if args and tool_name != "think":
         # Try to extract the query/question from args JSON
         try:
@@ -1101,10 +1101,10 @@ async def _stream_managed_agent(
                     agent_metadata = {}
                     try:
                         result = dr_agent.run(user_content)
-                        content = result.content or "No results found."
+                        content = result.content or "Nenhum resultado encontrado, senhor."
                         agent_metadata = result.metadata or {}
                     except Exception as exc:
-                        content = f"Error: {exc}"
+                        content = f"Erro, senhor: {exc}"
                     finally:
                         resolved_toolkit.close()
 
@@ -1112,11 +1112,11 @@ async def _stream_managed_agent(
 
                     # Log BEFORE queue put (put triggers SSE end)
                     try:
-                        is_err = content.startswith("Error:")
+                        is_err = content.startswith("Erro, senhor:")
                         manager.add_learning_log(
                             agent_id,
                             "query_error" if is_err else "query_complete",
-                            f"{'Error' if is_err else 'Response'}: "
+                            f"{'Erro' if is_err else 'Resposta'}: "
                             f"{len(content)} chars in {elapsed:.1f}s",
                             {
                                 "response_length": len(content),
@@ -1131,7 +1131,7 @@ async def _stream_managed_agent(
 
                     progress_q.put(
                         {
-                            "type": "error" if content.startswith("Error:") else "done",
+                            "type": "error" if content.startswith("Erro, senhor:") else "done",
                             "content": content,
                             "metadata": agent_metadata,
                             "elapsed": elapsed,
@@ -1157,7 +1157,7 @@ async def _stream_managed_agent(
                     progress_q.put(
                         {
                             "type": "error",
-                            "content": f"Error: {exc}",
+                            "content": f"Erro, senhor: {exc}",
                             "metadata": {},
                             "elapsed": _dr_time.time() - _dr_start,
                         }
@@ -1175,7 +1175,7 @@ async def _stream_managed_agent(
                         event = await asyncio.to_thread(progress_q.get, timeout=600)
                     except Exception:
                         # Timeout
-                        yield _sse_chunk(chunk_id, model, "Agent timed out.")
+                        yield _sse_chunk(chunk_id, model, "O agente expirou, senhor.")
                         break
 
                     if event["type"] == "tool_start":
@@ -1461,7 +1461,7 @@ async def _stream_managed_agent(
                     "choices": [
                         {
                             "index": 0,
-                            "delta": {"content": f"Error: {exc}"},
+                            "delta": {"content": f"Erro, senhor: {exc}"},
                             "finish_reason": "stop",
                         }
                     ],
@@ -1503,7 +1503,7 @@ async def _stream_managed_agent(
                 for tc in sorted_tcs:
                     tool_name = tc["function"]["name"]
                     tool_args = tc["function"]["arguments"]
-                    tool_result_content = f"Tool '{tool_name}' not available"
+                    tool_result_content = f"Ferramenta '{tool_name}' indisponível, senhor"
                     tool_succeeded = False
 
                     _start_payload = json.dumps(
@@ -1544,7 +1544,7 @@ async def _stream_managed_agent(
                             tool_exc,
                             exc_info=True,
                         )
-                        tool_result_content = f"Error executing {tool_name}: {tool_exc}"
+                        tool_result_content = f"Erro ao executar {tool_name}, senhor: {tool_exc}"
 
                     tool_latency_ms = (_time.monotonic() * 1000) - tool_start_ms
                     collected_tool_calls.append(
@@ -1672,13 +1672,13 @@ def create_agent_manager_router(
     async def get_agent(agent_id: str):
         agent = manager.get_agent(agent_id)
         if not agent:
-            raise HTTPException(status_code=404, detail="Agent not found")
+            raise HTTPException(status_code=404, detail="Agente não encontrado, senhor.")
         return agent
 
     @agents_router.patch("/{agent_id}")
     async def update_agent(agent_id: str, req: UpdateAgentRequest):
         if not manager.get_agent(agent_id):
-            raise HTTPException(status_code=404, detail="Agent not found")
+            raise HTTPException(status_code=404, detail="Agente não encontrado, senhor.")
         kwargs: Dict[str, Any] = {}
         if req.name is not None:
             kwargs["name"] = req.name
@@ -1691,21 +1691,21 @@ def create_agent_manager_router(
     @agents_router.delete("/{agent_id}")
     async def delete_agent(agent_id: str):
         if not manager.get_agent(agent_id):
-            raise HTTPException(status_code=404, detail="Agent not found")
+            raise HTTPException(status_code=404, detail="Agente não encontrado, senhor.")
         manager.delete_agent(agent_id)
         return {"status": "archived"}
 
     @agents_router.post("/{agent_id}/pause")
     async def pause_agent(agent_id: str):
         if not manager.get_agent(agent_id):
-            raise HTTPException(status_code=404, detail="Agent not found")
+            raise HTTPException(status_code=404, detail="Agente não encontrado, senhor.")
         manager.pause_agent(agent_id)
         return {"status": "paused"}
 
     @agents_router.post("/{agent_id}/resume")
     async def resume_agent(agent_id: str):
         if not manager.get_agent(agent_id):
-            raise HTTPException(status_code=404, detail="Agent not found")
+            raise HTTPException(status_code=404, detail="Agente não encontrado, senhor.")
         manager.resume_agent(agent_id)
         return {"status": "idle"}
 
@@ -1713,9 +1713,9 @@ def create_agent_manager_router(
     async def run_agent(agent_id: str, request: Request):
         agent = manager.get_agent(agent_id)
         if not agent:
-            raise HTTPException(status_code=404, detail="Agent not found")
+            raise HTTPException(status_code=404, detail="Agente não encontrado, senhor.")
         if agent["status"] == "archived":
-            raise HTTPException(status_code=400, detail="Agent is archived")
+            raise HTTPException(status_code=400, detail="Agente arquivado, senhor.")
 
         # Auto-recover from error/needs_attention state
         if agent["status"] in ("error", "needs_attention"):
@@ -1725,7 +1725,7 @@ def create_agent_manager_router(
         try:
             manager.start_tick(agent_id)
         except ValueError:
-            raise HTTPException(status_code=409, detail="Agent is already running")
+            raise HTTPException(status_code=409, detail="Agente já está rodando, senhor.")
 
         # Re-use the server's engine + model so we don't pick a
         # random model from Ollama's list.
@@ -1793,7 +1793,7 @@ def create_agent_manager_router(
     @agents_router.post("/{agent_id}/recover")
     def recover_agent(agent_id: str):
         if not manager.get_agent(agent_id):
-            raise HTTPException(status_code=404, detail="Agent not found")
+            raise HTTPException(status_code=404, detail="Agente não encontrado, senhor.")
         checkpoint = manager.recover_agent(agent_id)
         return {"recovered": True, "checkpoint": checkpoint}
 
@@ -1806,14 +1806,14 @@ def create_agent_manager_router(
     @agents_router.post("/{agent_id}/tasks")
     async def create_task(agent_id: str, req: CreateTaskRequest):
         if not manager.get_agent(agent_id):
-            raise HTTPException(status_code=404, detail="Agent not found")
+            raise HTTPException(status_code=404, detail="Agente não encontrado, senhor.")
         return manager.create_task(agent_id, description=req.description)
 
     @agents_router.get("/{agent_id}/tasks/{task_id}")
     async def get_task(agent_id: str, task_id: str):
         task = manager._get_task(task_id)
         if not task:
-            raise HTTPException(status_code=404, detail="Task not found")
+            raise HTTPException(status_code=404, detail="Tarefa não encontrada, senhor.")
         return task
 
     @agents_router.patch("/{agent_id}/tasks/{task_id}")
@@ -1847,7 +1847,7 @@ def create_agent_manager_router(
         request: Request,
     ):
         if not manager.get_agent(agent_id):
-            raise HTTPException(status_code=404, detail="Agent not found")
+            raise HTTPException(status_code=404, detail="Agente não encontrado, senhor.")
         binding = manager.bind_channel(
             agent_id,
             channel_type=req.channel_type,
@@ -1896,7 +1896,7 @@ def create_agent_manager_router(
 
                                 def handler(text: str) -> str:
                                     result = agent_inst.run(text)
-                                    return result.content or "No results."
+                                    return result.content or "Sem resultados, senhor."
 
                                 t = threading.Thread(
                                     target=run_daemon,
@@ -2081,7 +2081,7 @@ def create_agent_manager_router(
     async def send_message(agent_id: str, req: SendMessageRequest, request: Request):
         agent_record = manager.get_agent(agent_id)
         if not agent_record:
-            raise HTTPException(status_code=404, detail="Agent not found")
+            raise HTTPException(status_code=404, detail="Agente não encontrado, senhor.")
 
         # Auto-recover error-state agents on immediate messages
         if req.mode == "immediate" and agent_record["status"] in (
@@ -2103,7 +2103,7 @@ def create_agent_manager_router(
                 except ValueError:
                     raise HTTPException(
                         status_code=409,
-                        detail="Agent is already running",
+                        detail="Agente já está rodando, senhor.",
                     )
 
         # Store user message in DB (always, regardless of stream mode)
@@ -2197,7 +2197,7 @@ def create_agent_manager_router(
         if engine is None:
             raise HTTPException(
                 status_code=503,
-                detail="Engine not available for streaming",
+                detail="Motor indisponível para streaming, senhor.",
             )
 
         try:
@@ -2222,7 +2222,7 @@ def create_agent_manager_router(
     def get_agent_state(agent_id: str):
         agent = manager.get_agent(agent_id)
         if agent is None:
-            raise HTTPException(status_code=404, detail="Agent not found")
+            raise HTTPException(status_code=404, detail="Agente não encontrado, senhor.")
         return {
             "agent": agent,
             "tasks": manager.list_tasks(agent_id),
@@ -2236,13 +2236,13 @@ def create_agent_manager_router(
     @agents_router.get("/{agent_id}/learning")
     def get_learning_log(agent_id: str):
         if not manager.get_agent(agent_id):
-            raise HTTPException(status_code=404, detail="Agent not found")
+            raise HTTPException(status_code=404, detail="Agente não encontrado, senhor.")
         return {"learning_log": manager.list_learning_log(agent_id)}
 
     @agents_router.post("/{agent_id}/learning/run")
     def trigger_learning(agent_id: str, request: Request):
         if not manager.get_agent(agent_id):
-            raise HTTPException(status_code=404, detail="Agent not found")
+            raise HTTPException(status_code=404, detail="Agente não encontrado, senhor.")
         from ultron.core.events import EventType
 
         bus = _get_runtime_event_bus(request.app.state)
@@ -2254,7 +2254,7 @@ def create_agent_manager_router(
     @agents_router.get("/{agent_id}/traces")
     def list_traces(agent_id: str, limit: int = 20):
         if not manager.get_agent(agent_id):
-            raise HTTPException(status_code=404, detail="Agent not found")
+            raise HTTPException(status_code=404, detail="Agente não encontrado, senhor.")
         try:
             from ultron.core.config import load_config
             from ultron.core.paths import get_config_dir
@@ -2294,7 +2294,7 @@ def create_agent_manager_router(
             )
             trace = store.get(trace_id)
             if trace is None:
-                raise HTTPException(status_code=404, detail="Trace not found")
+                raise HTTPException(status_code=404, detail="Rastro não encontrado, senhor.")
             return {
                 "id": trace.trace_id,
                 "agent": trace.agent,
@@ -2356,7 +2356,7 @@ def create_agent_manager_router(
     def recommended_model(request: Request):
         engine = getattr(request.app.state, "engine", None)
         if engine is None:
-            return {"model": "", "reason": "No engine available"}
+            return {"model": "", "reason": "Nenhum motor disponível, senhor."}
         try:
             models = engine.list_models()
         except Exception:
@@ -2426,7 +2426,7 @@ def create_agent_manager_router(
         if not api_key_id or not api_secret_key:
             raise HTTPException(
                 status_code=400,
-                detail="api_key_id and api_secret_key are required",
+                detail="api_key_id e api_secret_key são obrigatórios, senhor.",
             )
 
         import httpx
@@ -2443,12 +2443,12 @@ def create_agent_manager_router(
             if resp.status_code == 401:
                 raise HTTPException(
                     status_code=401,
-                    detail="Invalid SendBlue credentials",
+                    detail="Credenciais SendBlue inválidas, senhor.",
                 )
             if resp.status_code >= 400:
                 raise HTTPException(
                     status_code=resp.status_code,
-                    detail=f"SendBlue API error: {resp.text[:200]}",
+                    detail=f"Erro da API SendBlue, senhor: {resp.text[:200]}",
                 )
             data = resp.json()
             # data might be a list of lines or {"lines": [...]}
@@ -2481,7 +2481,7 @@ def create_agent_manager_router(
         except Exception as exc:
             raise HTTPException(
                 status_code=502,
-                detail=f"Failed to reach SendBlue: {exc}",
+                detail=f"Não consegui alcançar o SendBlue, senhor: {exc}",
             )
 
     @sendblue_router.post("/register-webhook")
@@ -2494,7 +2494,7 @@ def create_agent_manager_router(
         if not webhook_url:
             raise HTTPException(
                 status_code=400,
-                detail="webhook_url is required",
+                detail="webhook_url é obrigatório, senhor.",
             )
 
         import httpx
@@ -2520,7 +2520,7 @@ def create_agent_manager_router(
         except Exception as exc:
             raise HTTPException(
                 status_code=502,
-                detail=f"Failed to register webhook: {exc}",
+                detail=f"Não consegui registrar o webhook, senhor: {exc}",
             )
 
     @sendblue_router.post("/test")
@@ -2534,7 +2534,7 @@ def create_agent_manager_router(
         if not to_number:
             raise HTTPException(
                 status_code=400,
-                detail="to_number is required",
+                detail="to_number é obrigatório, senhor.",
             )
 
         import httpx
@@ -2543,9 +2543,9 @@ def create_agent_manager_router(
             payload: Dict[str, str] = {
                 "number": to_number,
                 "content": (
-                    "Hello from your Ultron agent! "
-                    "Text this number anytime to search your "
-                    "personal data. Reply with any question to try it."
+                    "Olá, senhor, aqui é seu agente Ultron! "
+                    "Mande mensagem para este número quando quiser pesquisar seus "
+                    "dados pessoais. Responda com qualquer pergunta para testar."
                 ),
             }
             if from_number:
@@ -2569,7 +2569,7 @@ def create_agent_manager_router(
         except Exception as exc:
             raise HTTPException(
                 status_code=502,
-                detail=f"Failed to send test message: {exc}",
+                detail=f"Não consegui enviar a mensagem de teste, senhor: {exc}",
             )
 
     @sendblue_router.get("/health")

@@ -42,7 +42,7 @@ describe('getMemoryStats', () => {
     fetchMock.mockResolvedValue(new Response('Internal Server Error', { status: 500 }));
     const { getMemoryStats } = await import('./api');
 
-    await expect(getMemoryStats()).rejects.toThrow('Memory status request failed (HTTP 500)');
+    await expect(getMemoryStats()).rejects.toThrow('Falha ao consultar o status da memória (HTTP 500)');
   });
 
   it('retries successfully against the updated API URL after a connection failure', async () => {
@@ -54,12 +54,12 @@ describe('getMemoryStats', () => {
     ));
     const { getMemoryStats } = await import('./api');
 
-    await expect(getMemoryStats()).rejects.toThrow(/Check the server status and API URL/);
+    await expect(getMemoryStats()).rejects.toThrow(/status do servidor e a URL da API/);
     localStorage.setItem('openjarvis-settings', JSON.stringify({ apiUrl: 'http://localhost:8010' }));
     await expect(getMemoryStats()).resolves.toEqual({ backend: 'sqlite', entries: 3 });
     expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
-      'http://localhost:8000/v1/memory/stats',
-      'http://localhost:8010/v1/memory/stats',
+      'http://127.0.0.1:8000/v1/memory/stats',
+      'http://127.0.0.1:8010/v1/memory/stats',
     ]);
   });
 });
