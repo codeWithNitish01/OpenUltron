@@ -15,6 +15,7 @@ import os
 import re
 import shutil
 import sys
+import tempfile
 import time
 import webbrowser
 from pathlib import Path
@@ -264,8 +265,23 @@ def _dir_size(path: Path, older_than: float) -> tuple[int, int]:
 
 
 def _temp_dirs() -> list[Path]:
-    dirs = [Path(os.environ.get("TEMP", "")), Path(r"C:\Windows\Temp")]
-    return [d for d in dict.fromkeys(dirs) if str(d) and d.exists()]
+    """Return existing platform temp directories for cleanup."""
+    if sys.platform == "win32":
+        candidates = [
+            Path(os.environ.get("TEMP", "")),
+            Path(r"C:\Windows\Temp"),
+        ]
+    else:
+        candidates = [
+            Path(os.environ[key])
+            for key in ("TMPDIR", "TMP", "TEMP")
+            if os.environ.get(key)
+        ]
+        candidates.append(Path(tempfile.gettempdir()))
+        if sys.platform.startswith("linux"):
+            candidates.append(Path("/tmp"))
+
+    return [d for d in dict.fromkeys(candidates) if str(d) and d.exists()]
 
 
 _RUN_KEYS = [
