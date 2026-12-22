@@ -1036,7 +1036,10 @@ def _announce(d: dict[str, Any]) -> str:
 def _approved(conv: str, draft: dict[str, Any], last: str) -> str | None:
     """Handle a pending draft/action. Returns the reply, or None to continue normally."""
     tool = draft.get("tool", "draft_email" if draft.get("kind") != "pc" else "")
-    if tool in _tools_off() and not _NO.match(last):
+    approves = _YES.match(last) or (
+        draft.get("kind") == "pc" and _restates(last, draft.get("say", ""))
+    )
+    if approves and tool in _tools_off():
         return _switched_off(tool)
     if draft.get("kind") == "pc":
         if _YES.match(last) or _restates(last, draft.get("say", "")):

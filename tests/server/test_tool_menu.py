@@ -108,3 +108,9 @@ def test_with_the_owner_lock_on_only_the_owner_switches_tools(client):
 def test_a_damaged_file_switches_nothing_off():
     brain._tools_off_file().write_text(json.dumps(5), encoding="utf-8")
     assert brain._tools_off() == set()
+
+
+def test_an_unrelated_message_is_not_answered_for_a_switched_off_tool(client):
+    switch(client, "draft_email", False)
+    draft = {"to": "a@b.c", "subject": "s", "body": "b"}
+    assert brain._approved("c", draft, "what time is it") is None
