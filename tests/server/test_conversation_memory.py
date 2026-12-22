@@ -1,7 +1,7 @@
 import time
 
+from ultron.server import assistant_tools, ultron_brain, ultron_safety
 from ultron.server import conversation_memory as cm
-from ultron.server import ultron_safety
 
 
 def test_finished_session_becomes_summary(tmp_path, monkeypatch):
@@ -35,3 +35,46 @@ def test_off_unless_switched_on(monkeypatch):
     assert not cm.enabled()
     monkeypatch.setenv("ULTRON_CONVERSATION_MEMORY", "1")
     assert cm.enabled()
+
+
+def test_an_empty_or_failed_summary_keeps_the_turns_and_waits(tmp_path, monkeypatch):
+    monkeypatch.setattr(ultron_safety, "DB_PATH", tmp_path / "u.db")
+    monkeypatch.setenv("ULTRON_CONVERSATION_MEMORY", "1")
+    monkeypatch.setattr(cm, "_retry_at", 0.0)
+    cm.record("I am learning Turkish", "Good luck.")
+    later = time.time() + cm.SESSION_GAP + 1
+    monkeypatch.setattr(cm.time, "time", lambda: later)
+
+    cm.summarize_finished(lambda messages, tools: {"content": ""})
+    assert cm._retry_at == later + 600
+
+    def broken(messages, tools):
+        raise RuntimeError("no model")
+
+    monkeypatch.setattr(cm, "_retry_at", 0.0)
+    cm.summarize_finished(broken)
+    assert cm._retry_at == later + 600
+    assert cm.forget("Turkish") == 1  # nothing was summarised, the turn is still there
+
+
+def test_the_forget_tool_also_clears_conversation_memory(tmp_path, monkeypatch):
+    monkeypatch.setattr(ultron_safety, "DB_PATH", tmp_path / "u.db")
+    monkeypatch.setenv("ULTRON_CONVERSATION_MEMORY", "1")
+    cm.record("My boat is called Selin", "Noted.")
+
+    said = "forget what I said about Selin"
+    result = assistant_tools.run("forget", {"fact": "Selin"}, said=said)
+
+    assert result == "Forgot 1 thing(s)."
+
+
+def test_a_failure_while_keeping_a_turn_does_not_break_the_reply(monkeypatch):
+    def broken(said, answer):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(cm, "record", broken)
+    monkeypatch.setattr(cm, "summarize_finished", lambda chat: None)
+    monkeypatch.setattr(ultron_brain, "_reply_events", lambda conv, messages: ["Hi."])
+
+    said = [{"role": "user", "content": "hello"}]
+    assert list(ultron_brain.reply_events("c", said)) == ["Hi."]
