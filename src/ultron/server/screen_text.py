@@ -16,11 +16,15 @@ _MAX_SIDE = 10000  # OcrEngine.MaxImageDimension
 _KIND = re.compile(
     r"^(the|a|an) | (button|link|tab|menu|menu item|text|label|option|word|icon)$", re.I
 )
-_SECRET = re.compile(r"\b(password|passcode|pass code|pin|cvv|cvc)\b", re.I)
+# The words for it in the languages Ultron speaks; OCR may drop the cedilla.
+_SECRET = re.compile(
+    r"\b(password|passcode|pass code|pin|cvv|cvc|parola\w*|[sş]ifre\w*|senha)\b|पासवर्ड",
+    re.I,
+)
 
 
-def ocr(img: Any, scale: int = 2) -> list[list[list]]:
-    """Lines of [word, x, y, width, height] in *img* pixels; [] if OCR can't run."""
+def ocr(img: Any, scale: int = 2) -> list[list[list]] | None:
+    """Lines of [word, x, y, width, height] in *img* pixels; None if OCR can't run."""
     # small UI text reads better enlarged
     scale = max(1, min(scale, _MAX_SIDE // max(img.width, img.height)))
     with tempfile.TemporaryDirectory() as tmp:
@@ -37,7 +41,9 @@ def ocr(img: Any, scale: int = 2) -> list[list[list]]:
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             )
         except (OSError, subprocess.TimeoutExpired):
-            return []
+            return None
+    if r.returncode:
+        return None
     lines = []
     for raw in (r.stdout or "").splitlines():
         if not raw.startswith("["):

@@ -39,7 +39,7 @@ def test_ocr_scales_boxes_back_and_survives_failure(monkeypatch):
 
     out = "noise\n" + json.dumps([["Hi", 20, 40, 10, 8]]) + "\n"
     out += json.dumps(["Yo", 2, 4, 6, 8])
-    monkeypatch.setattr(subprocess, "run", lambda *a, **k: NS(stdout=out))
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: NS(stdout=out, returncode=0))
     img = Image.new("RGB", (100, 50))
     assert screen_text.ocr(img) == [
         [["Hi", 10, 20, 5, 4]],
@@ -50,7 +50,9 @@ def test_ocr_scales_boxes_back_and_survives_failure(monkeypatch):
         raise FileNotFoundError
 
     monkeypatch.setattr(subprocess, "run", gone)
-    assert screen_text.ocr(img) == []
+    assert screen_text.ocr(img) is None
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: NS(stdout="", returncode=1))
+    assert screen_text.ocr(img) is None
 
 
 class Screen:
@@ -85,7 +87,8 @@ def test_written_words_are_clicked_on_a_monitor_left_of_the_main_one(screen):
 
 def test_twice_written_asks_which(screen):
     screen.lines = [_line("Play"), _line("Play", y=100)]
-    assert "2 times" in d.run("desktop_point", {"target": "Play"}, "")
+    got = d.run("desktop_point", {"target": "Play"}, "")
+    assert got["untrusted"] and "2 times" in got["data"]["problem"]
     d.run("desktop_point", {"target": "Play", "nth": 2}, "")
     assert screen.done == [(-780, 105)]
 
@@ -98,7 +101,36 @@ def test_a_risky_word_asks_and_is_looked_for_again_after_the_yes(screen):
     d.execute(got["action"], got["args"])
     assert screen.done == [(-730, 205)]
     screen.lines = []
-    assert "couldn't see" in d.execute(got["action"], got["args"])
+    assert "changed" in d.execute(got["action"], got["args"])
+
+
+def test_the_question_shows_what_is_there_and_a_different_thing_is_left(screen):
+    screen.lines = [_line("Delete", "draft")]
+    got = d.run("desktop_point", {"target": "draft"}, "")
+    assert "it reads “Delete draft”" in got["confirm"]
+    screen.lines = [_line("Delete", "draft", "forever")]
+    assert "changed" in d.execute(got["action"], got["args"])
+    assert not screen.done
+
+
+def test_repeated_words_in_a_drag_or_scroll_can_be_picked(screen):
+    screen.lines = [_line("File"), _line("File", y=100), _line("Box", y=200)]
+    args = {"source": "File", "target": "Box"}
+    assert "source_nth" in d.run("desktop_drag", args, "")["data"]["problem"]
+    d.run("desktop_drag", {**args, "source_nth": 2}, "")
+    assert screen.done == [((-780, 105), (-780, 205))]
+    d.run("desktop_scroll", {"direction": "up", "over": "File", "nth": 2}, "")
+    assert screen.done[-1] == (-780, 105, "up", 3)
+
+
+@pytest.mark.parametrize("label", ["Parola", "Şifre", "Sifreniz", "Senha", "पासवर्ड"])
+def test_password_labels_in_other_languages(label):
+    assert screen_text.asks_for_secret([_line(label)])
+
+
+def test_nothing_is_typed_when_the_window_cannot_be_read(screen):
+    screen.lines = None
+    assert "won't" in d.run("desktop_type", {"text": "x"}, "")
 
 
 def test_no_picture_is_sent_when_a_password_is_asked_for(screen, monkeypatch):
@@ -121,7 +153,7 @@ def test_drag_and_a_drop_on_the_bin_asks(screen):
     d.execute(got["action"], got["args"])
     assert screen.done[-1] == ((-780, 15), (-780, 205))
     screen.lines = []
-    assert "couldn't see" in d.execute(got["action"], got["args"])
+    assert "changed" in d.execute(got["action"], got["args"])
     assert "couldn't see" in d.run("desktop_drag", {"source": "a", "target": "b"}, "")
     assert "where to drop" in d.run("desktop_drag", {"source": "a"}, "")
     screen.win = None
@@ -190,7 +222,7 @@ def test_picture_covers_other_monitors_and_needs_the_window_in_front(monkeypatch
     monkeypatch.setattr(screen_text, "ocr", lambda img: [["x"]])
     assert d._read(win) == ([["x"]], -1920, 10)
     monkeypatch.setattr(d, "focus", lambda h: False)
-    assert d._picture(win) is None and d._read(win) == ([], 0, 0)
+    assert d._picture(win) is None and d._read(win) == (None, 0, 0)
     monkeypatch.setattr(
         d, "_snapshot", lambda *a, **k: [d._El("", "Button", 1, 1, False)]
     )
@@ -203,3 +235,8 @@ def test_scroll_needs_the_window_in_front(screen, monkeypatch):
     monkeypatch.setattr(d, "focus", lambda h: False)
     assert "focus" in d.run("desktop_scroll", {"direction": "up"}, "")
     assert not screen.done
+
+
+def test_nothing_is_typed_beside_a_password_control(screen):
+    screen.items = [d._El("Password", "Edit", 5, 5, True)]
+    assert "password" in d.run("desktop_type", {"text": "x"}, "")

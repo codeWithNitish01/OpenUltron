@@ -108,6 +108,10 @@ TOOLS = [
                         "type": "string",
                         "description": "Words written where to scroll",
                     },
+                    "nth": {
+                        "type": "integer",
+                        "description": "Which one, if written twice",
+                    },
                     "app": {"type": "string"},
                 },
                 "required": ["direction"],
@@ -124,6 +128,14 @@ TOOLS = [
                 "properties": {
                     "source": {"type": "string", "description": "What to pick up"},
                     "target": {"type": "string", "description": "Where to drop it"},
+                    "source_nth": {
+                        "type": "integer",
+                        "description": "Which source, if several",
+                    },
+                    "target_nth": {
+                        "type": "integer",
+                        "description": "Which target, if several",
+                    },
                     "app": {"type": "string"},
                 },
                 "required": ["source", "target"],
@@ -893,29 +905,33 @@ def _picture(win: Any) -> tuple[Any, tuple[int, int, int, int]] | None:
         CURSOR["hidden"] = False
 
 
-def _read(win: Any) -> tuple[list[list[list]], int, int]:
-    """The words written in the window, and the desktop point of its corner."""
+def _read(win: Any) -> tuple[list[list[list]] | None, int, int]:
+    """The words written in the window (None: couldn't read), and its corner."""
     shot = _picture(win)
     if shot is None:
-        return [], 0, 0
+        return None, 0, 0
     img, box = shot
     return screen_text.ocr(img), box[0], box[1]
 
 
-def _spot(win: Any, target: str, nth: Any = None) -> tuple[int, int, str] | str:
-    """Where to act for *target*: (x, y, what is written there), or why not.
+def _spot(win: Any, target: str, nth: Any = None, arg: str = "nth") -> Any:
+    """Where to act for *target*: (x, y, what is written there). Anything that
+    is not a tuple says why not, and goes back to the model as it is.
     Written words first (read on this PC), then the numbered picture."""
     lines, left, top = _read(win)
+    lines = lines or []
     hits = screen_text.find(lines, target)
     if hits:
         if isinstance(nth, int) and 1 <= nth <= len(hits):
             hits = [hits[nth - 1]]
-        if len(hits) > 1:
-            return (
-                f"“{target}” is written {len(hits)} times in {win.Name}, top to bottom: "
-                + "; ".join(f"{i}: {h[2][:60]}" for i, h in enumerate(hits, 1))
-                + ". Call again with nth."
-            )
+        if len(hits) > 1:  # the lines are text off the screen: handed over as data
+            return {
+                "untrusted": "the window",
+                "data": {
+                    "problem": f"“{target}” is written {len(hits)} times. Call again with {arg}.",
+                    "lines, top to bottom": [h[2][:60] for h in hits],
+                },
+            }
         x, y, line = hits[0]
         return left + x, top + y, line
     if any(
@@ -934,7 +950,7 @@ def _point(win: Any, app: str, args: dict[str, Any]) -> Any:
     if not target:
         return "Say what to click."
     spot = _spot(win, target, args.get("nth"))
-    if isinstance(spot, str):
+    if not isinstance(spot, tuple):
         return spot
     x, y, written = spot
     payload = {
@@ -946,17 +962,34 @@ def _point(win: Any, app: str, args: dict[str, Any]) -> Any:
     }
     if _RISKY.search(target) or _RISKY.search(written):
         del payload["at"]  # looked for again after the yes: the window may have moved
-        payload.update(find=target, nth=args.get("nth"))
+        payload.update(find=target, nth=args.get("nth"), seen=written)
         return {
-            "confirm": f"I'm about to click “{target}” in {win.Name}. That may delete, send, buy, "
-            "install or change something. Say yes to click it, or cancel.",
+            "confirm": f"I'm about to click “{target}” in {win.Name}{_reads(written)}. That may "
+            "delete, send, buy, install or change something. Say yes to click it, or cancel.",
             "action": "click",
             "args": payload,
         }
     return execute("click", payload)
 
 
+_CHANGED = "The window changed since I asked, so I did nothing. Ask me again."
 _DROP_RISKY = re.compile(r"\b(recycle bin|trash|bin)\b", re.I)
+
+
+def _reads(written: str) -> str:
+    """For the question: what is really written there."""
+    return f" (it reads “{written[:60]}”)" if written else ""
+
+
+def _ends(win: Any, args: dict[str, Any]) -> Any:
+    """Both ends of a drag as a list, or why not."""
+    ends = []
+    for side in ("source", "target"):
+        spot = _spot(win, args[side], args.get(f"{side}_nth"), f"{side}_nth")
+        if not isinstance(spot, tuple):
+            return spot
+        ends.append(spot)
+    return ends
 
 
 def _drag(win: Any, app: str, args: dict[str, Any]) -> Any:
@@ -964,16 +997,18 @@ def _drag(win: Any, app: str, args: dict[str, Any]) -> Any:
     target = str(args.get("target", "")).strip()[:200]
     if not source or not target:
         return "Say what to drag and where to drop it."
-    ends = [_spot(win, source), _spot(win, target)]
-    for end in ends:
-        if isinstance(end, str):
-            return end
-    payload = {"source": source, "target": target, "app": app}
+    ends = _ends(win, args)
+    if not isinstance(ends, list):
+        return ends
+    nths = {k: args.get(k) for k in ("source_nth", "target_nth")}
+    seen = [ends[0][2], ends[1][2]]
+    payload = {"source": source, "target": target, "app": app, **nths, "seen": seen}
     words = [source, target, ends[0][2], ends[1][2]]
     if any(_RISKY.search(t) or _DROP_RISKY.search(t) for t in words):
         return {
-            "confirm": f"I'm about to drag “{source}” onto “{target}” in {win.Name}. That may "
-            "delete, send or move something. Say yes to drag it, or cancel.",
+            "confirm": f"I'm about to drag “{source}”{_reads(seen[0])} onto “{target}”"
+            f"{_reads(seen[1])} in {win.Name}. That may delete, send or move something. "
+            "Say yes to drag it, or cancel.",
             "action": "drag",
             "args": payload,
         }
@@ -981,7 +1016,7 @@ def _drag(win: Any, app: str, args: dict[str, Any]) -> Any:
     return f"Dragged “{source}” onto “{target}” in {win.Name}."
 
 
-def _scroll(win: Any, args: dict[str, Any]) -> str:
+def _scroll(win: Any, args: dict[str, Any]) -> Any:
     direction = str(args.get("direction", "")).lower()
     if direction not in ("up", "down", "left", "right"):
         return "Say which way: up, down, left or right."
@@ -991,8 +1026,8 @@ def _scroll(win: Any, args: dict[str, Any]) -> str:
         steps = 3
     over = str(args.get("over", "") or "").strip()[:200]
     if over:
-        spot = _spot(win, over)
-        if isinstance(spot, str):
+        spot = _spot(win, over, args.get("nth"))
+        if not isinstance(spot, tuple):
             return spot
         x, y = spot[:2]
     else:
@@ -1197,12 +1232,16 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
                     aim(el)
                     _glide(el.x, el.y)
             items = _snapshot(win, fresh=True)
-            if any(e.password for e in items) or (
-                # no text boxes to ask Windows about: read the labels instead
-                not any(e.type in _TEXT_BOXES for e in items)
-                and screen_text.asks_for_secret(_read(win)[0])
-            ):
+            if any(e.password for e in items):
                 return "A password field is on screen, so I won't type. Please type it yourself."
+            if not any(e.type in _TEXT_BOXES for e in items):
+                # no text boxes to ask Windows about: read the labels instead
+                lines = _read(win)[0]
+                if lines is None or screen_text.asks_for_secret(lines):
+                    return (
+                        "I can't rule out a password field in this window, so I won't "
+                        "type. Please type it yourself."
+                    )
             # A line break must not send a half-typed message: where Enter sends,
             # break lines with Shift+Enter (a new line in chats, X and comment boxes).
             newline = "shift+enter" if "\n" in text and _enter_sends(win) else "enter"
@@ -1227,10 +1266,9 @@ def execute(action: str, args: dict[str, Any]) -> str:
         if action == "drag":
             if win is None:
                 return "That window is gone."
-            ends = [_spot(win, args["source"]), _spot(win, args["target"])]
-            for end in ends:
-                if isinstance(end, str):
-                    return end
+            ends = _ends(win, args)
+            if not isinstance(ends, list) or [e[2] for e in ends] != args["seen"]:
+                return _CHANGED
             drag(ends[0][:2], ends[1][:2])
             return f"Dragged “{args['source']}” onto “{args['target']}” in {win.Name}."
         if action == "click":
@@ -1238,8 +1276,8 @@ def execute(action: str, args: dict[str, Any]) -> str:
                 return "That window is gone."
             if args.get("find"):
                 spot = _spot(win, args["find"], args.get("nth"))
-                if isinstance(spot, str):
-                    return spot
+                if not isinstance(spot, tuple) or spot[2] != args["seen"]:
+                    return _CHANGED
                 args = {**args, "at": list(spot[:2])}
             if args.get("at"):  # just checked: the very item asked for, not a namesake
                 ctrl = _El(args["name"], "", *args["at"], False)
