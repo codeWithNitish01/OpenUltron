@@ -1,9 +1,9 @@
 """Short summaries of earlier conversations, so a new session knows what was said.
 
 Off by default: with a cloud model both the text and the summaries leave the PC.
-Set ULTRON_CONVERSATION_MEMORY=1 to switch it on. What the user and Ultron say
-(redacted, never tool results) is then kept in ultron.db until that session is
-over, and replaced by a short summary.
+Set ULTRON_CONVERSATION_MEMORY=1 to switch it on. What the user says (redacted;
+never Ultron's replies or tool results, which can repeat mail or screen text) is
+then kept in ultron.db until that session is over, and replaced by a short summary.
 """
 
 from __future__ import annotations
@@ -48,15 +48,14 @@ def _db():
     return con
 
 
-def record(user: str, assistant: str) -> None:
+def record(user: str) -> None:
     if not enabled() or not user.strip():
         return
     now = time.time()
-    rows = [(now, "user", redact(user)[:500])]
-    if assistant.strip():
-        rows.append((now, "assistant", redact(assistant.strip())[:500]))
     with _db() as con:
-        con.executemany("INSERT INTO turns VALUES (?,?,?)", rows)
+        con.execute(
+            "INSERT INTO turns VALUES (?,?,?)", (now, "user", redact(user)[:500])
+        )
         con.execute("DELETE FROM turns WHERE ts < ?", (now - KEEP_DAYS * 86400,))
 
 
@@ -82,8 +81,6 @@ def summarize_finished(chat: Callable[..., dict[str, Any]]) -> None:
                 "SELECT ts, role, text FROM turns ORDER BY rowid"
             ).fetchall()
         for session in _finished(rows, time.time())[-SHOWN:]:
-            # Only the user's own words: replies can repeat text from web pages or
-            # the screen, which must not end up in later system prompts.
             talk = "\n".join(t for _, role, t in session if role == "user")[-6000:]
             message = chat(
                 [

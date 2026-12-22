@@ -7,7 +7,7 @@ from ultron.server import conversation_memory as cm
 def test_finished_session_becomes_summary(tmp_path, monkeypatch):
     monkeypatch.setattr(ultron_safety, "DB_PATH", tmp_path / "u.db")
     monkeypatch.setenv("ULTRON_CONVERSATION_MEMORY", "1")
-    cm.record("I am porting a game to Roblox", "Sounds fun.")
+    cm.record("I am porting a game to Roblox")
 
     def chat(messages, tools):
         return {"content": "User is porting a game to Roblox."}
@@ -26,7 +26,7 @@ def test_finished_session_becomes_summary(tmp_path, monkeypatch):
 def test_switch_off(tmp_path, monkeypatch):
     monkeypatch.setattr(ultron_safety, "DB_PATH", tmp_path / "u.db")
     monkeypatch.setenv("ULTRON_CONVERSATION_MEMORY", "0")
-    cm.record("hello", "hi")
+    cm.record("hello")
     assert cm.context() == ""
 
 
@@ -41,7 +41,7 @@ def test_an_empty_or_failed_summary_keeps_the_turns_and_waits(tmp_path, monkeypa
     monkeypatch.setattr(ultron_safety, "DB_PATH", tmp_path / "u.db")
     monkeypatch.setenv("ULTRON_CONVERSATION_MEMORY", "1")
     monkeypatch.setattr(cm, "_retry_at", 0.0)
-    cm.record("I am learning Turkish", "Good luck.")
+    cm.record("I am learning Turkish")
     later = time.time() + cm.SESSION_GAP + 1
     monkeypatch.setattr(cm.time, "time", lambda: later)
 
@@ -60,7 +60,7 @@ def test_an_empty_or_failed_summary_keeps_the_turns_and_waits(tmp_path, monkeypa
 def test_the_forget_tool_also_clears_conversation_memory(tmp_path, monkeypatch):
     monkeypatch.setattr(ultron_safety, "DB_PATH", tmp_path / "u.db")
     monkeypatch.setenv("ULTRON_CONVERSATION_MEMORY", "1")
-    cm.record("My boat is called Selin", "Noted.")
+    cm.record("My boat is called Selin")
 
     said = "forget what I said about Selin"
     result = assistant_tools.run("forget", {"fact": "Selin"}, said=said)
@@ -69,7 +69,7 @@ def test_the_forget_tool_also_clears_conversation_memory(tmp_path, monkeypatch):
 
 
 def test_a_failure_while_keeping_a_turn_does_not_break_the_reply(monkeypatch):
-    def broken(said, answer):
+    def broken(said):
         raise OSError("disk full")
 
     monkeypatch.setattr(cm, "record", broken)
@@ -78,3 +78,19 @@ def test_a_failure_while_keeping_a_turn_does_not_break_the_reply(monkeypatch):
 
     said = [{"role": "user", "content": "hello"}]
     assert list(ultron_brain.reply_events("c", said)) == ["Hi."]
+
+
+def test_replies_are_never_saved(tmp_path, monkeypatch):
+    monkeypatch.setattr(ultron_safety, "DB_PATH", tmp_path / "u.db")
+    monkeypatch.setenv("ULTRON_CONVERSATION_MEMORY", "1")
+    monkeypatch.setattr(cm, "summarize_finished", lambda chat: None)
+    monkeypatch.setattr(
+        ultron_brain, "_reply_events", lambda conv, messages: ["Your mail says hi."]
+    )
+
+    said = [{"role": "user", "content": "read my mail"}]
+    list(ultron_brain.reply_events("c", said))
+
+    with cm._db() as con:
+        rows = con.execute("SELECT role, text FROM turns").fetchall()
+    assert rows == [("user", "read my mail")]

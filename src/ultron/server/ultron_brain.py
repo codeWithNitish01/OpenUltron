@@ -1621,20 +1621,16 @@ def reply_events(conv: str, messages: list[dict[str, Any]]):
     said = next(
         (m.get("content") for m in reversed(messages) if m.get("role") == "user"), ""
     )
-    answer = ""
     try:
         threading.Thread(
             target=conversation_memory.summarize_finished, args=(_chat,), daemon=True
         ).start()
-        for item in _reply_events(conv, messages):
-            if isinstance(item, str):
-                answer += item
-            yield item
+        yield from _reply_events(conv, messages)
     finally:
         try:
             forgetting = re.search(r"\b(forget|delete|erase)\b", str(said), re.I)
             if isinstance(said, str) and not forgetting:
-                conversation_memory.record(said, answer)
+                conversation_memory.record(said)
         except Exception:
             logger.warning("Could not keep the conversation", exc_info=True)
 
