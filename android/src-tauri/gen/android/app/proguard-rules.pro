@@ -21,3 +21,9 @@
 #-renamesourcefileattribute SourceFile
 # Gemma: its native code looks these classes up by name.
 -keep class com.google.ai.edge.litertlm.** { *; }
+# "Hey Ultron": sherpa-onnx's native code reads these by name. The rest of its classes aren't used and go.
+-keep class com.k2fsa.sherpa.onnx.KeywordSpotter* { *; }
+-keep class com.k2fsa.sherpa.onnx.OnlineStream { *; }
+-keep class com.k2fsa.sherpa.onnx.Online*ModelConfig { *; }
+-keep class com.k2fsa.sherpa.onnx.FeatureConfig { *; }
+-keep class com.k2fsa.sherpa.onnx.QnnConfig { *; }
