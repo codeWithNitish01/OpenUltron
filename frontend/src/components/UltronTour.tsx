@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check, Mic, Square } from 'lucide-react';
 import { authHeaders } from '../lib/api';
+import { currentUiLocale } from '../lib/i18n';
 
 /** First-run tour of the Ultron window; step VOICE records the owner's voiceprint. */
 export const VOICE = 4;
@@ -25,13 +26,17 @@ const SKILLS: Array<[string, string, string]> = [
 export function UltronTour({ start, onClose }: { start: number; onClose: () => void }) {
   const [step, setStep] = useState(start);
   const [voice, setVoice] = useState<Voice>(null);
+  const locale = currentUiLocale();
+  const isSpanish = locale === 'es';
   useEffect(() => {
     fetch('/v1/ultron/voice', { headers: authHeaders() })
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => d && setVoice(d))
       .catch(() => undefined);
   }, []);
-  const steps = ['Welcome', 'Talking', 'What I can do', 'Your screen', 'Your voice', 'Ready'];
+  const steps = isSpanish
+    ? ['Bienvenida', 'Cómo hablar', 'Qué puedo hacer', 'Tu pantalla', 'Tu voz', 'Listo']
+    : ['Welcome', 'Talking', 'What I can do', 'Your screen', 'Your voice', 'Ready'];
   const last = step === steps.length - 1;
   // Skipping or finishing without a voiceprint still asks for one (it's what keeps
   // Ultron from obeying its own voice, videos and other people). "Later" on that step closes.
@@ -42,17 +47,21 @@ export function UltronTour({ start, onClose }: { start: number; onClose: () => v
         <div className="jv-tour-dots" aria-hidden>
           {steps.map((s, i) => <span key={s} className={i === step ? 'on' : i < step ? 'done' : ''} />)}
         </div>
-        <small className="jv-tour-count">Step {step + 1} of {steps.length} · {steps[step]}</small>
+        <small className="jv-tour-count">{isSpanish ? 'Paso' : 'Step'} {step + 1} {isSpanish ? 'de' : 'of'} {steps.length} · {steps[step]}</small>
         {step === 0 && (
           <>
-            <h2>I'm Ultron</h2>
-            <p>Your assistant on this PC. I answer questions, run your PC, read your mail, set reminders and check on your system, all by voice.</p>
-            <p>This quick setup shows you around and learns your voice, so I only take orders from you. It takes about a minute.</p>
+            <h2>{isSpanish ? 'Soy Ultron' : "I'm Ultron"}</h2>
+            <p>{isSpanish
+              ? 'Tu asistente en este equipo. Respondo preguntas, controlo el PC, reviso el correo, configuro recordatorios y superviso el sistema por voz.'
+              : 'Your assistant on this PC. I answer questions, run your PC, read your mail, set reminders and check on your system, all by voice.'}</p>
+            <p>{isSpanish
+              ? 'Esta configuración rápida te guía y aprende tu voz para obedecer solo tus órdenes. Tarda aproximadamente un minuto.'
+              : 'This quick setup shows you around and learns your voice, so I only take orders from you. It takes about a minute.'}</p>
           </>
         )}
         {step === 1 && (
           <>
-            <h2>Talking to me</h2>
+            <h2>{isSpanish ? 'Hablar conmigo' : 'Talking to me'}</h2>
             <ul>
               <li>Start with <b>“Ultron”</b>, then ask. For a minute after I answer, just keep talking.</li>
               <li>Press <kbd>Space</kbd>, click the orb, or toggle <b>Hands-free</b> to listen without pressing a button.</li>
@@ -100,11 +109,11 @@ export function UltronTour({ start, onClose }: { start: number; onClose: () => v
           </>
         )}
         <footer className="jv-tour-foot">
-          {!last && <button className="jv-reset" onClick={step === VOICE ? onClose : close}>{step === VOICE ? 'Later' : 'Skip setup'}</button>}
+          {!last && <button className="jv-reset" onClick={step === VOICE ? onClose : close}>{step === VOICE ? (isSpanish ? 'Después' : 'Later') : (isSpanish ? 'Omitir configuración' : 'Skip setup')}</button>}
           <span />
-          {step > 0 && <button className="jv-reset" onClick={() => setStep(step - 1)}>Back</button>}
+          {step > 0 && <button className="jv-reset" onClick={() => setStep(step - 1)}>{isSpanish ? 'Atrás' : 'Back'}</button>}
           <button className="jv-reset jv-go" onClick={() => (last ? close() : setStep(step + 1))} autoFocus>
-            {last ? 'Finish' : 'Next'}
+            {last ? (isSpanish ? 'Finalizar' : 'Finish') : (isSpanish ? 'Siguiente' : 'Next')}
           </button>
         </footer>
       </section>

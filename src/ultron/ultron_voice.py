@@ -20,6 +20,7 @@ PITCH = os.environ.get("ULTRON_PITCH", "-12Hz")
 RATE = os.environ.get("ULTRON_RATE", "-6%")
 # Hindi (Devanagari) read by an English voice comes out mangled: it gets a Hindi voice.
 HINDI_VOICE = os.environ.get("ULTRON_HINDI_VOICE", "hi-IN-MadhurNeural")
+SPANISH_VOICE = os.environ.get("ULTRON_SPANISH_VOICE", "es-CO-SalomeNeural")
 # Hindi in Latin letters ("haan sir, koi aur baat") too: the model often writes it that
 # way, and the Hindi voice reads it far better (Whisper check: 0.97 vs 0.78 match).
 # ponytail: a word list, not a language model; grow it from what Ultron actually says.
@@ -38,6 +39,20 @@ def is_hindi(text: str) -> bool:
     words = re.findall(r"[a-z]+", text.lower())
     hits = sum(w in _HINGLISH for w in words)
     return hits >= 2 and hits >= 0.25 * len(words)
+
+
+def is_spanish(text: str) -> bool:
+    """Use the Spanish voice for clear Spanish text."""
+    if re.search(r"[¿¡ñáéíóúü]", text.lower()):
+        return True
+    words = re.findall(r"[a-z]+", text.lower())
+    spanish = {
+        "hola", "buenos", "buenas", "día", "dias", "cómo", "que", "qué",
+        "por", "favor", "gracias", "puedes", "puedo", "quiero", "necesito",
+        "español", "mañana", "tengo", "esto", "esta", "este", "para",
+    }
+    hits = sum(w in spanish for w in words)
+    return hits >= 2 and hits >= 0.2 * len(words)
 
 
 def fx(audio: np.ndarray, sr: int, amount: float | None = None) -> np.ndarray:
@@ -89,7 +104,7 @@ def synth(text: str, voice: str | None = None) -> tuple[np.ndarray, int]:
         buf = b""
         async for chunk in edge_tts.Communicate(
             text,
-            HINDI_VOICE if is_hindi(text) else voice or VOICE,
+            HINDI_VOICE if is_hindi(text) else SPANISH_VOICE if is_spanish(text) else voice or VOICE,
             rate=RATE,
             pitch=PITCH,
         ).stream():

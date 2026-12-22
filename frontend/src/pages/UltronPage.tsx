@@ -24,6 +24,7 @@ import { facts, memoryCommand, memoryNote } from '../lib/skills';
 import { PhoneVision } from '../components/PhoneVision';
 import { IN_APP, VisionMode, visionFrame } from '../components/VisionMode';
 import { OrbParams, demoFrame, resolveOrbState, splitStatusFrames, type Effort, type OrbEvent, type OrbState } from '../lib/orbStates';
+import { localeForLanguage, t } from '../lib/i18n';
 
 /**
  * Ultron voice mode — a holographic HUD around a reactive core.
@@ -67,7 +68,7 @@ const KOKORO_VOICES = [
 type Settings = {
   accent: Accent;
   ears: 'browser' | 'whisper'; // browser = Edge/Chrome cloud recognition, live + fast
-  lang: 'en-IN' | 'en-GB' | 'en-US' | 'hi-IN' | 'pt-BR';
+  lang: 'en-IN' | 'en-GB' | 'en-US' | 'hi-IN' | 'pt-BR' | 'es-CO';
   engine: 'ultron' | 'browser' | 'kokoro';
   browserVoice: string; // '' = best British voice available
   kokoroVoice: string;
@@ -114,7 +115,7 @@ const NEW_CHAT = /^\W*(ultron\W+)?(start (a )?)?(new|fresh) (conversation|chat)\
 const FOLLOW_UP_MS = 30000; // wake word needed again after 30 s of quiet
 // Saying just one of these while Ultron talks stops it, with no reply.
 const LEARN_VOICE = /\b(learn|train on|record|set up|remember) my voice\b/i;
-const STOP_WORDS = /^\s*(ok(ay)?\s+)?((ultron|ultron)\s+)?(stop|wait|hold on|enough|shut up|quiet|ruko|bas|chup)\b[\s.!,]*(ultron|ultron|please)?[\s.!]*$/i;
+const STOP_WORDS = /^\s*(ok(ay)?\s+)?((ultron|ultron)\s+)?(stop|wait|hold on|enough|shut up|quiet|ruko|bas|chup|para|detente|cállate|silencio)\b[\s.!,]*(ultron|ultron|please|por favor)?[\s.!]*$/i;
 const THRESHOLDS = [0.035, 0.026, 0.018, 0.012, 0.008];
 
 type Ring = { buf: Float32Array; pos: number; rate: number; stop: () => void };
@@ -135,6 +136,7 @@ async function isOwnerVoice(ring: Ring, from: number, to: number): Promise<Verdi
 function loadSettings(): Settings {
   try {
     const saved = JSON.parse(localStorage.getItem('ultron.settings') || '{}');
+    if (saved.lang === 'es-MX' || saved.lang === 'es-US') saved.lang = 'es-CO';
     // Ultron -> Ultron: move old saved settings onto Ultron's voice and colour once.
     if (saved.ultron !== 2) Object.assign(saved, { ultron: 2, engine: 'ultron', accent: 'ultron' });
     // An older build saved the humanoid as an orb style; it is a separate look now.
@@ -152,7 +154,9 @@ function systemPrompt(s: Settings, brief = false): string {
       ? 'Reply in one to three short spoken sentences.'
       : 'Reply thoroughly but conversationally, in short spoken sentences.';
   const language =
-    s.lang === 'pt-BR'
+    s.lang.startsWith('es-')
+      ? 'Siempre responde en español latino natural, sin importar el idioma de la solicitud. Usa expresiones comunes en Colombia y evita el español de España.'
+      : s.lang === 'pt-BR'
       ? 'Always reply in Brazilian Portuguese, whatever language the request is in. Address the user as "senhor".'
       : s.lang === 'hi-IN'
       ? 'Reply in simple spoken Hindi written in Devanagari script (keep English tech words in Latin letters).'
@@ -163,7 +167,7 @@ function systemPrompt(s: Settings, brief = false): string {
     return (
       'You are Ultron, a calm, precise personal AI assistant speaking out loud. ' +
       'Asked who you are or who made you, say exactly: I am Ultron, an Artificial Intelligence created by your creator. Never call yourself Gemma. ' +
-      `${s.lang === 'hi-IN' ? language : 'Reply in English, or in Devanagari if the user speaks Hindi.'} ${length} No markdown, lists or emoji. ` +
+      `${s.lang === 'hi-IN' ? language : s.lang.startsWith('es-') ? language : s.lang === 'pt-BR' ? language : 'Reply in English, or in Devanagari if the user speaks Hindi.'} ${length} No markdown, lists or emoji. ` +
       (s.callMe ? `Call the user "${s.callMe}" sometimes. ` : '') +
       `It is ${new Date().toLocaleString()}.`
     );
@@ -247,9 +251,13 @@ async function ultronSpeech(text: string, signal?: AbortSignal): Promise<Blob> {
   return r.blob();
 }
 
-function pickBrowserVoice(name: string): SpeechSynthesisVoice | undefined {
+function pickBrowserVoice(name: string, language?: string): SpeechSynthesisVoice | undefined {
   const voices = speechSynthesis.getVoices();
   if (name) return voices.find((v) => v.name === name);
+  if (language?.startsWith('es-')) {
+    return voices.find((v) => v.lang.toLowerCase() === language.toLowerCase()) ||
+      voices.find((v) => /^es/i.test(v.lang));
+  }
   // Edge ships natural neural voices; prefer a British male, then any en-GB.
   return (
     voices.find((v) => /Ryan.*Natural|Thomas.*Natural/i.test(v.name)) ||
@@ -263,6 +271,10 @@ function pickBrowserVoice(name: string): SpeechSynthesisVoice | undefined {
 export function UltronPage() {
   const navigate = useNavigate();
   const [settings, setSettings] = useState<Settings>(loadSettings);
+  const uiLocale = localeForLanguage(settings.lang);
+  useEffect(() => {
+    document.documentElement.lang = uiLocale;
+  }, [uiLocale]);
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
   const [showSettings, setShowSettings] = useState(false);
@@ -527,7 +539,7 @@ export function UltronPage() {
 
   // Ultron's look (orb or humanoid) is saved on the server, so a voice command, this panel and the
   // Settings page agree. It is kept apart from the orb settings: switching must not restart the mic loop.
-  const [look, setLookState] = useState<Look>(() => (onPhone() && localStorage.getItem('ultron.look') === 'humanoid' ? 'humanoid' : 'orb'));
+  const [look, setLookState] = useState  <Look>(() => (onPhone() && localStorage.getItem('ultron.look') === 'humanoid' ? 'humanoid' : 'orb'));
   const lookRef = useRef<Look>('orb');
   lookRef.current = look;
   const setLook = (v: Look) => {
@@ -842,12 +854,18 @@ export function UltronPage() {
         const s = settingsRef.current;
         // Hindi needs a Hindi voice: an English one mangles it
         const hindi = /[\u0900-\u097f]/.test(text);
+        const spanish = s.lang.startsWith('es-');
         // Android's WebView has no speechSynthesis: the phone's own voice instead.
         if (onPhone()) return void speakNative(text, hindi ? 'hi-IN' : s.lang).catch(() => undefined).then(resolve);
         const u = new SpeechSynthesisUtterance(text);
-        const v = hindi ? speechSynthesis.getVoices().find((x) => x.lang === 'hi-IN') : pickBrowserVoice(s.browserVoice);
+        const v = hindi
+          ? speechSynthesis.getVoices().find((x) => x.lang === 'hi-IN')
+          : spanish
+            ? pickBrowserVoice('', s.lang)
+              : pickBrowserVoice(s.browserVoice);
         if (v) u.voice = v;
         if (hindi) u.lang = 'hi-IN';
+        else if (spanish) u.lang = s.lang;
         u.rate = s.rate;
         u.onend = u.onerror = () => resolve();
         speechSynthesis.speak(u);
@@ -1234,7 +1252,10 @@ export function UltronPage() {
     if (!blob || blob.size < 2000) return resume();
     try {
       // Only the owner's voice gets answered here too (a no-op until a voice is learned).
-      const [{ text }, owner] = await Promise.all([transcribeAudio(blob, 'utterance.webm'), isOwnerBlob(blob)]);
+      const [{ text }, owner] = await Promise.all([
+        transcribeAudio(blob, 'utterance.webm', settingsRef.current.lang.split('-')[0]),
+        isOwnerBlob(blob),
+      ]);
       const said = (text || '').trim();
       if (said && !owner.owner && !STOP_WORDS.test(said)) {
         say({ role: 'system', text: ignoredNote(said, owner) });
@@ -1801,7 +1822,7 @@ export function UltronPage() {
         <div className="jv-right">
         <aside className={`jv-panel jv-sys ${folded.sys ? 'jv-folded' : ''}`} aria-label="System status">
           <button className="jv-fold" onClick={() => fold('sys')} aria-expanded={!folded.sys}>
-            <h2>System</h2>
+            <h2>{t('system.title', uiLocale)}</h2>
             {folded.sys && stats && (
               <span className="jv-sum jv-sum-meters">
                 <Meter mini label="CPU" pct={stats.cpu} />
@@ -1850,7 +1871,7 @@ export function UltronPage() {
 
         <aside className={`jv-panel jv-now ${folded.now ? 'jv-folded' : ''}`} aria-label="What Ultron is doing" aria-live="polite">
           <button className="jv-fold" onClick={() => fold('now')} aria-expanded={!folded.now}>
-            <h2>Now</h2>
+            <h2>{t('now.title', uiLocale)}</h2>
             <span className="jv-sum"><span className={`jv-pulse jv-pulse-${phase}`} />{statusText}</span>
             <ChevronDown className="jv-chev" size={16} aria-hidden />
           </button>
@@ -2060,7 +2081,7 @@ export function UltronPage() {
         <div className="jv-scrim" onClick={() => setShowSettings(false)}>
           <aside className="jv-drawer" role="dialog" aria-label="Ultron settings" onClick={(e) => e.stopPropagation()}>
             <div className="jv-drawer-head">
-              <h2>Settings</h2>
+              <h2>{t('settings.title', uiLocale)}</h2>
               <button className="jv-icon" onClick={() => setShowSettings(false)} aria-label="Close settings">
                 <X size={18} />
               </button>
@@ -2088,7 +2109,7 @@ export function UltronPage() {
             </fieldset>
 
             <label>
-              Look
+              {t('settings.look', uiLocale)}
               <select value={look} onChange={(e) => setLook(e.target.value as Look)}>
                 <option value="orb">Orb</option>
                 <option value="humanoid">Humanoid (Sentinel hologram, full screen)</option>
@@ -2096,7 +2117,7 @@ export function UltronPage() {
             </label>
 
             <label>
-              Core
+              {t('settings.core', uiLocale)}
               <select value={settings.orb} onChange={(e) => update({ orb: e.target.value as Settings['orb'] })}>
                 <option value="neural">Neural orb (red dust cloud, reacts to every state)</option>
                 <option value="classic">Classic web (lighter, no WebGL)</option>
@@ -2104,7 +2125,7 @@ export function UltronPage() {
             </label>
 
             <label>
-              Brain
+              {t('settings.brain', uiLocale)}
               <select value={settings.model} onChange={(e) => update({ model: e.target.value as Settings['model'] })}>
                 <option value="ultron-free">Cloud first (fast, free, auto-fallback)</option>
                 <option value="qwen3.5:2b">Local only (private, slower)</option>
@@ -2113,7 +2134,7 @@ export function UltronPage() {
 
             {!onPhone() && (<>
             <label>
-              Speech recognition
+              {t('settings.recognition', uiLocale)}
               <select value={settings.ears} onChange={(e) => update({ ears: e.target.value as Settings['ears'] })}>
                 <option value="browser">Instant (browser, live captions; audio goes to Microsoft/Google)</option>
                 <option value="whisper">Private (local Whisper, ~2–4 s slower)</option>
@@ -2122,18 +2143,19 @@ export function UltronPage() {
             </>)}
 
             <label>
-              Language you speak
+              {t('settings.language', uiLocale)}
               <select value={settings.lang} onChange={(e) => update({ lang: e.target.value as Settings['lang'] })}>
                 <option value="en-IN">English (India)</option>
                 <option value="en-GB">English (UK)</option>
                 <option value="en-US">English (US)</option>
                 <option value="hi-IN">Hindi (Ultron replies in Hindi)</option>
                 <option value="pt-BR">Português (Brasil)</option>
+                <option value="es-CO">Español latinoamericano (Colombia)</option>
               </select>
             </label>
 
             <label>
-              Voice engine
+              {t('settings.voiceEngine', uiLocale)}
               <select value={settings.engine} onChange={(e) => update({ engine: e.target.value as Settings['engine'] })}>
                 <option value="ultron">Ultron (deep, metallic)</option>
                 <option value="browser">Instant (browser neural voices)</option>
@@ -2143,11 +2165,11 @@ export function UltronPage() {
 
             {settings.engine === 'browser' ? (
               <label>
-                Voice
+                {t('settings.voice', uiLocale)}
                 <select value={settings.browserVoice} onChange={(e) => update({ browserVoice: e.target.value })}>
-                  <option value="">Auto (best British voice)</option>
+                  <option value=""> {uiLocale === 'es' ? 'Automática (mejor voz española)' : 'Auto (best British voice)'}</option>
                   {voices
-                    .filter((v) => /^en/i.test(v.lang))
+                    .filter((v) => uiLocale === 'es' ? /^es/i.test(v.lang) : /^en/i.test(v.lang))
                     .map((v) => (
                       <option key={v.name} value={v.name}>
                         {v.name.replace(/^Microsoft /, '')} · {v.lang}
@@ -2157,7 +2179,7 @@ export function UltronPage() {
               </label>
             ) : (
               <label>
-                Voice
+                {t('settings.voice', uiLocale)}
                 <select value={settings.kokoroVoice} onChange={(e) => update({ kokoroVoice: e.target.value })}>
                   {KOKORO_VOICES.map(([id, name]) => (
                     <option key={id} value={id}>
@@ -2169,12 +2191,12 @@ export function UltronPage() {
             )}
 
             <label>
-              Speaking speed <output>{settings.rate.toFixed(2)}×</output>
+              {t('settings.speed', uiLocale)} <output>{settings.rate.toFixed(2)}×</output>
               <input type="range" min="0.7" max="1.5" step="0.05" value={settings.rate} onChange={(e) => update({ rate: Number(e.target.value) })} />
             </label>
 
             <label>
-              Replies
+              {t('settings.replies', uiLocale)}
               <select value={settings.replyStyle} onChange={(e) => update({ replyStyle: e.target.value as Settings['replyStyle'] })}>
                 <option value="short">Short and snappy</option>
                 <option value="detailed">Detailed</option>
@@ -2182,39 +2204,41 @@ export function UltronPage() {
             </label>
 
             <label>
-              Ultron calls you
+              {t('settings.callMe', uiLocale)}
               <input value={settings.callMe} onChange={(e) => update({ callMe: e.target.value })} placeholder="sir" />
             </label>
 
             <label>
-              Created by (stays on this PC)
+              {t('settings.creator', uiLocale)}
               <input value={settings.creator} onChange={(e) => update({ creator: e.target.value })} placeholder="Your name" />
             </label>
 
             {!onPhone() && (<>
             <label>
-              Pause before Ultron answers <output>{(settings.pauseMs / 1000).toFixed(1)} s</output>
+              {t('settings.pause', uiLocale)} <output>{(settings.pauseMs / 1000).toFixed(1)} s</output>
               <input type="range" min="800" max="3000" step="100" value={settings.pauseMs} onChange={(e) => update({ pauseMs: Number(e.target.value) })} />
             </label>
 
             <label className="jv-check">
               <input type="checkbox" checked={settings.bargeIn} onChange={(e) => update({ bargeIn: e.target.checked })} />
-              Interrupt Ultron by talking over it (best with headphones)
+              {t('settings.bargeIn', uiLocale)}
             </label>
 
             <label>
-              Mic sensitivity <output>{['Noisy room', 'Low', 'Normal', 'High', 'Quiet room'][settings.sensitivity - 1]}</output>
+              {t('settings.sensitivity', uiLocale)} <output>{uiLocale === 'es'
+                ? ['Ambiente ruidoso', 'Baja', 'Normal', 'Alta', 'Ambiente silencioso'][settings.sensitivity - 1]
+                : ['Noisy room', 'Low', 'Normal', 'High', 'Quiet room'][settings.sensitivity - 1]}</output>
               <input type="range" min="1" max="5" step="1" value={settings.sensitivity} onChange={(e) => update({ sensitivity: Number(e.target.value) })} />
             </label>
             </>)}
 
             <label className="jv-check">
               <input type="checkbox" checked={!!settings.autoListen} onChange={(e) => toggleHandsFree(e.target.checked)} />
-              Hands-free (start listening automatically without pressing Space)
+              {t('settings.handsFree', uiLocale)}
             </label>
             <label className="jv-check">
               <input type="checkbox" checked={settings.wakeWord} onChange={(e) => update({ wakeWord: e.target.checked })} />
-              Say “Ultron” to start (follow-ups within 30 s don’t need it)
+              {t('settings.wakeWord', uiLocale)}
             </label>
 
             {!onPhone() && (<>
@@ -2315,7 +2339,7 @@ export function UltronPage() {
             </button>
             )}
             <button className="jv-reset" onClick={() => update(DEFAULTS)}>
-              Reset to defaults
+            {t('settings.reset', uiLocale)}
             </button>
             <button className="jv-reset" onClick={() => (setShowSettings(false), setSupport(true))}>
               Support Ultron ♥

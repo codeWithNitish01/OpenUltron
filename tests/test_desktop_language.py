@@ -14,6 +14,7 @@ ultron_desktop = pytest.importorskip("ultron.ultron_desktop")
         ("pt", "pt"),
         (" PT ", "pt"),
         ("es", "es"),
+        (" es-ES ", "es-es"),
     ],
 )
 def test_stt_language(monkeypatch, value, expected):
@@ -37,3 +38,16 @@ def test_system_prompt_with_reply_language(monkeypatch):
         "Always reply in Brazilian Portuguese, whatever language the request is in."
     )
     assert prompt.endswith(expected_suffix)
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("Hola, ¿cómo estás?", True),
+        ("Necesito que por favor me ayudes", True),
+        ("Hello, how are you?", False),
+    ],
+)
+def test_spanish_voice_detection(text, expected):
+    ultron_voice = pytest.importorskip("ultron.ultron_voice")
+    assert ultron_voice.is_spanish(text) is expected
