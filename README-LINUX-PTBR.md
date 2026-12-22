@@ -293,6 +293,31 @@ systemctl --user status ultron-server         # conferir estado/logs recentes
 Depois de editar uma unit (ou um drop-in de variáveis), rode
 `systemctl --user daemon-reload` e reinicie o serviço afetado.
 
+## Outras distros e Wayland
+
+O Pilot e o controle de desktop **não são presos ao Debian**: eles usam
+`xdotool`/`wmctrl`/`xclip` + AT-SPI, então qualquer distro com **sessão X11**
+(Ubuntu, Fedora, Arch etc.) deve funcionar — só mudam os nomes dos pacotes
+(`xdotool`, `wmctrl`, `xclip` e o equivalente ao `python3-pyatspi` de cada
+distro). Dito isso, o porte foi **testado só em Debian 13 + KDE Plasma + X11**;
+em outras distros pode ser preciso ajustar pacotes e caminhos.
+
+No **Wayland** (sessão padrão do Ubuntu e do Fedora novos) o `xdotool` não
+enxerga as janelas dos outros aplicativos, então o **Pilot e o controle de
+desktop não funcionam** — é uma limitação do Wayland, não da distro. O resto
+continua funcionando normalmente: **voz, HUD, orb e chat**.
+
+Alternativas possíveis para um futuro backend Wayland (**ainda não
+implementadas** neste porte):
+
+- **ydotool** — clique e teclado via kernel (`/dev/uinput`); funciona no
+  Wayland, mas exige permissão especial de acesso ao `uinput`.
+- **AT-SPI** — leitura dos controles dos aplicativos (já usado parcialmente
+  aqui); não depende de X11, mas nem todo app expõe a árvore de acessibilidade.
+- **Portais XDG** (`RemoteDesktop`/`ScreenCast`) — o caminho oficial do
+  Wayland para controle remoto e captura de tela, sempre com permissão
+  explícita do usuário.
+
 ## Privacidade
 
 - STT/TTS são locais. O cérebro é um modelo de nuvem configurável (padrão
