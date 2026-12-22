@@ -1,6 +1,6 @@
 fn main() {
-    // The plugins live in this app (Kotlin: VoicePlugin.kt, BrainPlugin.kt, PilotPlugin.kt, CommandPlugin.kt): declare
-    // their commands so the HUD may call them (capabilities/default.json).
+    // The plugins live in this app (Kotlin: VoicePlugin.kt, BrainPlugin.kt, PilotPlugin.kt, CommandPlugin.kt,
+    // WakePlugin.kt): declare their commands so the HUD may call them (capabilities/default.json).
     let plugin = |commands: &'static [&'static str]| {
         tauri_build::InlinedPlugin::new()
             .commands(commands)
@@ -26,7 +26,11 @@ fn main() {
                 ]),
             )
             .plugin("ultronpilot", plugin(&["state", "allow", "fly", "halt"]))
-            .plugin("ultroncommand", plugin(&["run", "lookup"])),
+            .plugin("ultroncommand", plugin(&["run", "lookup"]))
+            .plugin(
+                "ultronwake",
+                plugin(&["state", "get", "turn", "delete", "front", "watch", "busy"]),
+            ),
     )
     .expect("tauri build");
 }
