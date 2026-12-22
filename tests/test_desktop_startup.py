@@ -101,3 +101,146 @@ def test_server_that_exits_is_reported_at_once(services, monkeypatch):
 def test_every_state_has_a_colour_tip_and_orb_look():
     app = ultron_desktop.UltronApp
     assert set(app.COLORS) == set(app.TIPS) == set(ultron_desktop.Widget.ALPHA)
+
+
+def test_omniroute_cmd_is_npms_launcher_or_on_path(tmp_path, monkeypatch):
+    (tmp_path / "npm").mkdir()
+    launcher_path = tmp_path / "npm" / "omniroute.cmd"
+    launcher_path.write_text("")
+    monkeypatch.setenv("APPDATA", str(tmp_path))
+    assert ultron_desktop._omniroute_cmd() == str(launcher_path)
+    monkeypatch.delenv("APPDATA")
+    monkeypatch.setattr(ultron_desktop.shutil, "which", lambda name: None)
+    assert ultron_desktop._omniroute_cmd() is None
+
+
+def test_window_that_wont_launch_is_reported(services, monkeypatch):
+    monkeypatch.setattr(ultron_desktop, "_uses_local_omniroute", lambda: False)
+    services["fail"] = " gui"
+    assert ultron_desktop.ensure_services() == ["The Ultron window (HUD) didn't start"]
+
+
+def test_server_that_never_opens_its_port_is_reported(services, monkeypatch):
+    monkeypatch.setattr(ultron_desktop, "_uses_local_omniroute", lambda: False)
+    services["server_opens"] = False
+    problems = ultron_desktop.ensure_services()
+    assert problems == ["The Ultron server didn't come up within 3 minutes"]
+
+
+def test_omniroute_that_never_opens_its_port_is_reported(services, monkeypatch):
+    monkeypatch.setattr(ultron_desktop, "_omniroute_cmd", lambda: "omniroute.cmd")
+    real_port_open = ultron_desktop._port_open
+    monkeypatch.setattr(
+        ultron_desktop,
+        "_port_open",
+        lambda port: port != 20128 and real_port_open(port),
+    )
+    problems = ultron_desktop.ensure_services()
+    assert problems == ["OmniRoute didn't come up within 3 minutes"]
+
+
+class FakeApp:
+    """What UltronApp._boot uses: its state, notifications, ears and mouth."""
+
+    def __init__(self):
+        self.states, self.notes, self.spoken = [], [], []
+        self.ears = type("Ears", (), {"run": lambda self: None})()
+        self.mouth = type(
+            "Mouth", (), {"say": lambda _, text: self.spoken.append(text)}
+        )()
+
+    def set_state(self, state):
+        self.states.append(state)
+
+    def notify(self, text):
+        self.notes.append(text)
+
+    def _events(self):
+        pass
+
+
+@pytest.fixture
+def boot(monkeypatch):
+    """UltronApp._boot on a FakeApp, with services and threads faked."""
+    state = {"problems": [], "server_up": True, "started_threads": []}
+
+    def ensure_services():
+        if isinstance(state["problems"], Exception):
+            raise state["problems"]
+        return state["problems"]
+
+    class FakeThread:
+        def __init__(self, target, daemon, name):
+            self.name = name
+
+        def start(self):
+            state["started_threads"].append(self.name)
+
+    monkeypatch.setattr(ultron_desktop, "API", "http://127.0.0.1:8000")
+    monkeypatch.setattr(ultron_desktop, "ensure_services", ensure_services)
+    monkeypatch.setattr(ultron_desktop, "_port_open", lambda port: state["server_up"])
+    monkeypatch.setattr(ultron_desktop.threading, "Thread", FakeThread)
+    app = FakeApp()
+    state["run"] = lambda: ultron_desktop.UltronApp._boot(app)
+    state["app"] = app
+    return state
+
+
+def test_boot_goes_online_when_the_server_is_up(boot):
+    boot["run"]()
+    app = boot["app"]
+    assert app.states == ["starting", "idle"] and app.notes == []
+    assert boot["started_threads"] == ["ultron-events", "ultron-ears"]
+    assert app.spoken == ["Ultron online."]
+
+
+def test_boot_goes_online_and_says_what_is_missing(boot):
+    boot["problems"] = ["No cloud brain set up: answering from the local model"]
+    boot["run"]()
+    assert boot["app"].states[-1] == "idle"
+    assert boot["app"].notes == [
+        "No cloud brain set up: answering from the local model."
+    ]
+
+
+def test_boot_without_a_server_stays_in_the_tray_and_says_why(boot, caplog):
+    boot.update(problems=["The Ultron server didn't start"], server_up=False)
+    with caplog.at_level(logging.ERROR, logger="ultron.desktop"):
+        boot["run"]()
+    app = boot["app"]
+    assert app.states == ["starting", "failed"]
+    assert app.notes == ["The Ultron server didn't start. Details are in desktop.log."]
+    assert boot["started_threads"] == [] and app.spoken == []  # not listening
+    assert "Ultron isn't running: The Ultron server didn't start" in caplog.text
+
+
+def test_boot_survives_an_error_while_starting_services(boot):
+    boot.update(problems=RuntimeError("boom"), server_up=False)
+    boot["run"]()
+    assert boot["app"].states[-1] == "failed"
+    assert boot["app"].notes == [
+        "Ultron couldn't start its services. Details are in desktop.log."
+    ]
+
+
+def test_boot_without_a_server_or_a_reason(boot):
+    boot["server_up"] = False
+    boot["run"]()
+    assert boot["app"].notes == [
+        "The Ultron server isn't running. Details are in desktop.log."
+    ]
+
+
+def test_a_failed_notification_is_only_logged():
+    class BrokenIcon:
+        def notify(self, text, title):
+            raise OSError("no notification area")
+
+    app = type("App", (), {"icon": BrokenIcon()})()
+    ultron_desktop.UltronApp.notify(app, "hello")  # no error
+
+
+def test_the_failed_orb_uses_the_error_look():
+    pytest.importorskip("PIL")
+    frames = ultron_desktop.orb_frames("failed", 16)
+    assert frames and frames[0].size == (16, 16)

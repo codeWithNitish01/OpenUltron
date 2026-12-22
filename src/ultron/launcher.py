@@ -16,7 +16,9 @@ from __future__ import annotations
 import argparse
 import os
 import re
+import select
 import shutil
+import socket
 import subprocess
 import sys
 import time
@@ -179,8 +181,37 @@ def desktop_processes() -> list:
     return found
 
 
+def listening_ports(ports: list[int], wait_s: float = 0.25) -> list[int]:
+    """Which of these local ports something listens on. All are tried at once, and
+    within wait_s: on Windows a closed port is refused only after about 2 seconds, so
+    one by one 10 closed ports took over 20 seconds."""
+    pending: dict[socket.socket, int] = {}
+    found: list[int] = []
+    try:
+        for port in ports:
+            sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            sock.setblocking(False)
+            pending[sock] = port
+            sock.connect_ex(("127.0.0.1", port))
+        deadline = time.monotonic() + wait_s
+        while pending and (left_s := deadline - time.monotonic()) > 0:
+            _, writable, failed = select.select(
+                [], list(pending), list(pending), left_s
+            )
+            for sock in set(writable) | set(failed):
+                if sock.getsockopt(socket.SOL_SOCKET, socket.SO_ERROR) == 0:
+                    found.append(pending[sock])
+                del pending[sock]
+                sock.close()
+    finally:
+        for sock in pending:
+            sock.close()
+    return sorted(found)
+
+
 def server_up(port: int = 8000) -> bool:
-    for p in range(port, port + 10):  # the app moves to the next port when one is taken
+    # The app moves to the next port when one is taken; only listening ones are asked.
+    for p in listening_ports(list(range(port, port + 10))):
         try:
             r = httpx.get(f"http://127.0.0.1:{p}/v1/speech/health", timeout=2)
             if "available" in r.json():
@@ -188,6 +219,27 @@ def server_up(port: int = 8000) -> bool:
         except (httpx.HTTPError, ValueError, TypeError):
             continue
     return False
+
+
+def wait_for_start(procs: list) -> bool:
+    """A copy that is still starting: wait until its server answers (True), until it
+    exits, or until it has had START_TIMEOUT_S since it started (False). A second
+    double-click must never stop a start that is going well."""
+    import psutil
+
+    try:
+        started = min(p.create_time() for p in procs)
+    except (psutil.Error, ValueError):
+        return False
+    if time.time() - started < START_TIMEOUT_S:
+        say("An Ultron copy is still starting: waiting for it...")
+    while time.time() - started < START_TIMEOUT_S:
+        if server_up():
+            return True
+        if not any(p.is_running() for p in procs):
+            return False
+        time.sleep(1)
+    return server_up()
 
 
 def stop(procs: list) -> None:
@@ -312,14 +364,15 @@ def main(argv: list[str] | None = None) -> int:
 
     say("")
     running = desktop_processes()
+    if running and (server_up() or wait_for_start(running)):
+        say("Ultron is already running: opening its window.")
+        start_app()  # a second copy only brings the window to the front
+        return 0
+    running = desktop_processes()  # one that was starting may have exited meanwhile
     if running:
-        if server_up():
-            say("Ultron is already running: opening its window.")
-            start_app()  # a second copy only brings the window to the front
-            return 0
         say("[!] An Ultron copy is running but isn't working (no server).")
         say("    It has to stop before Ultron can start again.")
-        if not interactive or not first_run._yes(input, "Stop it now?", True):
+        if not interactive or not first_run._yes(input, "Stop it now?", False):
             say(
                 "    Quit it from the tray icon (right-click > Quit), then start again."
             )

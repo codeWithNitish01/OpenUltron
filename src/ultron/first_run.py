@@ -155,10 +155,20 @@ def write_keys(values: dict[str, str], path: Path | None = None) -> Path:
     return path
 
 
-def mask(value: str) -> str:
+def mask(value: str, is_password: bool = False) -> str:
+    """A secret as it may be shown, also in a screenshot of the setup window. Nothing
+    of a password, token or private address; only the last 4 characters of a long key
+    (enough to tell two keys apart), and nothing of a short one."""
     if not value:
         return "(not set)"
-    return f"{value[:6]}...{value[-4:]}" if len(value) > 14 else "*" * 8
+    if is_password or len(value) < 16:
+        return "*" * 8
+    return f"...{value[-4:]}"
+
+
+def is_password_setting(name: str) -> bool:
+    """Settings shown as nothing at all: everything secret except an API key."""
+    return name.endswith(("_TOKEN", "_PASSWORD", "_ICS"))
 
 
 # -- checks -------------------------------------------------------------------------
@@ -303,10 +313,18 @@ def _yes(ask: Ask, question: str, default: bool) -> bool:
             return False
 
 
-def _value(ask: Ask, secret: Ask, question: str, current: str, hidden: bool) -> str:
-    """One setting. Enter keeps the current value; '-' clears it."""
+def _value(
+    ask: Ask,
+    secret: Ask,
+    question: str,
+    current: str,
+    hidden: bool,
+    is_password: bool = False,
+) -> str:
+    """One setting. Enter keeps the current value; '-' clears it. A hidden one is
+    typed hidden and shown masked (as nothing at all when it is a password)."""
     if current:
-        shown = mask(current) if hidden else current
+        shown = mask(current, is_password) if hidden else current
         question += f" [Enter keeps {shown}, - clears]"
     else:
         question += " [Enter to skip]"
@@ -428,7 +446,9 @@ def _extras(ask: Ask, secret: Ask, say: Say, v: dict[str, str]) -> None:
     ):
         return
     for key, question, hidden in EXTRAS:
-        v[key] = _value(ask, secret, question, v.get(key, ""), hidden)
+        v[key] = _value(
+            ask, secret, question, v.get(key, ""), hidden, is_password_setting(key)
+        )
 
 
 def _ollama_address(ask: Ask, say: Say, current: str) -> tuple[str, list | None]:
@@ -587,8 +607,8 @@ def run(
     say("Your settings:")
     for k in (*PROVIDER_KEYS, *key_names(), *LOCAL_KEYS, *(k for k, _, _ in EXTRAS)):
         if v.get(k):
-            hidden = k.endswith(("_KEY", "_TOKEN", "_PASSWORD", "_ICS"))
-            say(f"  {k} = {mask(v[k]) if hidden else v[k]}")
+            hidden = k.endswith("_KEY") or is_password_setting(k)
+            say(f"  {k} = {mask(v[k], is_password_setting(k)) if hidden else v[k]}")
     try:
         if not _yes(ask, f"Save them to {keys_file()}?", True):
             say("Not saved.")
