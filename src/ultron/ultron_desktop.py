@@ -212,7 +212,7 @@ def ensure_services() -> None:
         log.info("Starting Ultron server")
         _CHILDREN.append(
             subprocess.Popen(
-                [str(ROOT / ".venv" / "Scripts" / "python.exe"), "-m", "ultron.cli"]
+                [sys.executable, "-m", "ultron.cli"]
                 + ["serve", "--port", str(port)],
                 cwd=ROOT,
                 stdout=out,
@@ -225,7 +225,7 @@ def ensure_services() -> None:
         _CHILDREN.append(
             subprocess.Popen(
                 [
-                    str(ROOT / ".venv" / "Scripts" / "python.exe"),
+                    sys.executable,
                     "-m",
                     "ultron.cli",
                     "gui",
