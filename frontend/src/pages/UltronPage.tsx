@@ -413,7 +413,9 @@ export function UltronPage() {
   const loadTools = useCallback(() => {
     fetch(hub() + '/v1/ultron/tools', { headers: authHeaders() })
       .then((r) => (r.ok ? r.json() : []))
-      .then(setTools)
+      .then((all: { name: string; description: string; group: string; on: boolean }[]) =>
+        setTools(all.map((t) => ({ ...t, group: t.group.replace(/_tools$|_control$/, '').replace(/_/g, ' ') }))),
+      )
       .catch(() => setTools([]));
   }, []);
   useEffect(() => {
@@ -1982,7 +1984,7 @@ export function UltronPage() {
             {shownTools.length === 0 && <p>No matching tool.</p>}
             {[...new Set(shownTools.map((t) => t.group))].map((group) => (
               <section key={group}>
-                <h3>{group.replace(/_tools$|_control$/, '').replace(/_/g, ' ')}</h3>
+                <h3>{group}</h3>
                 {shownTools
                   .filter((t) => t.group === group)
                   .map((t) => (
