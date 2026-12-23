@@ -96,5 +96,8 @@ class PilotRulesTest {
         assertEquals(null, PilotRules.unproved("12 times 30 equals 1,360.", "text \"= 1360\""))
         assertEquals(null, PilotRules.unproved("Liked 2 posts.", "text \"Photogram\""))
         assertEquals(null, PilotRules.unproved("Settings is open.", wrong))
+        // Xiaomi's calculator shows the result as a button; the #9 before a name is ours
+        assertEquals(null, PilotRules.unproved("5 + 4 = 9", "#3 button \"= 9\""))
+        assertEquals("9", PilotRules.unproved("5 + 4 = 9", "#9 button \"= 55\"\n#2 button \"9\""))
     }
 }
