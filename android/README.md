@@ -57,6 +57,17 @@ timer for 10 minutes", "pause", "next song", "volume 40", "turn on the flashligh
 "remind me to call Mom at 5 pm", "open Wi-Fi settings", "call 98765 43210" (you press call). "Play …" needs your music app or YouTube.
 Linked to your PC, the PC gets these; add "on my phone" to do them here.
 
+## Routines
+
+One phrase for several instant commands: "when I say movie time, volume 40, turn off the flashlight and open
+Netflix". Later, "movie time" does all three. No AI key, internet or new permission.
+
+- "When I get home, …" waits for you to say "I'm home": the phone can't notice it by itself yet. The same goes for
+  leaving, getting to work, getting in the car, going to bed ("good night") and waking up ("good morning").
+- "What are my routines", "what does movie time do", "delete the movie time routine".
+- One step can open an app or a page, and it runs last: Android lets no app in the background open a second one.
+- Routines stay on the phone. Linked to your PC, they still run on the phone.
+
 ## Without your PC
 
 The phone looks things up itself, with any AI, Gemma too: "weather in Pune", "what's in the news", "search for …",

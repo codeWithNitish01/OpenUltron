@@ -24,6 +24,7 @@ import { PhoneSetup, type SetupStep } from '../components/PhoneSetup';
 import { answer, cloudNames, forgetPcKeys, gemmaState, pcKeys, routes as phoneRoutes, warmGemma, why } from '../lib/brain';
 import { hydrateVault } from '../lib/vault';
 import { parseCommand, runCommand } from '../lib/commands';
+import { routineCommand } from '../lib/routines';
 import { fly, pilotState } from '../lib/pilot';
 import { facts, HANDS_NOTE, memoryCommand, memoryNote } from '../lib/skills';
 import { PhoneVision } from '../components/PhoneVision';
@@ -1028,8 +1029,13 @@ export function UltronPage() {
       }
       const newLook = onPhone() ? lookCommand(text) : null;
       if (newLook) setLook(newLook);
-      const command = onPhone() && !newLook ? parseCommand(text, isSynced()) : null;
-      const did = (newLook && LOOK_SAID[newLook]) || (onPhone() && !isSynced() && memoryCommand(text)) || (command && (await runCommand(command)));
+      const routine = onPhone() && !newLook ? await routineCommand(text, () => runId === runIdRef.current) : null;
+      const command = onPhone() && !newLook && !routine ? parseCommand(text, isSynced()) : null;
+      const did =
+        (newLook && LOOK_SAID[newLook]) ||
+        routine ||
+        (onPhone() && !isSynced() && memoryCommand(text)) ||
+        (command && (await runCommand(command)));
       if (runId !== runIdRef.current) return;
       if (did) {
         say({ role: 'ultron', text: did });

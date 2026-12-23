@@ -38,6 +38,10 @@ and weather, news, web search and memory without the PC.
 1.0.6 adds updates from inside the app, a Settings menu with a page per topic, a
 default look of your choice, answers in the language you speak, and a quicker Pilot.
 
+**Routines on the phone.** "When I say movie time, volume 40 and open Netflix", then
+just "movie time". Also "when I get home, …", which waits for "I'm home". Made of
+instant commands, so they need no AI key, internet or new permission.
+
 **Phone pairing on the PC** (`src/ultron/phone_link.py`). Settings → Phone →
 **Pair my phone** makes a pairing key in `~/.openjarvis/phone.key`. Requests
 from off the PC are refused on every route unless they carry it, including ones
