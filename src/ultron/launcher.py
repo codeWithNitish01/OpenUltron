@@ -78,9 +78,12 @@ def check_ai(keys: dict[str, str]) -> list[Check]:
             _, key_name, _ = table[provider]
             found.append(Check(True, f"AI: {provider}"))
             if not keys.get(key_name):
-                found.append(
-                    Check(False, f"{key_name} is empty: cloud answers will fail", setup)
+                effect = (
+                    "this provider is skipped"
+                    if len(names) > 1
+                    else "cloud answers will fail"
                 )
+                found.append(Check(False, f"{key_name} is empty: {effect}", setup))
             if provider == "custom" and not keys.get("ULTRON_API_BASE"):
                 found.append(
                     Check(False, "ULTRON_API_BASE is empty for 'custom'", setup)

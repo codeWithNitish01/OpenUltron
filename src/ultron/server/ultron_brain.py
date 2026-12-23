@@ -915,11 +915,15 @@ def _chat_stream(  # -> Generator[str, None, dict]
                 try:
                     r.raise_for_status()
                 except httpx.HTTPStatusError as bad:
-                    # read while the stream is open: the cool-down needs to see why
-                    why = r.read()
-                    # what was wrong with the request (with several, the chain logs it)
-                    if bad.response.status_code == 400 and not several:
-                        logger.warning("%s: %s", t.model, redact(why.decode()[:400]))
+                    if several:
+                        try:
+                            r.read()  # while open: the cool-down needs to see why
+                        except httpx.HTTPError:
+                            pass  # the status still says enough
+                    elif bad.response.status_code == 400:  # what was wrong with it
+                        logger.warning(
+                            "%s: %s", t.model, redact(r.read().decode()[:400])
+                        )
                     raise
                 if not t.headers and t.url == f"{OMNIROUTE}/v1/chat/completions":
                     _OMNIROUTE_DOWN_UNTIL = 0.0
