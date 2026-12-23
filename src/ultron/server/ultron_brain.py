@@ -792,10 +792,13 @@ def _chat_stream(  # -> Generator[str, None, dict]
     own_browser: bool = True,
     model: str = BRAIN_MODEL,
     effort: str | None = None,
-    retries: int = 2,
+    waits: tuple[int, ...] = (1, 2),
+    local_down: bool = False,
 ):
     """Streamed completion with tools: yields text deltas, returns the full
-    message (content + tool_calls). The combo, then the local model, if it fails first."""
+    message (content + tool_calls). The combo, then the local model, if it fails first.
+    A busy provider is asked again, after each of `waits` seconds, only when neither
+    answers: silence is worse than a backup model."""
     global _OMNIROUTE_DOWN_UNTIL
     url, headers, model_id = _endpoint(model)
     if _skip_dead_omniroute(url, headers):
@@ -874,19 +877,6 @@ def _chat_stream(  # -> Generator[str, None, dict]
     except Exception as exc:
         if content or calls:
             raise
-        # A provider that is briefly overloaded or hung up; OmniRoute retries by itself.
-        busy = isinstance(exc, (httpx.ReadError, httpx.RemoteProtocolError)) or (
-            isinstance(exc, httpx.HTTPStatusError)
-            and exc.response.status_code in (500, 502, 503, 504)
-        )
-        if retries and headers and busy:
-            logger.warning("%s is busy; trying again", model_id)
-            time.sleep(3 - retries)  # 1 s, then 2 s
-            return (
-                yield from _chat_stream(
-                    messages, own_browser, model, effort, retries - 1
-                )
-            )
         if model != CLOUD_MODEL:
             logger.warning("Brain %s failed (%s); using %s", model, exc, CLOUD_MODEL)
             return (
@@ -900,15 +890,30 @@ def _chat_stream(  # -> Generator[str, None, dict]
             and isinstance(exc, httpx.ConnectError)
         ):
             _OMNIROUTE_DOWN_UNTIL = time.monotonic() + 30.0
-        logger.warning(
-            "Cloud brain stream failed (%s); using local %s without tools",
-            exc,
-            LOCAL_MODEL,
+        if not local_down:
+            logger.warning(
+                "Cloud brain stream failed (%s); using local %s without tools",
+                exc,
+                LOCAL_MODEL,
+            )
+            try:
+                return (yield from _local_stream(messages))
+            except (httpx.ConnectError, httpx.ConnectTimeout, httpx.HTTPStatusError):
+                logger.warning("Local %s isn't available", LOCAL_MODEL)
+        # Nothing answered. OmniRoute (with a key or not) retries by itself.
+        busy = isinstance(exc, (httpx.ReadError, httpx.RemoteProtocolError)) or (
+            isinstance(exc, httpx.HTTPStatusError)
+            and exc.response.status_code in (500, 502, 503, 504)
         )
-        try:
-            return (yield from _local_stream(messages))
-        except (httpx.ConnectError, httpx.ConnectTimeout) as down:  # no local model
-            raise _NoBrain(_why_no_brain(exc, headers)) from down
+        if waits and busy and url != f"{OMNIROUTE}/v1/chat/completions":
+            logger.warning("%s is busy; trying again in %d s", model_id, waits[0])
+            time.sleep(waits[0])
+            return (
+                yield from _chat_stream(
+                    messages, own_browser, model, effort, waits[1:], local_down=True
+                )
+            )
+        raise _NoBrain(_why_no_brain(exc, headers)) from exc
     return {
         "role": "assistant",
         "content": content,

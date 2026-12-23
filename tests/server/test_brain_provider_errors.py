@@ -25,14 +25,21 @@ def _delta(delta) -> httpx.Response:
 
 @pytest.fixture
 def cloud(monkeypatch):
-    """Answers each request with the next of `replies`; there is no local model."""
+    """Answers each request with the next of `replies`. `local` is the local model's
+    answer: a text, or the error it fails with. `start.slept` lists the waits."""
 
-    def start(replies, url="https://ai.test/v1/chat/completions", key="k"):
+    def start(replies, url="https://ai.test/v1/chat/completions", key="k", local=None):
         sent = []
+        start.slept = []
 
         def handler(request):
             if request.url.path.endswith("/api/chat"):
-                raise httpx.ConnectError("no local model")
+                if isinstance(local, int):
+                    return httpx.Response(local)
+                if local is None:
+                    raise httpx.ConnectError("no local model")
+                line = json.dumps({"message": {"content": local}, "done": True})
+                return httpx.Response(200, text=line)
             sent.append(json.loads(request.content)["messages"])
             reply = replies.pop(0)
             if isinstance(reply, Exception):
@@ -44,7 +51,7 @@ def cloud(monkeypatch):
             return client.stream(method, url, **kw)
 
         monkeypatch.setattr(ultron_brain.httpx, "stream", stream)
-        monkeypatch.setattr(ultron_brain.time, "sleep", lambda s: None)
+        monkeypatch.setattr(ultron_brain.time, "sleep", start.slept.append)
         monkeypatch.setattr(ultron_brain, "_prefetch", lambda *a: None)
         monkeypatch.setattr(ultron_brain, "_run_tool", lambda *a: "sunny")
         headers = {"Authorization": f"Bearer {key}"}
@@ -93,9 +100,42 @@ def test_other_providers_get_no_signature():
 
 
 @pytest.mark.parametrize("failure", [503, 500, httpx.ReadError("reset")])
-def test_a_busy_provider_is_asked_again(cloud, failure):
-    sent = cloud([failure, failure, {"content": "Hello."}])
+@pytest.mark.parametrize("local", [None, 404])  # Ollama is off, or lacks the model
+def test_a_busy_provider_is_asked_again_when_nothing_else_answers(
+    cloud, failure, local
+):
+    sent = cloud([failure, failure, {"content": "Hello."}], local=local)
     assert _ask() == "Hello." and len(sent) == 3
+    assert cloud.slept == [1, 2]
+
+
+def test_a_working_local_model_answers_without_waiting(cloud):
+    sent = cloud([503], local="Hello from here.")
+    assert _ask() == "Hello from here."
+    assert len(sent) == 1 and cloud.slept == []
+
+
+def test_a_brain_model_of_its_own_falls_back_without_waiting(cloud, monkeypatch):
+    """Its own model, the provider's default, the local one: each asked once."""
+    ask = ultron_brain._chat_stream
+    monkeypatch.setattr(
+        ultron_brain,
+        "_chat_stream",
+        lambda messages, own_browser=True, model="mine", *a, **kw: ask(
+            messages, own_browser, model, *a, **kw
+        ),
+    )
+    sent = cloud([503, 503], local="Hello from here.")
+    assert _ask() == "Hello from here."
+    assert len(sent) == 2 and cloud.slept == []
+
+
+@pytest.mark.parametrize("key", ["k", ""])
+def test_omniroute_is_never_retried_here(cloud, key):
+    """It retries by itself, also when OMNIROUTE_API_KEY is set."""
+    sent = cloud([503], f"{ultron_brain.OMNIROUTE}/v1/chat/completions", key)
+    _ask()
+    assert len(sent) == 1 and cloud.slept == []
 
 
 @pytest.mark.parametrize(
