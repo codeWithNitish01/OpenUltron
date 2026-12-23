@@ -33,6 +33,7 @@ from pydantic import BaseModel, Field
 
 from ultron import languages
 from ultron.engine.openai_compat_engines import normalize_openai_base_url
+from ultron.server import key_commands
 from ultron.server.cloud_router import _int_env
 from ultron.server.ultron_safety import log_action, recent_actions, redact
 
@@ -1565,6 +1566,9 @@ _INSTANT: list[tuple[re.Pattern[str], Any]] = [
 
 def _instant(conv: str, said: str) -> str | None:
     text = _FILLER.sub("", said.strip())
+    combo = key_commands.parse(text)
+    if combo and desktop_control_enabled():
+        return _run_tool(conv, "desktop_keys", {"keys": combo}, said)
     for pat, act in _INSTANT:
         m = pat.fullmatch(text)
         if not m:
