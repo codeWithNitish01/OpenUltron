@@ -7,7 +7,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from ultron.server import ultron_brain
+from ultron.server import assistant_tools, ultron_brain
 
 GOOGLE = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
 SIGNED = {"google": {"thought_signature": "abc"}}
@@ -111,3 +111,11 @@ def test_a_busy_provider_is_asked_again(cloud, failure):
 def test_without_a_brain_it_says_why(cloud, replies, key, said):
     sent = cloud(list(replies), key=key)
     assert said in _ask() and len(sent) == len(replies)  # only a busy one is retried
+
+
+def test_shut_down_and_sleep_are_offered_as_different_choices():
+    """A small model put the PC to sleep when asked to turn it off."""
+    tools = {t["function"]["name"]: t["function"] for t in assistant_tools.TOOLS}
+    action = tools["power"]["parameters"]["properties"]["action"]
+    assert action["enum"] == ["sleep", "restart", "shut down"]
+    assert "never 'sleep'" in tools["power"]["description"]
