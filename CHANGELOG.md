@@ -10,6 +10,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+**Local models.** `ultron model recommend` suggests an Ollama model that suits this PC,
+and `ULTRON_LOCAL_URL` sends the offline chat to another OpenAI-compatible server,
+such as Magnitude. Vision stays on Ollama.
+
 **Accessibility: ADHD mode.** Settings, then **Accessibility**. Ultron answers with
 the next step first, in a few short sentences, one step at a time. Off by default.
 The switch is kept on the PC, so it also applies to the desktop voice and Telegram.
