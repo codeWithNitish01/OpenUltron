@@ -10,6 +10,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+**Accessibility: ADHD mode.** Settings, then **Accessibility**. Ultron answers with
+the next step first, in a few short sentences, one step at a time. Off by default.
+The switch is kept on the PC, so it also applies to the desktop voice and Telegram.
+
 **Vision mode.** Press **Vision mode** (under the core or the eye in the top bar) or
 say "Ultron, vision mode", and your webcam fills the HUD. Show Ultron anything and
 ask: calories in your food, whether the chicken is cooked, how your makeup looks,

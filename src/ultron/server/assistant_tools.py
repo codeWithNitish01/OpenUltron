@@ -170,8 +170,9 @@ TOOLS = [
     _fn("lock_pc", "Lock the PC now."),
     _fn(
         "power",
-        "Sleep, restart or shut down the PC (asks the user first).",
-        {"action": _S},
+        "Sleep, restart or shut down the PC (asks the user first). Turning it off is "
+        "'shut down', never 'sleep'.",
+        {"action": {"type": "string", "enum": ["sleep", "restart", "shut down"]}},
         ["action"],
     ),
 ]

@@ -24,6 +24,7 @@ from email.header import decode_header, make_header
 from email.message import EmailMessage
 from email.utils import parseaddr
 from typing import Any
+from urllib.parse import urlparse
 
 import httpx
 from fastapi import APIRouter, HTTPException, Request
@@ -699,7 +700,11 @@ def _chat(messages: list[dict[str, Any]], tools: bool) -> dict[str, Any]:
     url, headers, model = _endpoint(CLOUD_MODEL)
     if _skip_dead_omniroute(url, headers):
         return _local(messages)
-    body: dict[str, Any] = {"model": model, "messages": messages, "max_tokens": 700}
+    body: dict[str, Any] = {
+        "model": model,
+        "messages": _signed(url, _unsigned(messages)),
+        "max_tokens": 700,
+    }
     if not headers:  # OmniRoute; providers differ on reasoning_effort, so only there
         body["reasoning_effort"] = "none"
     if tools:
@@ -728,21 +733,79 @@ def _chat(messages: list[dict[str, Any]], tools: bool) -> dict[str, Any]:
         return _local(messages)
 
 
+# Gemini 3 answers 400 when a tool call comes back without the signature it was sent
+# with (extra_content). This is Google's stand-in for a call that never had one: made
+# by another model, or read from text. Only the first call of a message carries it.
+_NO_SIGNATURE = {"google": {"thought_signature": "skip_thought_signature_validator"}}
+
+
+def _signed(url: str, messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The messages, with every tool call signed when they go to Google."""
+    if urlparse(url).hostname != "generativelanguage.googleapis.com":
+        return messages
+    out = []
+    for m in messages:
+        calls = m.get("tool_calls")
+        if calls and not calls[0].get("extra_content"):
+            first = {**calls[0], "extra_content": _NO_SIGNATURE}
+            m = {**m, "tool_calls": [first, *calls[1:]]}
+        out.append(m)
+    return out
+
+
+def _unsigned(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The messages without signatures: one model's mean nothing to another."""
+    return [
+        {
+            **m,
+            "tool_calls": [
+                {k: v for k, v in c.items() if k != "extra_content"}
+                for c in m["tool_calls"]
+            ],
+        }
+        if m.get("tool_calls")
+        else m
+        for m in messages
+    ]
+
+
+class _NoBrain(httpx.ConnectError):
+    """Neither the cloud nor the local model answered; the text is for the user."""
+
+
+def _why_no_brain(exc: Exception, headers: dict[str, str]) -> str:
+    """What the user can do about a cloud failure, with nothing from the key in it."""
+    status = exc.response.status_code if isinstance(exc, httpx.HTTPStatusError) else 0
+    if headers.get("Authorization", "").strip() == "Bearer":
+        return "My AI key is missing. Add your provider's key to cloud-keys.env and restart me."
+    if status in (401, 403):
+        return "My AI provider didn't accept the key. Check it in cloud-keys.env and restart me."
+    if status == 429:
+        return "I've reached my AI provider's usage limit. Try again later."
+    if status >= 500:
+        return "My AI provider is overloaded right now. Try again in a moment."
+    return "I can't reach my AI brain right now. Details are in desktop-services.log."
+
+
 def _chat_stream(  # -> Generator[str, None, dict]
     messages: list[dict[str, Any]],
     own_browser: bool = True,
     model: str = BRAIN_MODEL,
     effort: str | None = None,
+    waits: tuple[int, ...] = (1, 2),
+    local_down: bool = False,
 ):
     """Streamed completion with tools: yields text deltas, returns the full
-    message (content + tool_calls). The combo, then the local model, if it fails first."""
+    message (content + tool_calls). The combo, then the local model, if it fails first.
+    A busy provider is asked again, after each of `waits` seconds, only when neither
+    answers: silence is worse than a backup model."""
     global _OMNIROUTE_DOWN_UNTIL
     url, headers, model_id = _endpoint(model)
     if _skip_dead_omniroute(url, headers):
         return (yield from _local_stream(messages))
     body = {
         "model": model_id,
-        "messages": messages,
+        "messages": _signed(url, messages),
         "max_tokens": 2000 if effort else 700,  # thinking counts toward the limit
         "reasoning_effort": effort or os.environ.get("ULTRON_BRAIN_EFFORT", "none"),
         "temperature": float(
@@ -766,7 +829,12 @@ def _chat_stream(  # -> Generator[str, None, dict]
             # a stalled or down model server hands over sooner
             timeout=httpx.Timeout(60, connect=2.0, read=20),
         ) as r:
-            r.raise_for_status()
+            try:
+                r.raise_for_status()
+            except httpx.HTTPStatusError as bad:
+                if bad.response.status_code == 400:  # what was wrong with the request
+                    logger.warning("%s: %s", model_id, redact(r.read().decode()[:400]))
+                raise
             if not headers and url == f"{OMNIROUTE}/v1/chat/completions":
                 _OMNIROUTE_DOWN_UNTIL = 0.0
             for line in r.iter_lines():
@@ -800,6 +868,8 @@ def _chat_stream(  # -> Generator[str, None, dict]
                     )
                     fn = tc.get("function") or {}
                     slot["id"] = tc.get("id") or slot["id"]
+                    if tc.get("extra_content"):  # Gemini's signature: goes back as is
+                        slot["extra_content"] = tc["extra_content"]
                     slot["function"]["name"] = (
                         slot["function"]["name"] or fn.get("name") or ""
                     )
@@ -809,19 +879,41 @@ def _chat_stream(  # -> Generator[str, None, dict]
             raise
         if model != CLOUD_MODEL:
             logger.warning("Brain %s failed (%s); using %s", model, exc, CLOUD_MODEL)
-            return (yield from _chat_stream(messages, own_browser, CLOUD_MODEL, effort))
+            return (
+                yield from _chat_stream(
+                    _unsigned(messages), own_browser, CLOUD_MODEL, effort
+                )
+            )
         if (
             not headers
             and url == f"{OMNIROUTE}/v1/chat/completions"
             and isinstance(exc, httpx.ConnectError)
         ):
             _OMNIROUTE_DOWN_UNTIL = time.monotonic() + 30.0
-        logger.warning(
-            "Cloud brain stream failed (%s); using local %s without tools",
-            exc,
-            LOCAL_MODEL,
+        if not local_down:
+            logger.warning(
+                "Cloud brain stream failed (%s); using local %s without tools",
+                exc,
+                LOCAL_MODEL,
+            )
+            try:
+                return (yield from _local_stream(messages))
+            except (httpx.ConnectError, httpx.ConnectTimeout, httpx.HTTPStatusError):
+                logger.warning("Local %s isn't available", LOCAL_MODEL)
+        # Nothing answered. OmniRoute (with a key or not) retries by itself.
+        busy = isinstance(exc, (httpx.ReadError, httpx.RemoteProtocolError)) or (
+            isinstance(exc, httpx.HTTPStatusError)
+            and exc.response.status_code in (500, 502, 503, 504)
         )
-        return (yield from _local_stream(messages))
+        if waits and busy and url != f"{OMNIROUTE}/v1/chat/completions":
+            logger.warning("%s is busy; trying again in %d s", model_id, waits[0])
+            time.sleep(waits[0])
+            return (
+                yield from _chat_stream(
+                    messages, own_browser, model, effort, waits[1:], local_down=True
+                )
+            )
+        raise _NoBrain(_why_no_brain(exc, headers)) from exc
     return {
         "role": "assistant",
         "content": content,
@@ -1648,6 +1740,33 @@ def _prefetch(conv: str, said: str, recent: str = "") -> str | None:
     return None
 
 
+# -- accessibility ----------------------------------------------------------------
+
+_ADHD_STYLE = (
+    " The user turned on ADHD mode. Put the answer or the very next action first, "
+    "with no preamble, in at most three short sentences unless they ask for more. "
+    "Break anything bigger into tiny steps, give only the first one, then ask if "
+    "they want the next. Ask one question at a time. Plain words, no lists inside "
+    "lists. When a task is done, say so in a few words. If they change the subject, "
+    "answer, then remind them in one line what they were doing. Be warm; never "
+    "scold or hint that they should have remembered."
+)
+
+
+def _accessibility_file() -> Any:
+    from ultron.core.paths import get_config_dir
+
+    return get_config_dir() / "accessibility.json"
+
+
+def _adhd_on() -> bool:
+    try:
+        data = json.loads(_accessibility_file().read_text(encoding="utf-8"))
+        return data.get("adhd") is True
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
 def reply_stream(conv: str, messages: list[dict[str, Any]]):
     """Answer the conversation, yielding text as it is generated."""
     for item in reply_events(conv, messages):
@@ -1712,7 +1831,8 @@ def reply_events(conv: str, messages: list[dict[str, Any]]):
     )
     guard = {
         "role": "system",
-        "content": f"{_guard_prompt()}{memory}{_self_awareness()}{_recent_steps()} Current local time: {datetime.now():%A %d %B %Y, %I:%M %p}.",
+        "content": f"{_guard_prompt()}{memory}{_self_awareness()}{_recent_steps()} Current local time: {datetime.now():%A %d %B %Y, %I:%M %p}."
+        + (_ADHD_STYLE if _adhd_on() else ""),
     }
     said_before = [
         m["content"]
@@ -2108,7 +2228,8 @@ def ultron_reply_stream(req: _ReplyRequest, request: Request) -> StreamingRespon
             logger.warning("Ultron stream failed: %s", exc)
             if req.events:
                 yield event_frame({"type": "error"})
-            yield " Sorry, something went wrong there."
+            why = str(exc) if isinstance(exc, _NoBrain) else ""
+            yield f" {why or 'Sorry, something went wrong there.'}"
         finally:
             assistant_tools.remember_said(said)
 
@@ -2140,6 +2261,26 @@ def ultron_speak(req: _SpeakRequest, request: Request) -> Response:
         media_type="audio/wav",
         headers={"Cache-Control": "no-store"},
     )
+
+
+class _Accessibility(BaseModel):
+    adhd: bool
+
+
+@ultron_router.get("/v1/ultron/accessibility")
+def ultron_accessibility(request: Request) -> dict[str, bool]:
+    _check(request)
+    return {"adhd": _adhd_on()}
+
+
+@ultron_router.post("/v1/ultron/accessibility")
+def ultron_set_accessibility(req: _Accessibility, request: Request) -> dict[str, bool]:
+    """One switch for every place Ultron talks: HUD, desktop voice and Telegram."""
+    _check(request, json_body=True)
+    path = _accessibility_file()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"adhd": req.adhd}), encoding="utf-8")
+    return {"adhd": req.adhd}
 
 
 @ultron_router.get("/v1/ultron/actions")
