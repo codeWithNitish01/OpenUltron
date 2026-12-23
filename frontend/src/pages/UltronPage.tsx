@@ -64,6 +64,16 @@ const KOKORO_VOICES = [
   ['af_bella', 'Bella — American female'],
 ] as const;
 
+const SETTINGS_TABS = [
+  ['look', 'Appearance'],
+  ['brain', 'Brain'],
+  ['voice', 'Voice'],
+  ['mic', 'Listening'],
+  ['you', 'You'],
+  ['privacy', 'Privacy and phone'],
+  ['about', 'About'],
+] as const;
+
 type Settings = {
   accent: Accent;
   ears: 'browser' | 'whisper'; // browser = Edge/Chrome cloud recognition, live + fast
@@ -443,6 +453,8 @@ export function UltronPage() {
   const [locked, setLocked] = useState(() => !!localStorage.getItem('ultron.owner'));
   // Kept on the PC, so it also applies to the desktop voice and Telegram. null: no PC to ask.
   const [adhd, setAdhd] = useState<boolean | null>(null);
+  // the phone needs its PC link first
+  const [tab, setTab] = useState<(typeof SETTINGS_TABS)[number][0]>(onPhone() ? 'privacy' : 'look');
   useEffect(() => {
     if (!showSettings) return;
     fetch(hub() + '/v1/ultron/accessibility', { headers: authHeaders() })
@@ -1853,9 +1865,6 @@ export function UltronPage() {
                 <Mic size={16} aria-hidden /> {settings.autoListen ? 'Hands-free on' : 'Hands-free'}
               </button>
             )}
-            <button className={`jv-vis-pill ${vision ? 'jv-on' : ''}`} onClick={() => setVision((v) => !v)} aria-pressed={vision}>
-              <Eye size={16} aria-hidden /> {vision ? 'Exit vision' : 'Vision mode'}
-            </button>
             {!onPhone() && (
               <button
                 className={`jv-vis-pill ${pilot ? 'jv-on' : ''}`}
@@ -2153,8 +2162,8 @@ export function UltronPage() {
         />
       )}
       {showSettings && (
-        <div className="jv-scrim" onClick={() => setShowSettings(false)}>
-          <aside className="jv-drawer" role="dialog" aria-label="Ultron settings" onClick={(e) => e.stopPropagation()}>
+        <div className="jv-scrim jv-centre" onClick={() => setShowSettings(false)}>
+          <aside className="jv-drawer jv-dialog" role="dialog" aria-modal="true" aria-label="Ultron settings" onClick={(e) => e.stopPropagation()}>
             <div className="jv-drawer-head">
               <h2>Settings</h2>
               <button className="jv-icon" onClick={() => setShowSettings(false)} aria-label="Close settings">
@@ -2162,21 +2171,14 @@ export function UltronPage() {
               </button>
             </div>
 
-            {onPhone() && (
-              <PhoneLinkSettings link={phoneLink} linked={link === 'synced'} onChange={setPhoneLink} onSave={savePhoneLink} onScan={() => (setVision(false), setScan(true))}
-                onSetup={() => setSetup('start')}
-                onForget={() => (forgetPcKeys(), savePhoneLink({ ...phoneLink, address: '', key: '', standalone: true, paid: '' }))} />
-            )}
-            {adhd !== null && (
-              <fieldset>
-                <legend>Accessibility</legend>
-                <label className="jv-check">
-                  <input type="checkbox" checked={adhd} onChange={(e) => toggleAdhd(e.target.checked)} />
-                  ADHD mode (short answers, the next step first, one step at a time)
-                </label>
-              </fieldset>
-            )}
-
+            <div className="jv-tabs" role="tablist" aria-label="Settings categories">
+              {SETTINGS_TABS.map(([id, label]) => (
+                <button key={id} role="tab" aria-selected={tab === id} onClick={() => setTab(id)}>
+                  {label}
+                </button>
+              ))}
+            </div>
+            <section className="jv-pane" role="tabpanel" aria-label="Appearance" hidden={tab !== 'look'}>
             <fieldset>
               <legend>Theme</legend>
               <div className="jv-swatches">
@@ -2208,7 +2210,8 @@ export function UltronPage() {
                 <option value="classic">Classic web (lighter, no WebGL)</option>
               </select>
             </label>
-
+            </section>
+            <section className="jv-pane" role="tabpanel" aria-label="Brain" hidden={tab !== 'brain'}>
             <label>
               Brain
               <select value={settings.model} onChange={(e) => update({ model: e.target.value as Settings['model'] })}>
@@ -2216,28 +2219,8 @@ export function UltronPage() {
                 <option value="qwen3.5:2b">Local only (private, slower)</option>
               </select>
             </label>
-
-            {!onPhone() && (<>
-            <label>
-              Speech recognition
-              <select value={settings.ears} onChange={(e) => update({ ears: e.target.value as Settings['ears'] })}>
-                <option value="browser">Instant (browser, live captions; audio goes to Microsoft/Google)</option>
-                <option value="whisper">Private (local Whisper, ~2–4 s slower)</option>
-              </select>
-            </label>
-            </>)}
-
-            <label>
-              Language you speak
-              <select value={settings.lang} onChange={(e) => update({ lang: e.target.value as Settings['lang'] })}>
-                <option value="en-IN">English (India)</option>
-                <option value="en-GB">English (UK)</option>
-                <option value="en-US">English (US)</option>
-                <option value="hi-IN">Hindi (Ultron replies in Hindi)</option>
-                <option value="pt-BR">Português (Brasil)</option>
-              </select>
-            </label>
-
+            </section>
+            <section className="jv-pane" role="tabpanel" aria-label="Voice" hidden={tab !== 'voice'}>
             <label>
               Voice engine
               <select value={settings.engine} onChange={(e) => update({ engine: e.target.value as Settings['engine'] })}>
@@ -2278,23 +2261,27 @@ export function UltronPage() {
               Speaking speed <output>{settings.rate.toFixed(2)}×</output>
               <input type="range" min="0.7" max="1.5" step="0.05" value={settings.rate} onChange={(e) => update({ rate: Number(e.target.value) })} />
             </label>
-
+            </section>
+            <section className="jv-pane" role="tabpanel" aria-label="Listening" hidden={tab !== 'mic'}>
+            {!onPhone() && (<>
             <label>
-              Replies
-              <select value={settings.replyStyle} onChange={(e) => update({ replyStyle: e.target.value as Settings['replyStyle'] })}>
-                <option value="short">Short and snappy</option>
-                <option value="detailed">Detailed</option>
+              Speech recognition
+              <select value={settings.ears} onChange={(e) => update({ ears: e.target.value as Settings['ears'] })}>
+                <option value="browser">Instant (browser, live captions; audio goes to Microsoft/Google)</option>
+                <option value="whisper">Private (local Whisper, ~2–4 s slower)</option>
               </select>
             </label>
+            </>)}
 
             <label>
-              Ultron calls you
-              <input value={settings.callMe} onChange={(e) => update({ callMe: e.target.value })} placeholder="sir" />
-            </label>
-
-            <label>
-              Created by (stays on this PC)
-              <input value={settings.creator} onChange={(e) => update({ creator: e.target.value })} placeholder="Your name" />
+              Language you speak
+              <select value={settings.lang} onChange={(e) => update({ lang: e.target.value as Settings['lang'] })}>
+                <option value="en-IN">English (India)</option>
+                <option value="en-GB">English (UK)</option>
+                <option value="en-US">English (US)</option>
+                <option value="hi-IN">Hindi (Ultron replies in Hindi)</option>
+                <option value="pt-BR">Português (Brasil)</option>
+              </select>
             </label>
 
             {!onPhone() && (<>
@@ -2302,12 +2289,16 @@ export function UltronPage() {
               Pause before Ultron answers <output>{(settings.pauseMs / 1000).toFixed(1)} s</output>
               <input type="range" min="800" max="3000" step="100" value={settings.pauseMs} onChange={(e) => update({ pauseMs: Number(e.target.value) })} />
             </label>
+            </>)}
 
+            {!onPhone() && (<>
             <label className="jv-check">
               <input type="checkbox" checked={settings.bargeIn} onChange={(e) => update({ bargeIn: e.target.checked })} />
               Interrupt Ultron by talking over it (best with headphones)
             </label>
+            </>)}
 
+            {!onPhone() && (<>
             <label>
               Mic sensitivity <output>{['Noisy room', 'Low', 'Normal', 'High', 'Quiet room'][settings.sensitivity - 1]}</output>
               <input type="range" min="1" max="5" step="1" value={settings.sensitivity} onChange={(e) => update({ sensitivity: Number(e.target.value) })} />
@@ -2318,6 +2309,7 @@ export function UltronPage() {
               <input type="checkbox" checked={!!settings.autoListen} onChange={(e) => toggleHandsFree(e.target.checked)} />
               Hands-free (start listening automatically without pressing Space)
             </label>
+
             <label className="jv-check">
               <input type="checkbox" checked={settings.wakeWord} onChange={(e) => update({ wakeWord: e.target.checked })} />
               Say “Ultron” to start (follow-ups within 30 s don’t need it)
@@ -2341,6 +2333,44 @@ export function UltronPage() {
                 Reset my voice and start fresh
               </button>
             </fieldset>
+            </>)}
+            </section>
+            <section className="jv-pane" role="tabpanel" aria-label="You" hidden={tab !== 'you'}>
+            <label>
+              Replies
+              <select
+                value={adhd ? 'adhd' : settings.replyStyle}
+                onChange={(e) => {
+                  // ADHD mode lives on the PC (the voice command sets it too); it implies short replies.
+                  const v = e.target.value;
+                  if (adhd !== null && (v === 'adhd') !== adhd) toggleAdhd(v === 'adhd');
+                  update({ replyStyle: v === 'detailed' ? 'detailed' : 'short' });
+                }}
+              >
+                <option value="short">Short and snappy</option>
+                <option value="detailed">Detailed</option>
+                {adhd !== null && <option value="adhd">ADHD mode (next step first, one at a time)</option>}
+              </select>
+            </label>
+
+            <label>
+              Ultron calls you
+              <input value={settings.callMe} onChange={(e) => update({ callMe: e.target.value })} placeholder="sir" />
+            </label>
+
+            <label>
+              Created by (stays on this PC)
+              <input value={settings.creator} onChange={(e) => update({ creator: e.target.value })} placeholder="Your name" />
+            </label>
+            </section>
+            <section className="jv-pane" role="tabpanel" aria-label="Privacy and phone" hidden={tab !== 'privacy'}>
+            {onPhone() && (
+              <PhoneLinkSettings link={phoneLink} linked={link === 'synced'} onChange={setPhoneLink} onSave={savePhoneLink} onScan={() => (setVision(false), setScan(true))}
+                onSetup={() => setSetup('start')}
+                onForget={() => (forgetPcKeys(), savePhoneLink({ ...phoneLink, address: '', key: '', standalone: true, paid: '' }))} />
+            )}
+
+            {!onPhone() && (<>
             <fieldset>
               <legend>Owner lock</legend>
               <label className="jv-check">
@@ -2353,6 +2383,7 @@ export function UltronPage() {
               </p>
             </fieldset>
             </>)}
+
             {!onPhone() && (
             <fieldset>
               <legend>Phone</legend>
@@ -2387,6 +2418,8 @@ export function UltronPage() {
               </p>
             </fieldset>
             )}
+            </section>
+            <section className="jv-pane" role="tabpanel" aria-label="About" hidden={tab !== 'about'}>
             <fieldset>
               <legend>Supporter</legend>
               {supporter ? (
@@ -2415,17 +2448,21 @@ export function UltronPage() {
                 </>
               )}
             </fieldset>
+
             {!onPhone() && (
             <button className="jv-reset" onClick={() => (setShowSettings(false), setTour(0))}>
               Replay the setup tour
             </button>
             )}
+
             <button className="jv-reset" onClick={() => update(DEFAULTS)}>
               Reset to defaults
             </button>
+
             <button className="jv-reset" onClick={() => (setShowSettings(false), setSupport(true))}>
               Support Ultron ♥
             </button>
+            </section>
           </aside>
         </div>
       )}
@@ -2757,5 +2794,25 @@ const CSS = `
 @media (prefers-reduced-motion:reduce){
   .jv-rings g,.jv-dots,.jv-dot{animation:none!important}
   .jv-scrim,.jv-drawer{animation:none}
+}
+.jv-scrim.jv-centre{justify-content:center;align-items:center;padding:24px;background:rgba(0,0,0,.6);backdrop-filter:blur(4px)}
+.jv-drawer.jv-dialog{display:grid;grid-template-columns:190px minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);gap:0;
+  width:min(780px,100%);height:min(600px,100%);padding:0;overflow:hidden;border:1px solid var(--line);border-radius:18px;
+  background:color-mix(in srgb,var(--bg) 82%,#122028);box-shadow:0 30px 90px rgba(0,0,0,.6);animation:jv-rise-in .2s ease-out}
+.jv-dialog .jv-drawer-head{grid-column:1/-1;padding:14px 18px;border-bottom:1px solid var(--line)}
+.jv-tabs{display:flex;flex-direction:column;gap:2px;padding:12px 10px;border-right:1px solid var(--line);overflow:auto}
+.jv-tabs button{min-height:40px;padding:0 12px;border:0;border-radius:9px;background:none;color:var(--muted);font:inherit;font-size:14px;text-align:left;cursor:pointer;white-space:nowrap}
+.jv-tabs button:hover{color:var(--text)}
+.jv-tabs button[aria-selected=true]{background:color-mix(in srgb,var(--acc) 16%,transparent);color:var(--text)}
+.jv-pane{display:flex;flex-direction:column;gap:18px;padding:20px 22px 28px;overflow-y:auto}
+.jv-pane[hidden]{display:none}
+.jv-pane>*{flex:none}
+.jv-pane .jv-swatches{flex-wrap:wrap}
+@keyframes jv-rise-in{from{opacity:0;transform:translateY(8px) scale(.98)}}
+@media (max-width:640px){
+  .jv-scrim.jv-centre{padding:0}
+  .jv-drawer.jv-dialog{display:flex;flex-direction:column;height:100%;border:0;border-radius:0}
+  .jv-tabs{flex:none;flex-direction:row;border-right:0;border-bottom:1px solid var(--line)}
+  .jv-pane{flex:1;min-height:0}
 }
 `;
