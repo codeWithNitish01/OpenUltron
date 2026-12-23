@@ -25,9 +25,9 @@ def _image():
 def test_a_listed_window_and_a_password_box_are_painted(monkeypatch):
     monkeypatch.delenv("ULTRON_SCREEN_HIDE", raising=False)
     windows = [
-        (1, "notepad.exe", "cloud-keys.env - Notepad", (1000, 0, 1020, 20)),
-        (2, "msedge.exe", "Sign in", (1040, 0, 1100, 100)),
-        (3, "KeePass.exe", "vault", (5000, 0, 5100, 100)),  # another monitor
+        (1, "notepad.exe", "cloud-keys.env - Notepad", (1000, 0, 1020, 20), None),
+        (2, "msedge.exe", "Sign in", (1040, 0, 1100, 100), None),
+        (3, "KeePass.exe", "vault", (5000, 0, 5100, 100), None),  # another monitor
     ]
     monkeypatch.setattr(sp, "_windows", lambda: windows)
     monkeypatch.setattr(sp, "_password_boxes", lambda hwnd: [(1050, 50, 1060, 60)])
@@ -43,7 +43,9 @@ def test_the_list_can_be_changed(monkeypatch):
 
 
 def test_a_window_that_fails_is_painted_whole(monkeypatch):
-    monkeypatch.setattr(sp, "_windows", lambda: [(1, "a.exe", "notes", (0, 0, 50, 50))])
+    monkeypatch.setattr(
+        sp, "_windows", lambda: [(1, "a.exe", "notes", (0, 0, 50, 50), None)]
+    )
 
     def fails(hwnd):
         raise OSError
@@ -55,8 +57,8 @@ def test_a_window_that_fails_is_painted_whole(monkeypatch):
 
 def test_a_slow_window_is_painted_whole_and_not_asked_twice(monkeypatch):
     windows = [
-        (1, "slow.exe", "stuck", (0, 0, 40, 40)),
-        (2, "ok.exe", "fine", (50, 50, 100, 100)),
+        (1, "slow.exe", "stuck", (0, 0, 40, 40), None),
+        (2, "ok.exe", "fine", (50, 50, 100, 100), None),
     ]
     release, asked = threading.Event(), []
 
@@ -80,3 +82,45 @@ def test_a_slow_window_is_painted_whole_and_not_asked_twice(monkeypatch):
     finally:
         release.set()
         sp._stuck.clear()
+
+
+def test_only_the_part_of_a_window_that_shows_is_painted(monkeypatch):
+    monkeypatch.delenv("ULTRON_SCREEN_HIDE", raising=False)
+    full, left = (0, 0, 100, 100), (0, 0, 60, 100)
+    windows = [
+        (1, "overlay.exe", "overlay", full, None),  # see-through: hides nothing
+        (2, "msedge.exe", "news", left, left),
+        (3, "KeePass.exe", "vault", (10, 10, 50, 50), None),  # fully behind
+        (4, "slow.exe", "stuck", full, full),  # shows on the right only
+        (5, "other.exe", "behind", full, full),  # fully behind
+    ]
+    release, asked = threading.Event(), []
+
+    def boxes(hwnd):
+        asked.append(hwnd)
+        if hwnd == 4:
+            release.wait(10)
+        return []
+
+    monkeypatch.setattr(sp, "_windows", lambda: windows)
+    monkeypatch.setattr(sp, "_password_boxes", boxes)
+    monkeypatch.setattr(sp, "_SEARCH_LIMIT", 0.2)
+    try:
+        img = sp.cover(_image(), 0, 0)
+        assert img.getpixel((30, 30)) == WHITE  # the browser in front stays readable
+        assert img.getpixel((80, 50)) == BLACK  # what shows of the slow window
+        assert sorted(asked) == [1, 2, 4]
+    finally:
+        release.set()
+        sp._stuck.clear()
+
+
+def test_a_password_box_under_another_window_is_left_alone(monkeypatch):
+    front, full = (0, 0, 60, 100), (0, 0, 100, 100)
+    windows = [(1, "a.exe", "front", front, front), (2, "b.exe", "back", full, full)]
+    monkeypatch.setattr(sp, "_windows", lambda: windows)
+    monkeypatch.setattr(
+        sp, "_password_boxes", lambda hwnd: [(40, 40, 80, 60)] if hwnd == 2 else []
+    )
+    img = sp.cover(_image(), 0, 0)
+    assert img.getpixel((50, 50)) == WHITE and img.getpixel((70, 50)) == BLACK

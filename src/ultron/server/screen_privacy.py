@@ -4,8 +4,9 @@ A screenshot can go to a cloud vision model. Windows that match
 ``ULTRON_SCREEN_HIDE`` (comma separated, matched in the program name and the
 title) and every password box Windows reports are painted over first. A web page
 or app that does not report its password box is not covered by the second rule.
-A window that does not answer in time is painted over as a whole: it might be
-showing one.
+Only the part of a window that shows is painted or searched: what lies under an
+opaque window in front of it is not in the picture. A window that does not answer
+in time has all of that part painted over: it might be showing a password box.
 """
 
 from __future__ import annotations
@@ -32,10 +33,48 @@ def hidden_names() -> list[str]:
     return [n.strip().lower() for n in raw.split(",") if n.strip()]
 
 
-def _windows() -> list[tuple[int, str, str, Rect]]:
-    """Visible top-level windows: (hwnd, program, title, rect)."""
+def _frame(hwnd: int) -> Rect:
+    """The window as drawn: GetWindowRect also counts the invisible resize border."""
+    r = w.RECT()
+    if ctypes.windll.dwmapi.DwmGetWindowAttribute(
+        w.HWND(hwnd), 9, ctypes.byref(r), ctypes.sizeof(r)
+    ):
+        ctypes.windll.user32.GetWindowRect(w.HWND(hwnd), ctypes.byref(r))
+    return (r.left, r.top, r.right, r.bottom)
+
+
+def _hides(hwnd: int) -> bool:
+    """False if something behind the window may show through it.
+
+    Not seen: translucency without these marks, such as Windows Terminal opacity.
+    Its style bits match the browser's, so they cannot tell the two apart.
+    """
     user32 = ctypes.windll.user32
-    found: list[tuple[int, str, str, Rect]] = []
+    # layered (0x80000) or click-through (0x20): overlays such as NVIDIA's
+    if user32.GetWindowLongW(w.HWND(hwnd), -20) & (0x80000 | 0x20):
+        return False
+    r = w.RECT()
+    return not user32.GetWindowRgnBox(w.HWND(hwnd), ctypes.byref(r))  # no odd shape
+
+
+def _minus(parts: list[Rect], cut: Rect) -> list[Rect]:
+    """*parts* without what lies under *cut*."""
+    left: list[Rect] = []
+    for x1, y1, x2, y2 in parts:
+        a, b = max(x1, cut[0]), max(y1, cut[1])
+        c, d = min(x2, cut[2]), min(y2, cut[3])
+        if a >= c or b >= d:
+            left.append((x1, y1, x2, y2))
+            continue
+        pieces = ((x1, y1, x2, b), (x1, d, x2, y2), (x1, b, a, d), (c, b, x2, d))
+        left += [p for p in pieces if p[0] < p[2] and p[1] < p[3]]
+    return left
+
+
+def _windows() -> list[tuple[int, str, str, Rect, Rect | None]]:
+    """Visible top-level windows, front first: (hwnd, program, title, rect, solid)."""
+    user32 = ctypes.windll.user32
+    found: list[tuple[int, str, str, Rect, Rect | None]] = []
 
     @ctypes.WINFUNCTYPE(w.BOOL, w.HWND, w.LPARAM)
     def each(hwnd: int, _lp: int) -> bool:
@@ -48,15 +87,15 @@ def _windows() -> list[tuple[int, str, str, Rect]]:
             title = ctypes.create_unicode_buffer(300)
             user32.GetWindowTextW(hwnd, title, 300)
             if title.value:
-                pid, r = w.DWORD(), w.RECT()
+                pid = w.DWORD()
                 user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
-                user32.GetWindowRect(hwnd, ctypes.byref(r))
                 try:
                     program = psutil.Process(pid.value).name()
                 except psutil.Error:
                     program = ""
-                rect = (r.left, r.top, r.right, r.bottom)
-                found.append((hwnd, program, title.value, rect))
+                rect = _frame(hwnd)
+                solid = rect if _hides(hwnd) else None
+                found.append((hwnd, program, title.value, rect, solid))
         return True
 
     user32.EnumWindows(each, 0)
@@ -81,8 +120,9 @@ def _password_boxes(hwnd: int) -> list[Rect]:
         return rects
 
 
-def _search(windows: list[tuple[int, Rect]]) -> list[Rect]:
-    """The password boxes of each window; the whole window if it can't say in time."""
+def _search(windows: list[tuple[int, list[Rect]]]) -> list[Rect]:
+    """The password boxes in each window's showing parts; all of those parts if it
+    can't say in time."""
     found: dict[int, list[Rect]] = {}
 
     def ask(hwnd: int) -> None:
@@ -104,24 +144,36 @@ def _search(windows: list[tuple[int, Rect]]) -> list[Rect]:
         if thread.is_alive():
             _stuck[hwnd] = thread
     rects: list[Rect] = []
-    for hwnd, rect in windows:
-        rects += found[hwnd] if hwnd in found else [rect]
+    for hwnd, parts in windows:
+        if hwnd not in found:
+            rects += parts
+            continue
+        for x1, y1, x2, y2 in found[hwnd]:  # a box may be partly or wholly covered
+            for a, b, c, d in parts:
+                cut = (max(x1, a), max(y1, b), min(x2, c), min(y2, d))
+                if cut[0] < cut[2] and cut[1] < cut[3]:
+                    rects.append(cut)
     return rects
 
 
 def _private_rects(box: Rect) -> list[Rect]:
     names, rects, ask = hidden_names(), [], []
-    for hwnd, program, title, rect in _windows():
-        if rect[2] <= box[0] or rect[0] >= box[2]:
-            continue
-        if rect[3] <= box[1] or rect[1] >= box[3]:
+    covers: list[Rect] = []  # the solid windows in front of the one in hand
+    for hwnd, program, title, rect, solid in _windows():
+        cut = (max(rect[0], box[0]), max(rect[1], box[1]))
+        cut += (min(rect[2], box[2]), min(rect[3], box[3]))
+        parts = [cut] if cut[0] < cut[2] and cut[1] < cut[3] else []
+        for front in covers:
+            parts = _minus(parts, front)
+        if solid:
+            covers.append(solid)
+        if not parts:  # outside the picture or fully covered: nothing to ask
             continue
         text = f"{program} {title}".lower()
         if any(n in text for n in names):
-            # ponytail: the whole rectangle, even where another window covers it
-            rects.append(rect)
-            continue
-        ask.append((hwnd, rect))
+            rects += parts
+        else:
+            ask.append((hwnd, parts))
     return rects + _search(ask)
 
 
