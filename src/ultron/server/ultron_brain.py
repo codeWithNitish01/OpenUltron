@@ -17,18 +17,21 @@ import os
 import re
 import smtplib
 import sys
+import threading
 import time
 from datetime import datetime
 from email.header import decode_header, make_header
 from email.message import EmailMessage
 from email.utils import parseaddr
 from typing import Any, NamedTuple
+from urllib.parse import urlparse
 
 import httpx
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, Field
 
+from ultron import languages
 from ultron.engine.openai_compat_engines import normalize_openai_base_url
 from ultron.server import provider_chain
 from ultron.server.cloud_router import _int_env
@@ -155,16 +158,15 @@ def _usable(targets: list[_Target]) -> list[_Target]:
 LOCAL_URL = os.environ.get("OLLAMA_HOST", "http://localhost:11434").rstrip("/")
 LOCAL_MODEL = os.environ.get("OMNIROUTE_LOCAL_FALLBACK", "qwen3.5:2b")
 
+# The yes and no words come from the language packs (src/ultron/languages).
 _YES = re.compile(
-    r"^\s*(yes|yeah|yep|yup|ok(ay)?|sure|send( it| now)?|go ahead|confirm(ed)?|do it|"
+    rf"^\s*({languages.phrases('yes')})\b[\s.!,]*"
     # Up to two polite words, so "yes, please, Ultron" is long enough for Voice ID.
-    r"haan?|ha|ji|bhej( do|o)?|haan bhej( do)?)\b[\s.!,]*((please|sir|ultron)[\s.!,]*){0,2}$",
+    r"((please|sir|ultron)[\s.!,]*){0,2}$",
     re.I,
 )
-_NO = re.compile(r"^\s*(no|nope|nah|cancel|stop|don'?t|mat|nahi|rehne do)\b", re.I)
-_YES_AND = re.compile(
-    r"^\s*(yes|yeah|yep|ok(ay)?|sure|go ahead|haan?)\b[\s,.!]*(.*)$", re.I
-)
+_NO = re.compile(rf"^\s*({languages.phrases('no')})\b", re.I)
+_YES_AND = re.compile(rf"^\s*({languages.phrases('yes_and')})\b[\s,.!]*(.*)$", re.I)
 _YES_FILLER = set("the it that this please now app ultron sir and".split())
 _UNSURE = set(
     "no not don dont cancel stop wait but instead keep nahi mat nao nein nicht non".split()
@@ -622,13 +624,42 @@ def _modules() -> tuple[Any, ...]:
     return tuple(modules)
 
 
+def _all_tools() -> list[dict[str, Any]]:
+    return TOOLS + [t for m in _modules() for t in m.TOOLS]
+
+
+_TOOLS_LOCK = threading.Lock()  # two quick clicks in the HUD must not lose one
+
+
+def _tools_off_file() -> Any:
+    from ultron.core.paths import get_config_dir
+
+    return get_config_dir() / "tools_off.json"
+
+
+def _tools_off() -> set[str]:
+    """Tools the user switched off in the HUD."""
+    try:
+        names = json.loads(_tools_off_file().read_text(encoding="utf-8"))
+        return {str(n) for n in names}
+    except (OSError, ValueError, TypeError):
+        return set()
+
+
+def _switched_off(name: str) -> str:
+    return f"The user switched the tool {name} off."
+
+
 def _tools(own_browser: bool = True) -> list[dict[str, Any]]:
-    """All tools. Ultron's own browser (browser_*) only once the user asked for it:
-    a small model otherwise reaches for it instead of the user's own Edge."""
-    tools = TOOLS + [t for m in _modules() for t in m.TOOLS]
-    if own_browser:
-        return tools
-    return [t for t in tools if not t["function"]["name"].startswith("browser_")]
+    """The tools the user left on. Ultron's own browser (browser_*) only once the user
+    asked for it: a small model otherwise reaches for it instead of the user's own Edge."""
+    off = _tools_off()
+    return [
+        t
+        for t in _all_tools()
+        if t["function"]["name"] not in off
+        and (own_browser or not t["function"]["name"].startswith("browser_"))
+    ]
 
 
 def persona(text: str) -> str:
@@ -732,12 +763,14 @@ def _local_stream(messages: list[dict[str, Any]]):
 def _chat(messages: list[dict[str, Any]], tools: bool) -> dict[str, Any]:
     """One non-streamed completion: the providers in order, then the local model."""
     global _OMNIROUTE_DOWN_UNTIL
-    for t in _usable(_targets(CLOUD_MODEL)):
+    targets = _targets(CLOUD_MODEL)
+    several = len(targets) > 1  # cool-downs only matter with someone else to ask
+    for t in _usable(targets):
         if _skip_dead_omniroute(t.url, t.headers):
-            continue
+            return _local(messages)
         body: dict[str, Any] = {
             "model": t.model,
-            "messages": messages,
+            "messages": _signed(t.url, _unsigned(messages)),
             "max_tokens": 700,
         }
         if not t.headers:  # OmniRoute; providers differ on reasoning_effort
@@ -759,14 +792,74 @@ def _chat(messages: list[dict[str, Any]], tools: bool) -> dict[str, Any]:
             _BRAIN.update(
                 model=data.get("model", ""), ms=int((time.time() - started) * 1000)
             )
-            provider_chain.succeeded(t.provider)
+            if several:
+                provider_chain.succeeded(t.provider)
             return data["choices"][0]["message"]
         except Exception as exc:
             _note_dead_omniroute(t, exc)
-            reason = provider_chain.failed(t.provider, t.model, exc)
-            logger.warning("Cloud brain %s failed (%s: %s)", t.provider, reason, exc)
+            if several:
+                reason = provider_chain.failed(t.provider, t.model, exc)
+                logger.warning(
+                    "Cloud brain %s failed (%s: %s)", t.provider, reason, exc
+                )
+            else:
+                logger.warning("Cloud brain failed (%s)", exc)
     logger.warning("No cloud model answered; using local %s without tools", LOCAL_MODEL)
     return _local(messages)
+
+
+# Gemini 3 answers 400 when a tool call comes back without the signature it was sent
+# with (extra_content). This is Google's stand-in for a call that never had one: made
+# by another model, or read from text. Only the first call of a message carries it.
+_NO_SIGNATURE = {"google": {"thought_signature": "skip_thought_signature_validator"}}
+
+
+def _signed(url: str, messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The messages, with every tool call signed when they go to Google."""
+    if urlparse(url).hostname != "generativelanguage.googleapis.com":
+        return messages
+    out = []
+    for m in messages:
+        calls = m.get("tool_calls")
+        if calls and not calls[0].get("extra_content"):
+            first = {**calls[0], "extra_content": _NO_SIGNATURE}
+            m = {**m, "tool_calls": [first, *calls[1:]]}
+        out.append(m)
+    return out
+
+
+def _unsigned(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The messages without signatures: one model's mean nothing to another."""
+    return [
+        {
+            **m,
+            "tool_calls": [
+                {k: v for k, v in c.items() if k != "extra_content"}
+                for c in m["tool_calls"]
+            ],
+        }
+        if m.get("tool_calls")
+        else m
+        for m in messages
+    ]
+
+
+class _NoBrain(httpx.ConnectError):
+    """Neither the cloud nor the local model answered; the text is for the user."""
+
+
+def _why_no_brain(exc: Exception, headers: dict[str, str]) -> str:
+    """What the user can do about a cloud failure, with nothing from the key in it."""
+    status = exc.response.status_code if isinstance(exc, httpx.HTTPStatusError) else 0
+    if headers.get("Authorization", "").strip() == "Bearer":
+        return "My AI key is missing. Add your provider's key to cloud-keys.env and restart me."
+    if status in (401, 403):
+        return "My AI provider didn't accept the key. Check it in cloud-keys.env and restart me."
+    if status == 429:
+        return "I've reached my AI provider's usage limit. Try again later."
+    if status >= 500:
+        return "My AI provider is overloaded right now. Try again in a moment."
+    return "I can't reach my AI brain right now. Details are in desktop-services.log."
 
 
 def _chat_stream(  # -> Generator[str, None, dict]
@@ -774,16 +867,28 @@ def _chat_stream(  # -> Generator[str, None, dict]
     own_browser: bool = True,
     model: str = BRAIN_MODEL,
     effort: str | None = None,
+    waits: tuple[int, ...] = (1, 2),
+    local_down: bool = False,
 ):
     """Streamed completion with tools: yields text deltas, returns the full
-    message (content + tool_calls). The combo, then the local model, if it fails first."""
+    message (content + tool_calls). The combo, then the local model, if it fails first.
+    A busy provider is asked again, after each of `waits` seconds, only when neither
+    answers: silence is worse than a backup model."""
     global _OMNIROUTE_DOWN_UNTIL
-    for t in _usable(_targets(model)):
+    targets = _targets(model)
+    several = len(targets) > 1  # cool-downs only matter with someone else to ask
+    failures: list[tuple[_Target, Exception]] = []
+    # local_down marks a second try, which asks everyone, cooling down or not.
+    for t in targets if local_down else _usable(targets):
         if _skip_dead_omniroute(t.url, t.headers):
-            continue
+            return (yield from _local_stream(messages))
+        # A signature goes back to Google as it came; other providers get none of it.
+        google = urlparse(t.url).hostname == "generativelanguage.googleapis.com"
         body = {
             "model": t.model,
-            "messages": messages,
+            "messages": _signed(
+                t.url, messages if google or not several else _unsigned(messages)
+            ),
             "max_tokens": 2000 if effort else 700,  # thinking counts toward the limit
             "reasoning_effort": effort or os.environ.get("ULTRON_BRAIN_EFFORT", "none"),
             "temperature": float(
@@ -807,9 +912,15 @@ def _chat_stream(  # -> Generator[str, None, dict]
                 # a stalled or down model server hands over sooner
                 timeout=httpx.Timeout(60, connect=2.0, read=20),
             ) as r:
-                if getattr(r, "status_code", 200) >= 400:
-                    r.read()  # so the cool-down can see why
-                r.raise_for_status()
+                try:
+                    r.raise_for_status()
+                except httpx.HTTPStatusError as bad:
+                    # read while the stream is open: the cool-down needs to see why
+                    why = r.read()
+                    # what was wrong with the request (with several, the chain logs it)
+                    if bad.response.status_code == 400 and not several:
+                        logger.warning("%s: %s", t.model, redact(why.decode()[:400]))
+                    raise
                 if not t.headers and t.url == f"{OMNIROUTE}/v1/chat/completions":
                     _OMNIROUTE_DOWN_UNTIL = 0.0
                 for line in r.iter_lines():
@@ -843,6 +954,9 @@ def _chat_stream(  # -> Generator[str, None, dict]
                         )
                         fn = tc.get("function") or {}
                         slot["id"] = tc.get("id") or slot["id"]
+                        # Gemini's signature: goes back as is
+                        if tc.get("extra_content"):
+                            slot["extra_content"] = tc["extra_content"]
                         slot["function"]["name"] = (
                             slot["function"]["name"] or fn.get("name") or ""
                         )
@@ -852,19 +966,70 @@ def _chat_stream(  # -> Generator[str, None, dict]
                 raise  # part of a reply is out: a second model must not continue it
             if model == CLOUD_MODEL:  # another model tries CLOUD_MODEL first
                 _note_dead_omniroute(t, exc)
-            reason = provider_chain.failed(t.provider, t.model, exc)
-            logger.warning("Brain %s failed (%s: %s)", t.provider, reason, exc)
+            if several:
+                reason = provider_chain.failed(t.provider, t.model, exc)
+                logger.warning("Brain %s failed (%s: %s)", t.provider, reason, exc)
+            failures.append((t, exc))
             continue
-        provider_chain.succeeded(t.provider)
+        if several:
+            provider_chain.succeeded(t.provider)
         break
-    else:  # every provider failed or is cooling down
+    else:  # nobody answered: every provider failed or is cooling down
         if model != CLOUD_MODEL:
-            logger.warning("Brain %s failed; using %s", model, CLOUD_MODEL)
-            return (yield from _chat_stream(messages, own_browser, CLOUD_MODEL, effort))
-        logger.warning(
-            "Cloud brain stream failed; using local %s without tools", LOCAL_MODEL
-        )
-        return (yield from _local_stream(messages))
+            logger.warning(
+                "Brain %s failed (%s); using %s",
+                model,
+                failures[-1][1] if failures else "cooling down",
+                CLOUD_MODEL,
+            )
+            return (
+                yield from _chat_stream(
+                    _unsigned(messages), own_browser, CLOUD_MODEL, effort
+                )
+            )
+        if not local_down:
+            logger.warning(
+                "Cloud brain stream failed (%s); using local %s without tools",
+                failures[-1][1] if failures else "cooling down",
+                LOCAL_MODEL,
+            )
+            try:
+                return (yield from _local_stream(messages))
+            except (httpx.ConnectError, httpx.ConnectTimeout, httpx.HTTPStatusError):
+                logger.warning("Local %s isn't available", LOCAL_MODEL)
+        if not failures:  # all cooling down and no local model: ask them after all
+            return (
+                yield from _chat_stream(
+                    messages, own_browser, model, effort, waits, local_down=True
+                )
+            )
+        # Nothing answered. OmniRoute (with a key or not) retries by itself.
+        busy = [
+            (t, exc)
+            for t, exc in failures
+            if t.url != f"{OMNIROUTE}/v1/chat/completions"
+            and (
+                isinstance(exc, (httpx.ReadError, httpx.RemoteProtocolError))
+                or (
+                    isinstance(exc, httpx.HTTPStatusError)
+                    and exc.response.status_code in (500, 502, 503, 504)
+                )
+            )
+        ]
+        if waits and busy:
+            logger.warning(
+                "%s is busy; trying again in %d s",
+                ", ".join(t.model for t, _ in busy),
+                waits[0],
+            )
+            time.sleep(waits[0])
+            return (
+                yield from _chat_stream(
+                    messages, own_browser, model, effort, waits[1:], local_down=True
+                )
+            )
+        t, exc = (busy or failures)[-1]
+        raise _NoBrain(_why_no_brain(exc, t.headers)) from exc
     return {
         "role": "assistant",
         "content": content,
@@ -874,7 +1039,10 @@ def _chat_stream(  # -> Generator[str, None, dict]
 
 def _run_tool(conv: str, name: str, args: dict[str, Any], said: str = "") -> str:
     """Run a tool; the result is redacted (secrets, OTPs, cards) before the cloud sees it, and logged."""
-    result = _run_tool_raw(conv, name, args, said)
+    if name in _tools_off():
+        result = _switched_off(name)
+    else:
+        result = _run_tool_raw(conv, name, args, said)
     result = redact(result)
     try:
         log_action(conv, name, args, result)
@@ -924,6 +1092,7 @@ def _run_tool_raw(conv: str, name: str, args: dict[str, Any], said: str = "") ->
                 _DRAFTS[conv] = {
                     "ts": time.time(),
                     "kind": "pc",
+                    "tool": name,
                     "mod": mod.__name__,
                     "say": result["confirm"],
                     "action": result["action"],
@@ -1026,7 +1195,7 @@ def _bare_call(content: str) -> list[dict[str, Any]]:
     or "media_control next". When the reply is only that and names a real tool,
     make it the call (same tools, same gates)."""
     j = re.fullmatch(r"\s*([a-z_]+)\s*(\{.*\})\s*", content, re.S)
-    if j and j.group(1) in {t["function"]["name"] for t in _tools()}:
+    if j and j.group(1) in {t["function"]["name"] for t in _all_tools()}:
         try:  # 'desktop_elements {"app":"Edge"}'
             json.loads(j.group(2))
         except ValueError:
@@ -1035,7 +1204,8 @@ def _bare_call(content: str) -> list[dict[str, Any]]:
         return [{"id": "text-call-0", "type": "function", "function": call}]
     m = _BARE_CALL.fullmatch(content)
     tool = m and next(
-        (t["function"] for t in _tools() if t["function"]["name"] == m.group(1)), None
+        (t["function"] for t in _all_tools() if t["function"]["name"] == m.group(1)),
+        None,
     )
     if not tool:
         return []
@@ -1073,6 +1243,12 @@ def _announce(d: dict[str, Any]) -> str:
 
 def _approved(conv: str, draft: dict[str, Any], last: str) -> str | None:
     """Handle a pending draft/action. Returns the reply, or None to continue normally."""
+    tool = draft.get("tool", "draft_email" if draft.get("kind") != "pc" else "")
+    approves = _YES.match(last) or (
+        draft.get("kind") == "pc" and _restates(last, draft.get("say", ""))
+    )
+    if approves and tool in _tools_off():
+        return _switched_off(tool)
     if draft.get("kind") == "pc":
         if _YES.match(last) or _restates(last, draft.get("say", "")):
             mod_name = draft.get("mod", "ultron.server.pc_control")
@@ -1680,6 +1856,33 @@ def _prefetch(conv: str, said: str, recent: str = "") -> str | None:
     return None
 
 
+# -- accessibility ----------------------------------------------------------------
+
+_ADHD_STYLE = (
+    " The user turned on ADHD mode. Put the answer or the very next action first, "
+    "with no preamble, in at most three short sentences unless they ask for more. "
+    "Break anything bigger into tiny steps, give only the first one, then ask if "
+    "they want the next. Ask one question at a time. Plain words, no lists inside "
+    "lists. When a task is done, say so in a few words. If they change the subject, "
+    "answer, then remind them in one line what they were doing. Be warm; never "
+    "scold or hint that they should have remembered."
+)
+
+
+def _accessibility_file() -> Any:
+    from ultron.core.paths import get_config_dir
+
+    return get_config_dir() / "accessibility.json"
+
+
+def _adhd_on() -> bool:
+    try:
+        data = json.loads(_accessibility_file().read_text(encoding="utf-8"))
+        return data.get("adhd") is True
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
 def reply_stream(conv: str, messages: list[dict[str, Any]]):
     """Answer the conversation, yielding text as it is generated."""
     for item in reply_events(conv, messages):
@@ -1744,7 +1947,8 @@ def reply_events(conv: str, messages: list[dict[str, Any]]):
     )
     guard = {
         "role": "system",
-        "content": f"{_guard_prompt()}{memory}{_self_awareness()}{_recent_steps()} Current local time: {datetime.now():%A %d %B %Y, %I:%M %p}.",
+        "content": f"{_guard_prompt()}{memory}{_self_awareness()}{_recent_steps()} Current local time: {datetime.now():%A %d %B %Y, %I:%M %p}."
+        + (_ADHD_STYLE if _adhd_on() else ""),
     }
     said_before = [
         m["content"]
@@ -1859,7 +2063,7 @@ def reply_events(conv: str, messages: list[dict[str, Any]]):
                 and not (
                     word
                     and "_" in word.group()
-                    and word.group() in {t["function"]["name"] for t in _tools()}
+                    and word.group() in {t["function"]["name"] for t in _all_tools()}
                 )
             ):
                 live = True
@@ -2140,7 +2344,8 @@ def ultron_reply_stream(req: _ReplyRequest, request: Request) -> StreamingRespon
             logger.warning("Ultron stream failed: %s", exc)
             if req.events:
                 yield event_frame({"type": "error"})
-            yield " Sorry, something went wrong there."
+            why = str(exc) if isinstance(exc, _NoBrain) else ""
+            yield f" {why or 'Sorry, something went wrong there.'}"
         finally:
             assistant_tools.remember_said(said)
 
@@ -2173,6 +2378,26 @@ def ultron_speak(req: _SpeakRequest, request: Request) -> Response:
     )
 
 
+class _Accessibility(BaseModel):
+    adhd: bool
+
+
+@ultron_router.get("/v1/ultron/accessibility")
+def ultron_accessibility(request: Request) -> dict[str, bool]:
+    _check(request)
+    return {"adhd": _adhd_on()}
+
+
+@ultron_router.post("/v1/ultron/accessibility")
+def ultron_set_accessibility(req: _Accessibility, request: Request) -> dict[str, bool]:
+    """One switch for every place Ultron talks: HUD, desktop voice and Telegram."""
+    _check(request, json_body=True)
+    path = _accessibility_file()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"adhd": req.adhd}), encoding="utf-8")
+    return {"adhd": req.adhd}
+
+
 @ultron_router.get("/v1/ultron/actions")
 def ultron_actions(request: Request, limit: int = 100) -> dict[str, Any]:
     _check(request)
@@ -2196,6 +2421,51 @@ def ultron_vision(request: Request, on: bool, mini: bool = False) -> dict[str, A
     _check(request)
     _VISION.update(on=on, mini=on and mini)
     return {"on": _VISION["on"], "mini": _VISION["mini"]}
+
+
+class _ToolSwitch(BaseModel):
+    name: str
+    on: bool
+
+
+@ultron_router.get("/v1/ultron/tools")
+def ultron_tools(request: Request) -> list[dict[str, Any]]:
+    """Every tool, with its group and whether it is on, for the HUD's tool menu."""
+    _check(request)
+    off = _tools_off()
+    groups = {
+        t["function"]["name"]: m.__name__.rsplit(".", 1)[-1]
+        for m in _modules()
+        for t in m.TOOLS
+    }
+    return [
+        {
+            "name": (name := t["function"]["name"]),
+            "description": t["function"].get("description", ""),
+            "group": groups.get(name, "assistant"),
+            "on": name not in off,
+        }
+        for t in _all_tools()
+    ]
+
+
+@ultron_router.post("/v1/ultron/tools")
+def ultron_tool_switch(req: _ToolSwitch, request: Request) -> dict[str, bool]:
+    """Switch one tool on or off. With the owner lock on, only the owner may."""
+    _check(request, json_body=True)
+    from ultron import owner_lock
+
+    if owner_lock.locked() and not owner_lock.owner_ok.get():
+        raise HTTPException(status_code=403, detail="Owner lock is on")
+    if req.name not in {t["function"]["name"] for t in _all_tools()}:
+        raise HTTPException(status_code=404, detail="Unknown tool")
+    with _TOOLS_LOCK:
+        off = _tools_off()
+        off.discard(req.name) if req.on else off.add(req.name)
+        path = _tools_off_file()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(sorted(off)), encoding="utf-8")
+    return {"on": req.on}
 
 
 @ultron_router.post("/v1/ultron/pilot")

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cameraCommand, isBlack, withImage } from './phone';
+import { cameraCommand, isBlack, shownLook, withImage } from './phone';
 
 describe('cameraCommand', () => {
   it.each([
@@ -42,4 +42,11 @@ const px = (...rgb: number[]) => new Uint8ClampedArray([5, 4, 6, 255, ...rgb, 25
 it('knows a camera that is still black from a dark scene', () => {
   expect(isBlack(px(0, 0, 0))).toBe(true);
   expect(isBlack(px(40, 22, 12))).toBe(false); // dark wood
+});
+
+it('draws the orb until the humanoid can be seen, and in the camera view', () => {
+  expect(shownLook('humanoid', false, false)).toBe('orb');
+  expect(shownLook('humanoid', true, false)).toBe('humanoid');
+  expect(shownLook('humanoid', true, true)).toBe('orb');
+  expect(shownLook('orb', true, false)).toBe('orb');
 });

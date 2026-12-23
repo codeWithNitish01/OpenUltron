@@ -14,9 +14,12 @@ from __future__ import annotations
 import os
 import re
 import shutil
+import stat
 import sys
+import tempfile
 import time
 import webbrowser
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote_plus, urlparse
@@ -249,23 +252,58 @@ def _match_processes(name: str) -> list[psutil.Process]:
     return procs
 
 
-def _dir_size(path: Path, older_than: float) -> tuple[int, int]:
-    size = count = 0
-    for root, _dirs, files in os.walk(path):
-        for f in files:
+def _iter_old_regular_files(
+    temp_dir: Path, older_than: float
+) -> Iterator[tuple[Path, os.stat_result]]:
+    """Yield old regular files, skipping hidden entries at the temp root."""
+    for root, dirs, files in os.walk(temp_dir):
+        at_temp_root = Path(root) == temp_dir
+        if at_temp_root:
+            # Hidden temp-root entries can be live sockets, locks, or directories.
+            dirs[:] = [name for name in dirs if not name.startswith(".")]
+
+        for name in files:
+            if at_temp_root and name.startswith("."):
+                continue
+
+            path = Path(root) / name
             try:
-                st = os.stat(os.path.join(root, f))
-                if st.st_mtime < older_than:
-                    size += st.st_size
-                    count += 1
+                info = os.lstat(path)
+                if stat.S_ISREG(info.st_mode) and info.st_mtime < older_than:
+                    yield path, info
             except OSError:
                 pass
+
+
+def _dir_size(path: Path, older_than: float) -> tuple[int, int]:
+    size = count = 0
+    for _file_path, info in _iter_old_regular_files(path, older_than):
+        size += info.st_size
+        count += 1
     return size, count
 
 
 def _temp_dirs() -> list[Path]:
-    dirs = [Path(os.environ.get("TEMP", "")), Path(r"C:\Windows\Temp")]
-    return [d for d in dict.fromkeys(dirs) if str(d) and d.exists()]
+    """Return existing platform temp directories for cleanup."""
+    if sys.platform == "win32":
+        candidates = [Path(temp) for temp in (os.environ.get("TEMP", ""),) if temp]
+        candidates.append(Path(r"C:\Windows\Temp"))
+    else:
+        candidates = [
+            Path(os.environ[key])
+            for key in ("TMPDIR", "TMP", "TEMP")
+            if os.environ.get(key)
+        ]
+        candidates.append(Path(tempfile.gettempdir()))
+        if sys.platform.startswith("linux"):
+            candidates.append(Path("/tmp"))
+
+    cwd = Path.cwd().resolve()
+    return [
+        d
+        for d in dict.fromkeys(candidates)
+        if str(d) and d.exists() and d.resolve() != cwd
+    ]
 
 
 _RUN_KEYS = [
@@ -478,17 +516,13 @@ def execute(action: str, args: dict[str, Any]) -> str:
         cutoff = time.time() - 86400
         freed = deleted = 0
         for d in _temp_dirs():
-            for root, _dirs, files in os.walk(d):
-                for f in files:
-                    path = os.path.join(root, f)
-                    try:
-                        st = os.stat(path)
-                        if st.st_mtime < cutoff:
-                            os.remove(path)
-                            freed += st.st_size
-                            deleted += 1
-                    except OSError:
-                        pass  # in use or protected: skip
+            for path, info in _iter_old_regular_files(d, cutoff):
+                try:
+                    os.remove(path)
+                    freed += info.st_size
+                    deleted += 1
+                except OSError:
+                    pass  # in use or protected: skip
         return f"Done. Deleted {deleted} temp files and freed about {freed / 2**20:.0f} MB. Files in use were skipped."
 
     if action == "set_startup":

@@ -228,3 +228,7 @@ export function isBlack(px: Uint8ClampedArray): boolean {
   for (let i = 0; i < px.length; i += 4) if (px[i] + px[i + 1] + px[i + 2] > 36) return false;
   return true;
 }
+
+/** What the phone draws: the humanoid only once it can be seen, and never over the camera's buttons. */
+export const shownLook = (look: 'orb' | 'humanoid', ready: boolean, camera: boolean): 'orb' | 'humanoid' =>
+  look === 'humanoid' && ready && !camera ? 'humanoid' : 'orb';

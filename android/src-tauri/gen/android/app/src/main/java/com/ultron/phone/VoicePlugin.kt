@@ -4,6 +4,8 @@ import android.Manifest
 import android.app.Activity
 import android.content.Intent
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
@@ -59,6 +61,8 @@ class QrArgs {
 )
 class VoicePlugin(private val activity: Activity) : Plugin(activity) {
     private var recognizer: SpeechRecognizer? = null
+    private var pending: Invoke? = null // the listen call still waiting for a sentence
+    private var disconnects = 0 // error 11s in a row, without a sentence in between
     private var tts: TextToSpeech? = null
     private var ttsReady = false
     private val speaking = ConcurrentHashMap<String, Invoke>()
@@ -98,44 +102,76 @@ class VoicePlugin(private val activity: Activity) : Plugin(activity) {
                 invoke.reject("This phone has no speech recognizer")
                 return@runOnUiThread
             }
-            recognizer?.destroy()
-            val r = SpeechRecognizer.createSpeechRecognizer(activity)
-            recognizer = r
-            var answered = false
-            fun heard(text: String) {
-                if (answered) return
-                answered = true
-                val out = JSObject()
-                out.put("text", text)
-                invoke.resolve(out)
+            if (pending != null) {
+                recognizer?.cancel()
+                answer(pending, "") // a newer listen replaces it
             }
-            r.setRecognitionListener(object : RecognitionListener {
-                override fun onResults(results: Bundle) {
-                    heard(results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull() ?: "")
-                }
-                override fun onError(error: Int) {
-                    if (answered) return
-                    when (error) {
-                        // silence, nothing matched, or cut off by stop: just listen again
-                        SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT,
-                        SpeechRecognizer.ERROR_CLIENT, SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> heard("")
-                        else -> { answered = true; invoke.reject("Speech recognizer error $error") }
-                    }
-                }
-                override fun onReadyForSpeech(params: Bundle?) {}
-                override fun onBeginningOfSpeech() {}
-                override fun onRmsChanged(rmsdB: Float) {}
-                override fun onBufferReceived(buffer: ByteArray?) {}
-                override fun onEndOfSpeech() {}
-                override fun onPartialResults(partialResults: Bundle?) {}
-                override fun onEvent(eventType: Int, params: Bundle?) {}
-            })
-            r.startListening(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE, args.lang)
-                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
-            })
+            pending = invoke
+            begin(invoke, args.lang)
         }
+    }
+
+    /** Resolve a waiting listen once with what was heard ("" means listen again). */
+    private fun answer(invoke: Invoke?, text: String) {
+        if (invoke == null || pending !== invoke) return
+        pending = null
+        disconnects = 0
+        val out = JSObject()
+        out.put("text", text)
+        invoke.resolve(out)
+    }
+
+    private fun fail(invoke: Invoke, error: Int) {
+        if (pending !== invoke) return
+        pending = null
+        invoke.reject(if (error == SpeechRecognizer.ERROR_SERVER_DISCONNECTED) "Your phone's speech service isn't answering. Tap the core to try again." else "Speech recognizer error $error")
+    }
+
+    // One recognizer, reused. Destroying and re-binding it for every sentence makes some
+    // phones' recognition service drop the connection: error 11, ERROR_SERVER_DISCONNECTED.
+    private fun begin(invoke: Invoke, lang: String) {
+        if (pending !== invoke) return // stopped or replaced while waiting to retry
+        val r = recognizer ?: SpeechRecognizer.createSpeechRecognizer(activity).also { recognizer = it }
+        r.setRecognitionListener(object : RecognitionListener {
+            override fun onResults(results: Bundle) {
+                answer(invoke, results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull() ?: "")
+            }
+            override fun onError(error: Int) {
+                // A dropped recognizer may send more errors after its first: those are not about the new one.
+                if (pending !== invoke || recognizer !== r) return
+                when (error) {
+                    // silence, nothing matched, or cut off by stop: just listen again
+                    SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT,
+                    SpeechRecognizer.ERROR_CLIENT, SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> answer(invoke, "")
+                    // The recognition service went away (seen on an Honor and a Pixel 11, also while
+                    // nobody speaks): start over with a fresh one, a few times, slower each time: a new
+                    // connection made while the old one still closes is dropped with it.
+                    SpeechRecognizer.ERROR_SERVER_DISCONNECTED -> {
+                        recognizer?.destroy()
+                        recognizer = null
+                        if (++disconnects <= 3) {
+                            Handler(Looper.getMainLooper()).postDelayed({ begin(invoke, lang) }, 1_000L * disconnects)
+                        } else {
+                            disconnects = 0
+                            fail(invoke, error)
+                        }
+                    }
+                    else -> fail(invoke, error)
+                }
+            }
+            override fun onReadyForSpeech(params: Bundle?) {}
+            override fun onBeginningOfSpeech() {}
+            override fun onRmsChanged(rmsdB: Float) {}
+            override fun onBufferReceived(buffer: ByteArray?) {}
+            override fun onEndOfSpeech() {}
+            override fun onPartialResults(partialResults: Bundle?) {}
+            override fun onEvent(eventType: Int, params: Bundle?) {}
+        })
+        r.startListening(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, lang)
+            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
+        })
     }
 
     @Command
@@ -154,7 +190,10 @@ class VoicePlugin(private val activity: Activity) : Plugin(activity) {
 
     @Command
     fun stop(invoke: Invoke) {
-        activity.runOnUiThread { recognizer?.cancel() }
+        activity.runOnUiThread {
+            recognizer?.cancel()
+            answer(pending, "") // the page stops waiting too
+        }
         tts?.stop()
         speaking.values.forEach { it.resolve() }
         speaking.clear()

@@ -264,3 +264,75 @@ def test_a_non_streamed_request_offers_the_tools(monkeypatch):
     monkeypatch.setattr(b.httpx, "post", post)
     b._chat([], True)
     assert sent["tools"] == []
+
+
+GOOGLE_HOST = "generativelanguage.googleapis.com"
+
+
+def _no_local(messages):
+    raise httpx.ConnectError("no local model")
+    yield  # a generator, like the real one
+
+
+def _run(**kw):
+    return list(b._chat_stream([], model=b.CLOUD_MODEL, **kw))
+
+
+def test_all_busy_and_no_local_model_asks_them_all_again(monkeypatch):
+    asked, slept = [], []
+
+    def stream(method, url, **kw):
+        asked.append(url)
+        return _Stream(503, [])
+
+    monkeypatch.setattr(b.httpx, "stream", stream)
+    monkeypatch.setattr(b, "_local_stream", _no_local)
+    monkeypatch.setattr(b.time, "sleep", slept.append)
+    with pytest.raises(b._NoBrain, match="overloaded"):
+        _run()
+    assert len(asked) == 9 and slept == [1, 2]  # cool-downs don't stop the retry
+
+
+def test_all_cooling_down_and_no_local_model_asks_anyway(monkeypatch):
+    for name in ("claude", "gemini", "nvidia"):
+        provider_chain._block(name, 3600, "test")
+    monkeypatch.setattr(b, "_local_stream", _no_local)
+    monkeypatch.setattr(
+        b.httpx,
+        "stream",
+        lambda *a, **k: _Stream(200, [_chunk("back"), "data: [DONE]"]),
+    )
+    assert _run() == ["back"]
+
+
+def test_only_google_gets_geminis_signature(monkeypatch):
+    signed = {"google": {"thought_signature": "abc"}}
+    call = {"id": "1", "type": "function", "extra_content": signed}
+    talk = [{"role": "assistant", "tool_calls": [call]}]
+    sent = {}
+
+    def stream(method, url, json=None, **kw):
+        sent[httpx.URL(url).host] = json["messages"][0]["tool_calls"][0]
+        if GOOGLE_HOST in url:
+            return _Stream(200, [_chunk("ok"), "data: [DONE]"])
+        return _Stream(503, [])
+
+    monkeypatch.setattr(b.httpx, "stream", stream)
+    assert list(b._chat_stream(talk, model=b.CLOUD_MODEL)) == ["ok"]
+    assert "extra_content" not in sent["api.anthropic.com"]
+    assert sent[GOOGLE_HOST]["extra_content"] == signed
+
+
+def test_a_streamed_quota_answer_blocks_the_whole_provider(monkeypatch):
+    def handler(request):
+        if request.url.host == "api.anthropic.com":
+            return httpx.Response(429, stream=httpx.ByteStream(b"daily limit"))
+        return httpx.Response(200, text=_chunk("ok") + "\n\ndata: [DONE]\n")
+
+    def stream(method, url, timeout=None, **kw):
+        client = httpx.Client(transport=httpx.MockTransport(handler))
+        return client.stream(method, url, **kw)
+
+    monkeypatch.setattr(b.httpx, "stream", stream)
+    assert _run() == ["ok"]
+    assert "claude" in provider_chain._blocked
