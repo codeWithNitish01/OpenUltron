@@ -1787,6 +1787,8 @@ def reply_events(conv: str, messages: list[dict[str, Any]]):
         yield from _reply_events(conv, messages)
     finally:
         try:
+            if isinstance(said, str):  # vision mode's camera notes aren't theirs
+                said = said.split("\n\n[Vision mode is on:")[0]
             forgetting = re.search(
                 rf"\b({languages.phrases('forget')})\b", str(said), re.I
             )

@@ -111,3 +111,17 @@ def test_every_forget_word_keeps_the_request_out(said, tmp_path, monkeypatch):
 
     with cm._db() as con:
         assert con.execute("SELECT text FROM turns").fetchall() == []
+
+
+def test_the_camera_description_is_not_kept(monkeypatch):
+    from ultron.server import ultron_brain, vision_mode
+
+    kept = []
+    monkeypatch.setattr(ultron_brain, "_reply_events", lambda conv, messages: iter(()))
+    monkeypatch.setattr(
+        ultron_brain.conversation_memory, "summarize_finished", lambda chat: None
+    )
+    monkeypatch.setattr(ultron_brain.conversation_memory, "record", kept.append)
+    messages = [{"role": "user", "content": "what is this"}]
+    list(ultron_brain.reply_events("c", vision_mode.with_view(messages, "a mug")))
+    assert kept == ["what is this"]
