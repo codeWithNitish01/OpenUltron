@@ -1648,6 +1648,33 @@ def _prefetch(conv: str, said: str, recent: str = "") -> str | None:
     return None
 
 
+# -- accessibility ----------------------------------------------------------------
+
+_ADHD_STYLE = (
+    " The user turned on ADHD mode. Put the answer or the very next action first, "
+    "with no preamble, in at most three short sentences unless they ask for more. "
+    "Break anything bigger into tiny steps, give only the first one, then ask if "
+    "they want the next. Ask one question at a time. Plain words, no lists inside "
+    "lists. When a task is done, say so in a few words. If they change the subject, "
+    "answer, then remind them in one line what they were doing. Be warm; never "
+    "scold or hint that they should have remembered."
+)
+
+
+def _accessibility_file() -> Any:
+    from ultron.core.paths import get_config_dir
+
+    return get_config_dir() / "accessibility.json"
+
+
+def _adhd_on() -> bool:
+    try:
+        data = json.loads(_accessibility_file().read_text(encoding="utf-8"))
+        return data.get("adhd") is True
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
 def reply_stream(conv: str, messages: list[dict[str, Any]]):
     """Answer the conversation, yielding text as it is generated."""
     for item in reply_events(conv, messages):
@@ -1712,7 +1739,8 @@ def reply_events(conv: str, messages: list[dict[str, Any]]):
     )
     guard = {
         "role": "system",
-        "content": f"{_guard_prompt()}{memory}{_self_awareness()}{_recent_steps()} Current local time: {datetime.now():%A %d %B %Y, %I:%M %p}.",
+        "content": f"{_guard_prompt()}{memory}{_self_awareness()}{_recent_steps()} Current local time: {datetime.now():%A %d %B %Y, %I:%M %p}."
+        + (_ADHD_STYLE if _adhd_on() else ""),
     }
     said_before = [
         m["content"]
@@ -2139,6 +2167,26 @@ def ultron_speak(req: _SpeakRequest, request: Request) -> Response:
         media_type="audio/wav",
         headers={"Cache-Control": "no-store"},
     )
+
+
+class _Accessibility(BaseModel):
+    adhd: bool
+
+
+@ultron_router.get("/v1/ultron/accessibility")
+def ultron_accessibility(request: Request) -> dict[str, bool]:
+    _check(request)
+    return {"adhd": _adhd_on()}
+
+
+@ultron_router.post("/v1/ultron/accessibility")
+def ultron_set_accessibility(req: _Accessibility, request: Request) -> dict[str, bool]:
+    """One switch for every place Ultron talks: HUD, desktop voice and Telegram."""
+    _check(request, json_body=True)
+    path = _accessibility_file()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"adhd": req.adhd}), encoding="utf-8")
+    return {"adhd": req.adhd}
 
 
 @ultron_router.get("/v1/ultron/actions")

@@ -441,6 +441,25 @@ export function UltronPage() {
   };
   // Owner lock: when on, only this window can change or restart Ultron.
   const [locked, setLocked] = useState(() => !!localStorage.getItem('ultron.owner'));
+  // Kept on the PC, so it also applies to the desktop voice and Telegram. null: no PC to ask.
+  const [adhd, setAdhd] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (!showSettings) return;
+    fetch(hub() + '/v1/ultron/accessibility', { headers: authHeaders() })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => setAdhd(d ? !!d.adhd : null))
+      .catch(() => setAdhd(null));
+  }, [showSettings]);
+  const toggleAdhd = (on: boolean) => {
+    setAdhd(on);
+    fetch(hub() + '/v1/ultron/accessibility', {
+      method: 'POST',
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ adhd: on }),
+    })
+      .then((r) => r.ok || setAdhd(!on))
+      .catch(() => setAdhd(!on));
+  };
   const toggleOwner = useCallback((on: boolean) => {
     if (on) {
       void fetch(hub() + '/v1/ultron/owner', { method: 'POST', headers: authHeaders() })
@@ -2148,6 +2167,16 @@ export function UltronPage() {
                 onSetup={() => setSetup('start')}
                 onForget={() => (forgetPcKeys(), savePhoneLink({ ...phoneLink, address: '', key: '', standalone: true, paid: '' }))} />
             )}
+            {adhd !== null && (
+              <fieldset>
+                <legend>Accessibility</legend>
+                <label className="jv-check">
+                  <input type="checkbox" checked={adhd} onChange={(e) => toggleAdhd(e.target.checked)} />
+                  ADHD mode (short answers, the next step first, one step at a time)
+                </label>
+              </fieldset>
+            )}
+
             <fieldset>
               <legend>Theme</legend>
               <div className="jv-swatches">
