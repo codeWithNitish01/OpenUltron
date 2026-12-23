@@ -442,7 +442,7 @@ def test_a_dash_clears_a_saved_value(home):
 def test_a_number_out_of_range_is_asked_again():
     values, ask = run("99", "1", "", "", *OLLAMA_OK, "n", "")
     assert values["ULTRON_PROVIDER"] == "nvidia"
-    assert sum(q.startswith("Choose 1-10") for q in ask.asked) == 2
+    assert sum(q.startswith("Choose 1-11") for q in ask.asked) == 2
 
 
 def test_a_key_that_cant_be_checked_is_saved_anyway(monkeypatch):
