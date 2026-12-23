@@ -4,6 +4,8 @@ A screenshot can go to a cloud vision model. Windows that match
 ``ULTRON_SCREEN_HIDE`` (comma separated, matched in the program name and the
 title) and every password box Windows reports are painted over first. A web page
 or app that does not report its password box is not covered by the second rule.
+A window that does not answer in time is painted over as a whole: it might be
+showing one.
 """
 
 from __future__ import annotations
@@ -12,12 +14,17 @@ import ctypes
 import ctypes.wintypes as w
 import os
 import sys
+import threading
+import time
 from typing import Any
 
 import psutil
 
 Rect = tuple[int, int, int, int]
 _DEFAULT_HIDE = "keepass,bitwarden,1password,.env"
+_SEARCH_LIMIT = 1.0  # seconds for all windows together; they are asked in parallel
+# searches still running from an earlier screenshot: don't pile more on a stuck app
+_stuck: dict[int, threading.Thread] = {}
 
 
 def hidden_names() -> list[str]:
@@ -32,7 +39,12 @@ def _windows() -> list[tuple[int, str, str, Rect]]:
 
     @ctypes.WINFUNCTYPE(w.BOOL, w.HWND, w.LPARAM)
     def each(hwnd: int, _lp: int) -> bool:
-        if user32.IsWindowVisible(hwnd) and not user32.IsIconic(hwnd):
+        cloaked = ctypes.c_int(0)  # "visible" but not drawn: a suspended Store app
+        ctypes.windll.dwmapi.DwmGetWindowAttribute(
+            w.HWND(hwnd), 14, ctypes.byref(cloaked), ctypes.sizeof(cloaked)
+        )
+        shown = user32.IsWindowVisible(hwnd) and not user32.IsIconic(hwnd)
+        if shown and not cloaked.value:
             title = ctypes.create_unicode_buffer(300)
             user32.GetWindowTextW(hwnd, title, 300)
             if title.value:
@@ -69,8 +81,36 @@ def _password_boxes(hwnd: int) -> list[Rect]:
         return rects
 
 
+def _search(windows: list[tuple[int, Rect]]) -> list[Rect]:
+    """The password boxes of each window; the whole window if it can't say in time."""
+    found: dict[int, list[Rect]] = {}
+
+    def ask(hwnd: int) -> None:
+        try:
+            found[hwnd] = _password_boxes(hwnd)
+        except Exception:  # elevated, closing: no answer, so the window is painted
+            pass
+
+    started: dict[int, threading.Thread] = {}
+    for hwnd, _ in windows:
+        earlier = _stuck.get(hwnd)
+        if earlier is None or not earlier.is_alive():
+            _stuck.pop(hwnd, None)
+            started[hwnd] = threading.Thread(target=ask, args=(hwnd,), daemon=True)
+            started[hwnd].start()
+    deadline = time.monotonic() + _SEARCH_LIMIT
+    for hwnd, thread in started.items():
+        thread.join(max(deadline - time.monotonic(), 0))
+        if thread.is_alive():
+            _stuck[hwnd] = thread
+    rects: list[Rect] = []
+    for hwnd, rect in windows:
+        rects += found[hwnd] if hwnd in found else [rect]
+    return rects
+
+
 def _private_rects(box: Rect) -> list[Rect]:
-    names, rects = hidden_names(), []
+    names, rects, ask = hidden_names(), [], []
     for hwnd, program, title, rect in _windows():
         if rect[2] <= box[0] or rect[0] >= box[2]:
             continue
@@ -81,11 +121,8 @@ def _private_rects(box: Rect) -> list[Rect]:
             # ponytail: the whole rectangle, even where another window covers it
             rects.append(rect)
             continue
-        try:
-            rects += _password_boxes(hwnd)
-        except Exception:  # a window that won't answer (elevated, closing)
-            continue
-    return rects
+        ask.append((hwnd, rect))
+    return rects + _search(ask)
 
 
 def cover(img: Any, left: int, top: int) -> Any:
