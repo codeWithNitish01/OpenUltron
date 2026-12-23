@@ -3,10 +3,16 @@
   "name": "Spanish",
   "native_name": "Español",
   "script": "",
-  "tts_voice": "es-ES-AlvaroNeural",
-  "send": "enviar|publicar|responder|comprar|pagar|pedido|transferir|compartir",
-  "delete": "eliminar|borrar|suprimir|instalar|desinstalar|formatear|cerrar sesión|reiniciar|apagar|permitir|aceptar",
-  "search": "buscar|búsqueda",
-  "password": "contraseña|clave",
-  "checked_by": ""
+  "tts_voice": "es-CO-GonzaloNeural",
+  "send": "enviar|reenviar|mandar|publicar|responder|comentar|compartir|comprar|compra ahora|finalizar compra|pagar|confirmar pago|realizar pago|pse|pedido|confirmar|finalizar|autorizar|transferir|transferencia|donar|contratar|firmar|suscribirse|suscribirme",
+  "delete": "eliminar|borrar|suprimir|quitar|vaciar|limpiar|descartar|anular|reemplazar|sobrescribir|no guardar|papelera|restablecer|desactivar|cancelar suscripci[oó]n|instalar|desinstalar|formatear|cerrar sesi[oó]n|reiniciar|apagar|permitir|aceptar",
+  "search": "buscar|b[uú]squeda|buscador",
+  "password": "contrase[ñn]a|clave|pin|cvv|cvc|token|c[oó]digo de seguridad|c[oó]digo de verificaci[oó]n|c[oó]digo de autenticaci[oó]n|n[uú]mero de tarjeta",
+  "yes": "¡?(s[ií]|s[ií],? (se[ñn]or|dale|claro|hazlo|h[aá]gale)|claro|claro que s[ií]|dale|listo|vale|adelante|de acuerdo|de una|por supuesto|correcto|confirm(o|ado)|hazlo|h[aá]g[aá]lo|h[aá]gale|env[ií][ae]l[oa]|m[aá]nd[ae]l[oa])(,? por favor)?",
+  "yes_and": "",
+  "no": "¡?(no|negativo|cancel(a|e|ar)|canc[eé]l[ae]l[oa]|det[eé]n(te|gase|lo)?|par[ae](?=[\\s.!,]*$)|esper[ae]|mejor no|todav[ií]a no|a[uú]n no|ni se te ocurra|d[eé]j[ae]lo( as[ií])?|olv[ií]d[ae]lo)",
+  "remember": "(?<!no )(recuerd[ae]|anot[ae]|apunt[ae]|memori[cz][ae]|tom[ae] nota|guard[ae] (esto|eso)|ten(ga)? en cuenta)|acu[eé]rd(ate|ese) (de )?que|no (te |se |se te |se le )?olvid(es|e) (de )?que",
+  "forget": "(?<!se me )(?<!se te )(?<!se le )olvid[aá]|olv[ií]d[ae]l[oa]s?|borr[aá]|b[oó]rr[ae]l[oa]s?|elimin[aá]|elim[ií]n[ae]l[oa]s?|(?<!no )(?<!no me )(?<!no lo )(?<!no la )(?<!no los )(?<!no las )(?<!no me lo )(?<!no me la )(?<!no se me )(?<!no se te )(olvide|borre|elimine)|(?<!no )(puedes?|podr[ií]as?) (olvidar|borrar|eliminar)",
+  "remind": "recu[eé]rd[ae]me|record[aá]me|acu[eé]rd[ae]me|recordarme|av[ií]s[ae]me|avisarme|despi[eé]rt[ae]me|despertarme|(?<!no )me (recuerdas?|acuerdas|avisas?|despiertas?)|(?<!no )(pon|ponga|ponme|p[oó]ngame|crea|cree|cr[eé][ae]me|programa|programe|activa|active|necesito|quiero) (una? |el |la |otr[oa] )?(alarma|recordatorio)|acu[eé]rd(ate|ese) de(?! que\\b)|no (te |se |se te |se me |se le )?olvid(es|e)(?! (de )?que\\b)|no me dej(es|e) olvidar",
+  "checked_by": "jhalaldev"
 }

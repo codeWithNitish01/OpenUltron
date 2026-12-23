@@ -38,7 +38,7 @@ def test_an_unchecked_pack_cannot_approve_anything(monkeypatch):
     assert languages.phrases("yes") == "ja"
 
 
-@pytest.mark.parametrize("word", ["ja", "oui", "sí", "да", "はい", "evet"])
+@pytest.mark.parametrize("word", ["ja", "oui", "да", "はい", "evet"])
 def test_unchecked_yes_words_do_not_approve(word):
     assert not ultron_brain._YES.match(word)
 

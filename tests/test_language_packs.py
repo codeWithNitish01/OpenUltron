@@ -8,22 +8,23 @@ from ultron import languages, ultron_voice
 from ultron.server import assistant_tools, ultron_brain
 
 
-def test_english_loads_first_and_hindi_after_it():
+def test_english_loads_first_and_checked_packs_after_it():
     checked = [c for c, p in languages.packs().items() if p["checked_by"]]
-    assert checked == ["en", "hi"] and list(languages.packs())[0] == "en"
+    assert checked == ["en", "es", "hi"] and list(languages.packs())[0] == "en"
 
 
 def test_the_confirmation_pattern_is_exactly_what_it_was_before_the_packs():
+    es = languages.get("es")
     old = (
         r"^\s*(yes|yeah|yep|yup|ok(ay)?|sure|send( it| now)?|go ahead|"
-        r"confirm(ed)?|do it|"
+        r"confirm(ed)?|do it|" + es["yes"] + "|"
         r"haan?|ha|ji|bhej( do|o)?|haan bhej( do)?)\b[\s.!,]*"
         r"((please|sir|ultron)[\s.!,]*){0,2}$"
     )
     assert ultron_brain._YES.pattern == old
     assert (
         ultron_brain._NO.pattern
-        == r"^\s*(no|nope|nah|cancel|stop|don'?t|mat|nahi|rehne do)\b"
+        == r"^\s*(no|nope|nah|cancel|stop|don'?t|" + es["no"] + r"|mat|nahi|rehne do)\b"
     )
     assert (
         ultron_brain._YES_AND.pattern

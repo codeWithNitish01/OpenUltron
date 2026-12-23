@@ -16,7 +16,7 @@ export const LANGUAGES: ReadonlyArray<{ tag: string; name: string; native: strin
   { tag: 'mr-IN', name: 'Marathi', native: 'मराठी' },
   { tag: 'pl-PL', name: 'Polish', native: 'Polski' },
   { tag: 'ru-RU', name: 'Russian', native: 'Русский' },
-  { tag: 'es-ES', name: 'Spanish', native: 'Español' },
+  { tag: 'es-CO', name: 'Spanish', native: 'Español' },
   { tag: 'ta-IN', name: 'Tamil', native: 'தமிழ்' },
   { tag: 'te-IN', name: 'Telugu', native: 'తెలుగు' },
   { tag: 'tr-TR', name: 'Turkish', native: 'Türkçe' },
