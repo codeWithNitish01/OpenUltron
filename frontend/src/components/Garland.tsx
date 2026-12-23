@@ -18,12 +18,31 @@ const BULBS = Array.from({ length: SWAGS * PER_SWAG }, (_, i) => {
 
 const WIRE = Array.from({ length: SWAGS }, (_, s) => `Q ${s * 100 + 50} 17 ${(s + 1) * 100} 1`).join(' ');
 
+// Clear of the title and the clock, on either side of the greeting.
+const STOCKINGS = [
+  { left: 32, body: '#c8202f', trim: '#f7f1ea' },
+  { left: 68, body: '#1f7a4a', trim: '#f7f1ea' },
+];
+
+function Stocking({ left, body, trim }: (typeof STOCKINGS)[number]) {
+  return (
+    <svg className="sock" viewBox="0 0 30 44" style={{ left: `${left}%` }}>
+      <path d="M11 0 V6" stroke="#3b4a44" fill="none" />
+      <path d="M5 9 H18 V27 Q18 31 22 32 L25 33 Q30 36 27 40 Q23 45 14 41 Q5 37 5 30 Z" fill={body} />
+      <path d="M14 41 Q5 37 5 30 Q11 30 14 41 Z" fill={trim} opacity=".85" />
+      <rect x="3" y="6" width="17" height="7" rx="3" fill={trim} />
+    </svg>
+  );
+}
+
 const CSS = `
 .jv-garland { position: fixed; inset: 0 0 auto 0; height: 56px; pointer-events: none; z-index: 5; }
 .jv-garland svg { position: absolute; inset: 0 0 auto 0; width: 100%; height: 44px; }
 .jv-garland i { position: absolute; width: 7px; height: 10px; margin-left: -3.5px;
   border-radius: 50% 50% 50% 50% / 40% 40% 60% 60%; background: var(--bulb); opacity: .55;
   box-shadow: 0 0 6px var(--bulb); animation: jv-signal 3.6s ease-out infinite; }
+.jv-garland svg.sock { inset: auto; top: 3px; width: 30px; height: 44px; margin-left: -11px; }
+@media (max-width: 1100px) { .jv-garland .sock { display: none; } }
 .jv-garland p { position: absolute; top: 24px; left: 50%; transform: translateX(-50%);
   margin: 0; color: #cfe8ff; white-space: nowrap; text-transform: uppercase; letter-spacing: .3em;
   font: 600 12px/1.6 "Cascadia Mono", Consolas, ui-monospace, monospace; }
@@ -52,6 +71,9 @@ export function Garland() {
             } as React.CSSProperties
           }
         />
+      ))}
+      {STOCKINGS.map((s) => (
+        <Stocking key={s.left} {...s} />
       ))}
       <p>{greeting()}</p>
     </div>

@@ -99,6 +99,17 @@ function Spruce({ x, h, w, dark, star }: { x: number; h: number; w: number; dark
   );
 }
 
+/** A candy cane standing in the snow: a white hook with red stripes. */
+function CandyCane({ x, h, lean }: { x: number; h: number; lean: number }) {
+  const hook = `M${x} 200 V${200 - h + 12} a12 12 0 0 1 24 0 v6`;
+  return (
+    <g transform={`rotate(${lean} ${x} 200)`} fill="none" strokeLinecap="round" strokeWidth="8">
+      <path d={hook} stroke="#fdf6f6" />
+      <path d={hook} stroke="#e8283c" strokeDasharray="7 9" strokeLinecap="butt" />
+    </g>
+  );
+}
+
 function Pines({ className }: { className: string }) {
   return (
     <svg className={`pines ${className}`} viewBox="0 0 250 200">
@@ -107,6 +118,8 @@ function Pines({ className }: { className: string }) {
       <Spruce x={60} h={178} w={112} star />
       <Spruce x={150} h={112} w={76} />
       <Spruce x={212} h={62} w={46} />
+      <CandyCane x={30} h={70} lean={-14} />
+      <CandyCane x={228} h={50} lean={16} />
     </svg>
   );
 }

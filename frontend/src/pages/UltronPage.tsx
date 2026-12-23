@@ -60,14 +60,15 @@ const HOLIDAY_ACCENTS = {
   pine: { label: 'Pine and gold', c: '#f2c35b', bg: '#04130d', deep: '#0c2a1e', text: '#f4efe2', muted: '#9fb8a9' },
   cranberry: { label: 'Cranberry and snow', c: '#ff5a6e', bg: '#160409', deep: '#2e0b14', text: '#fff3f3', muted: '#cfa4aa' },
   frost: { label: 'Frost night', c: '#9fd8ff', bg: '#050b1a', deep: '#0d1c38', text: '#eef6ff', muted: '#93a9c4' },
+  candy: { label: 'Candy cane', c: '#ff3347', bg: '#140507', deep: '#2b0a10', text: '#ffffff', muted: '#e3c3c7', two: true },
 } as const;
 type HolidayAccent = keyof typeof HOLIDAY_ACCENTS;
 type AnyAccent = Accent | HolidayAccent;
-function themeOf(k: AnyAccent): { c: string; vars?: Record<string, string> } {
+function themeOf(k: AnyAccent): { c: string; vars?: Record<string, string>; two?: boolean } {
   if (k in ACCENTS) return ACCENTS[k as Accent];
   const h = HOLIDAY_ACCENTS[k as HolidayAccent];
   if (!h || !isHoliday()) return ACCENTS.ultron;
-  return { c: h.c, vars: { '--bg': h.bg, '--deep': h.deep, '--text': h.text, '--muted': h.muted } };
+  return { c: h.c, vars: { '--bg': h.bg, '--deep': h.deep, '--text': h.text, '--muted': h.muted }, two: 'two' in h };
 }
 
 
@@ -1669,7 +1670,7 @@ export function UltronPage() {
 
   return (
     <div
-      className={`jv ${onPhone() ? 'jv-phone' : ''} jv-${phase} jv-look-${shown} ${vision && !onPhone() && visionFloat === 'none' ? 'jv-vision-full' : ''} ${vision && visionFloat === 'app' ? 'jv-vision-mini' : ''}`}
+      className={`jv ${theme.two ? 'jv-two ' : ''}${onPhone() ? 'jv-phone' : ''} jv-${phase} jv-look-${shown} ${vision && !onPhone() && visionFloat === 'none' ? 'jv-vision-full' : ''} ${vision && visionFloat === 'app' ? 'jv-vision-mini' : ''}`}
       style={{ '--acc': accent, ...theme.vars } as React.CSSProperties}
     >
       {isHoliday() && settings.snow && !vision && (
@@ -2810,4 +2811,10 @@ const CSS = `
   .jv-rings g,.jv-dots,.jv-dot{animation:none!important}
   .jv-scrim,.jv-drawer{animation:none}
 }
+/* candy cane: the second colour is white, striped where there is an edge to stripe */
+.jv-swatches button[aria-label='Candy cane']{background:repeating-linear-gradient(45deg,#ff3347 0 7px,#fff 7px 14px)}
+.jv-two .jv-bar{border:2px solid transparent;background:linear-gradient(var(--bg),var(--bg)) padding-box,repeating-linear-gradient(45deg,var(--acc) 0 10px,#fff 10px 20px) border-box}
+.jv-two .jv-brand{background:repeating-linear-gradient(45deg,var(--acc) 0 7px,#fff 7px 14px);-webkit-background-clip:text;background-clip:text;color:transparent;text-shadow:none}
+.jv-two .jv-panel h2,.jv-two .jv-status{color:#fff}
+.jv-two .jv-panel::after,.jv-two .jv-vis-pill:not(.jv-on),.jv-two .jv-icon{border-color:#fff}
 `;
