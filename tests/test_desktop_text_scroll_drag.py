@@ -205,10 +205,13 @@ def test_the_real_wheel_and_drag_let_go_of_the_button(monkeypatch):
 def test_picture_covers_other_monitors_and_needs_the_window_in_front(monkeypatch):
     from PIL import ImageGrab
 
+    from ultron.server import screen_privacy
+
     asked = {}
     monkeypatch.setattr(
         ImageGrab, "grab", lambda **k: asked.update(k) or NS(convert=lambda m: "img")
     )
+    monkeypatch.setattr(screen_privacy, "cover", lambda img, left, top: img)
     monkeypatch.setattr(d.time, "sleep", lambda s: None)
     virtual = {76: -1920, 77: 0, 78: 4480, 79: 1440}
     monkeypatch.setattr(d, "_user32", NS(GetSystemMetrics=virtual.get))

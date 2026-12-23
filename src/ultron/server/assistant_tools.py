@@ -443,7 +443,9 @@ def calendar_events(day: str | None = "today", days: int = 1) -> list[dict[str, 
 def read_screen(question: str) -> str:
     from PIL import ImageGrab
 
-    img = ImageGrab.grab()
+    from ultron.server import screen_privacy
+
+    img = screen_privacy.cover(ImageGrab.grab().convert("RGB"), 0, 0)
     # ponytail: 896 px reads ~5 s warm on a GTX 1650 (1280 px: ~9 s); first use adds model load time.
     img.thumbnail((896, 896))
     buf = io.BytesIO()

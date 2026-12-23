@@ -886,6 +886,8 @@ def _picture(win: Any) -> tuple[Any, tuple[int, int, int, int]] | None:
     """The window as it shows on any monitor, and where that is on the desktop."""
     from PIL import ImageGrab
 
+    from ultron.server import screen_privacy
+
     r = win.BoundingRectangle
     x, y, width, height = (_user32.GetSystemMetrics(i) for i in (76, 77, 78, 79))
     box = (
@@ -900,7 +902,8 @@ def _picture(win: Any) -> tuple[Any, tuple[int, int, int, int]] | None:
     CURSOR["hidden"] = True  # Pilot's cursor must not be in the picture
     time.sleep(0.3)
     try:
-        return ImageGrab.grab(bbox=box, all_screens=True).convert("RGB"), box
+        img = ImageGrab.grab(bbox=box, all_screens=True).convert("RGB")
+        return screen_privacy.cover(img, box[0], box[1]), box
     finally:
         CURSOR["hidden"] = False
 
