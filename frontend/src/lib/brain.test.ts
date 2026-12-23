@@ -144,6 +144,11 @@ it('Gemma gets the rules, the last lines of the talk, and the picture', () => {
   expect(a.turns.map((t) => t.text)).toEqual(['12', '13', '14', '15', '16', '17', '18', '19']);
 });
 
+it('Google Pilot only drives with the phone-tested Flash model', () => {
+  const pilot = routes({ ...link, google: GO }, {}, ask, 'data:image/jpeg;base64,x', false, {}, true);
+  expect(pilot.filter((r) => r.name === 'Google')).toMatchObject([{ body: { model: 'gemini-3.8-flash' } }]);
+});
+
 it('Google is asked directly, with a thinking level it accepts', () => {
   const [r] = routes({ ...link, google: GO }, {}, ask, 'data:image/jpeg;base64,x', false, { max_tokens: 300 });
   expect(r).toMatchObject({ name: 'Google', key: GO, body: { reasoning_effort: 'low', max_tokens: 2000 } });

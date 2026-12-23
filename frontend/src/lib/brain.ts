@@ -18,7 +18,7 @@ export type Route = { name: string; url: string; key: string; body: Record<strin
 
 // Checked 2026-12-21. The free ones are tried in this order. `sees`: the ones for pictures.
 // reasoning_effort none: answer now instead of thinking silently first.
-// `drives`: the ones that find their way around a phone for Pilot (tested 2026-12-22, except gemini-helium; the light ones tap at random).
+// `drives`: the ones that find their way around a phone for Pilot (tested 2026-12-22; the light ones tap at random).
 const CLOUDS: Record<Provider, { name: string; base: string; text: string[]; sees: string[]; drives?: string[]; more: object }> = {
   nvidia: {
     name: 'NVIDIA',
@@ -41,7 +41,7 @@ const CLOUDS: Record<Provider, { name: string; base: string; text: string[]; see
     base: 'https://generativelanguage.googleapis.com/v1beta/openai',
     text: ['gemini-3.5-flash-lite', 'gemini-helium'],
     sees: ['gemini-3.5-flash-lite', 'gemini-helium'],
-    drives: ['gemini-helium'],
+    drives: ['gemini-3.8-flash'],
     more: { reasoning_effort: 'low', max_tokens: 2000 }, // it can't stop thinking, and that counts as length
   },
   claude: {
