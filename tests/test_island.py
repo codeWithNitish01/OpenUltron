@@ -1,3 +1,6 @@
+import pytest
+
+
 def test_the_island_shows_the_answer_just_given():
     from ultron.island import short, view
 
@@ -37,6 +40,7 @@ def test_the_island_grows_out_of_its_circle_and_back():
 
 
 def test_render_draws_each_state_and_the_input_bar():
+    pytest.importorskip("PIL")  # not installed on CI
     from ultron import island
 
     for text, size, state in (
@@ -53,6 +57,7 @@ def test_render_draws_each_state_and_the_input_bar():
 
 
 def test_the_orb_moves_and_replaces_the_static_mark_when_loaded():
+    pytest.importorskip("PIL")  # not installed on CI
     from PIL import Image
 
     from ultron import island
@@ -78,6 +83,7 @@ def test_the_orb_moves_and_replaces_the_static_mark_when_loaded():
 
 
 def test_talking_shows_an_equalizer_that_moves():
+    pytest.importorskip("PIL")  # not installed on CI
     from ultron import island
 
     for state in ("hearing", "follow", "speaking"):
@@ -94,8 +100,8 @@ def test_talking_shows_an_equalizer_that_moves():
 
 
 def test_the_bars_follow_the_sound(monkeypatch):
+    pytest.importorskip("PIL")  # not installed on CI
     import numpy as np
-    import pytest
 
     from ultron import island
 
