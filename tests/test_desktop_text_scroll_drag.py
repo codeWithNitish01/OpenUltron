@@ -240,3 +240,18 @@ def test_scroll_needs_the_window_in_front(screen, monkeypatch):
 def test_nothing_is_typed_beside_a_password_control(screen):
     screen.items = [d._El("Password", "Edit", 5, 5, True)]
     assert "password" in d.run("desktop_type", {"text": "x"}, "")
+
+
+def test_a_drag_reads_the_window_once_and_once_more_after_a_yes(screen, monkeypatch):
+    reads = []
+
+    def read(win):
+        reads.append(1)
+        return screen.lines, -800, 0
+
+    monkeypatch.setattr(d, "_read", read)
+    screen.lines = [_line("Report"), _line("Bin", y=200)]
+    got = d.run("desktop_drag", {"source": "Report", "target": "Bin"}, "")
+    assert len(reads) == 1
+    d.execute(got["action"], got["args"])
+    assert len(reads) == 2 and screen.done

@@ -914,11 +914,13 @@ def _read(win: Any) -> tuple[list[list[list]] | None, int, int]:
     return screen_text.ocr(img), box[0], box[1]
 
 
-def _spot(win: Any, target: str, nth: Any = None, arg: str = "nth") -> Any:
+def _spot(
+    win: Any, target: str, nth: Any = None, arg: str = "nth", read: Any = None
+) -> Any:
     """Where to act for *target*: (x, y, what is written there). Anything that
     is not a tuple says why not, and goes back to the model as it is.
     Written words first (read on this PC), then the numbered picture."""
-    lines, left, top = _read(win)
+    lines, left, top = read or _read(win)
     lines = lines or []
     hits = screen_text.find(lines, target)
     if hits:
@@ -983,9 +985,9 @@ def _reads(written: str) -> str:
 
 def _ends(win: Any, args: dict[str, Any]) -> Any:
     """Both ends of a drag as a list, or why not."""
-    ends = []
+    ends, read = [], _read(win)  # one picture for both ends: reading takes 1-2 s
     for side in ("source", "target"):
-        spot = _spot(win, args[side], args.get(f"{side}_nth"), f"{side}_nth")
+        spot = _spot(win, args[side], args.get(f"{side}_nth"), f"{side}_nth", read)
         if not isinstance(spot, tuple):
             return spot
         ends.append(spot)
