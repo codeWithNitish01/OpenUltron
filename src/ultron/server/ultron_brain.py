@@ -814,6 +814,13 @@ def _chat_stream(  # -> Generator[str, None, dict]
                         },
                     )
                     fn = tc.get("function") or {}
+                    # Gemini requires the original signature on the tool-result turn.
+                    # It can arrive separately from the streamed arguments.
+                    extra = tc.get("extra_content") or {}
+                    if isinstance(extra, dict):
+                        google = extra.get("google")
+                        if isinstance(google, dict) and google.get("thought_signature"):
+                            slot["extra_content"] = extra
                     slot["id"] = tc.get("id") or slot["id"]
                     slot["function"]["name"] = (
                         slot["function"]["name"] or fn.get("name") or ""

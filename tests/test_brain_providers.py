@@ -73,6 +73,38 @@ def test_paid_providers_that_refuse_a_temperature_never_get_one(monkeypatch):
         assert sent["model"] and "temperature" not in sent
 
 
+def test_gemini_stream_preserves_signature_on_the_right_tool_call(monkeypatch):
+    import json
+
+    import pytest
+
+    extra = {"google": {"thought_signature": "opaque-test-signature"}}
+    parts = [
+        {"index": 0, "id": "a", "function": {"name": "get_weather", "arguments": "{"}},
+        {"index": 1, "id": "b", "function": {"name": "get_weather", "arguments": "{}"}},
+        {"index": 0, "extra_content": extra},
+        {"index": 0, "function": {"arguments": "}"}},
+    ]
+    lines = [
+        "data: " + json.dumps({"choices": [{"delta": {"tool_calls": [part]}}]})
+        for part in parts
+    ]
+    monkeypatch.setenv("ULTRON_PROVIDER", "gemini")
+    monkeypatch.setenv("GEMINI_API_KEY", "test")
+    with b.httpx.Client(
+        transport=b.httpx.MockTransport(
+            lambda request: b.httpx.Response(200, text="\n".join(lines))
+        )
+    ) as client:
+        monkeypatch.setattr(b.httpx, "stream", client.stream)
+        with pytest.raises(StopIteration) as end:
+            next(b._chat_stream([{"role": "user", "content": "Weather?"}]))
+    first, second = end.value.value["tool_calls"]
+    assert first["extra_content"] == extra
+    assert first["function"]["arguments"] == "{}"
+    assert "extra_content" not in second
+
+
 def test_gemini_helium_gets_little_thinking_and_room_to_answer(monkeypatch):
     sent = {}
 
