@@ -27,6 +27,7 @@ from urllib.parse import quote_plus, urlparse
 import psutil
 
 from ultron.core.utils import open_path
+from ultron.server import app_catalog
 
 _MAC = sys.platform == "darwin"
 
@@ -67,7 +68,7 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "open_app",
-            "description": "Open/launch an app on the user's PC by name (e.g. Chrome, Edge, Notepad, VS Code, Spotify, Calculator, File Explorer, Settings).",
+            "description": "Open an installed app by name (on Windows Store apps too), or on Windows a folder (Downloads, Documents, Desktop, Pictures, Videos) or a Settings page (ms-settings:display, ms-settings:bluetooth).",
             "parameters": {
                 "type": "object",
                 "properties": {"name": {"type": "string"}},
@@ -351,10 +352,8 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
     """Run a tool. Returns a result, or {"confirm": text, "action": ..., "args": ...}."""
     if name == "open_app":
         target = str(args.get("name", "")).strip()
-        # "the Edge browser", "Calculator app" -> "edge", "calculator"
-        key = re.sub(
-            r"^(the|my)\s+|\s+(browser|app|application|program)$", "", target.lower()
-        ).strip()
+        # "the Edge browser" -> "edge", "Hesap makinesi" -> "calculator"
+        key = app_catalog.spoken(target)
         # Already open? Bring it forward rather than start one more copy each time.
         if not re.search(r"\bnew\b|\banother\b", said, re.I) and (
             hwnd := _running(key)
@@ -366,21 +365,19 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
         if key in _ALIASES and not _MAC:  # the list holds Windows targets
             open_path(_ALIASES[key])  # a fixed allow-list target
             return f"Opened {target}."
+        windows = sys.platform == "win32"
+        if windows and (fixed := app_catalog.fixed_target(key)):
+            open_path(fixed)  # a known folder or Settings page
+            return f"Opened {target}."
         lnks = _start_menu_shortcuts()
-        hit = lnks.get(key)
-        if hit is None:
-            partial = [p for n, p in lnks.items() if key in n]
-            if _MAC:  # whole words first, then the shortest name: "codex" -> Codex, not CodexBar
-                partial.sort(
-                    key=lambda p: (
-                        not re.search(rf"\b{re.escape(key)}\b", p.stem.lower()),
-                        len(p.stem),
-                    )
-                )
-            hit = partial[0] if partial else None
-        if hit:
+        if name_found := app_catalog.match(key, list(lnks)):
+            hit = lnks[name_found]
             open_path(str(hit))  # noqa: S606 -- a Start Menu shortcut / installed app
             return f"Opened {hit.stem}."
+        apps = app_catalog.start_apps() if windows else {}  # Store apps: no shortcut
+        if name_found := app_catalog.match(key, list(apps)):
+            app_catalog.open_start_app(apps[name_found])
+            return f"Opened {name_found}."
         return f"I couldn't find an app called {target} on this PC."
 
     if name == "open_website":

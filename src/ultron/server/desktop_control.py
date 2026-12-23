@@ -459,7 +459,10 @@ def _window(app: str) -> Any:
     """Top-level window for *app* (process or title match), or the active one."""
     import uiautomation as auto
 
-    want = (app or "").lower().strip().removesuffix(".exe")
+    from ultron.server import app_catalog
+
+    # "Not Defteri" is the window titled Notepad.
+    want = app_catalog.spoken((app or "").strip()).removesuffix(".exe")
     if not want or want in {"active", "current", "this"}:
         return auto.ControlFromHandle(_front())
     if want in {"edge", "microsoft edge"}:
