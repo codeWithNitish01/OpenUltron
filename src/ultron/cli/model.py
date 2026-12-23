@@ -718,3 +718,58 @@ def convert(
             border_style="green",
         )
     )
+
+
+def _ollama_models(url: str) -> list[tuple[str, float, bool]] | None:
+    """(name, GB, can call tools) of each downloaded model, or None if Ollama is
+    not running. Asks over HTTP: the ``ollama`` command would start the app."""
+    import httpx
+
+    try:
+        tags = httpx.get(f"{url}/api/tags", timeout=3).json()["models"]
+        found = []
+        for tag in tags:
+            size = tag.get("size", 0) / 1e9
+            if size < 0.3:  # a cloud model's stub, not something that runs here
+                continue
+            shown = httpx.post(
+                f"{url}/api/show", json={"model": tag["name"]}, timeout=10
+            ).json()
+            found.append((tag["name"], size, "tools" in shown.get("capabilities", [])))
+        return found
+    except (httpx.HTTPError, KeyError, ValueError):
+        return None
+
+
+@model.command("recommend")
+def recommend() -> None:
+    """Suggest a local Ollama model for this PC. Downloads nothing."""
+    from ultron.core.config import (
+        _available_memory_gb,
+        detect_hardware,
+        recommend_model,
+    )
+
+    console = Console()
+    hw = detect_hardware()
+    gpu = f"{hw.gpu.name}, {hw.gpu.vram_gb:.0f} GB" if hw.gpu else "no GPU found"
+    console.print(f"This PC: {hw.ram_gb:.0f} GB RAM, {gpu}")
+    budget = _available_memory_gb(hw)
+    if hw.gpu:  # ponytail: total VRAM, not free; ask nvidia-smi if picks run out
+        console.print("Judged against the whole GPU: speech recognition uses some too.")
+    host = os.environ.get("OLLAMA_HOST", "http://localhost:11434").rstrip("/")
+    installed = _ollama_models(host if "://" in host else f"http://{host}")
+    if installed is None:
+        console.print("Ollama is not running, so installed models were not checked.")
+    # weights plus working memory: about a fifth more than the file
+    fits = [m for m in installed or [] if m[2] and m[1] * 1.2 <= budget]
+    if fits:
+        name, size, _ = max(fits, key=lambda m: m[1])
+        console.print(f"Use [bold]{name}[/bold] ({size:.1f} GB, already downloaded).")
+    else:
+        name = recommend_model(hw, "ollama")
+        if not name:
+            console.print("Not enough memory for a local model: use a cloud model.")
+            return
+        console.print(f"Use [bold]{name}[/bold]. Download it with: ollama pull {name}")
+    console.print(f"Then set OMNIROUTE_LOCAL_FALLBACK={name} in cloud-keys.env.")
