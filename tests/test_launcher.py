@@ -31,6 +31,14 @@ def test_unknown_provider_warns():
     assert not launcher.check_ai({"ULTRON_PROVIDER": "nope"})[0].ok
 
 
+def test_a_list_of_providers_is_checked_name_by_name():
+    found = launcher.check_ai(
+        {"ULTRON_PROVIDER": "nvidia, gemini", "NVIDIA_API_KEY": "k"}
+    )
+    assert [c.ok for c in found] == [True, True, False]
+    assert "GEMINI_API_KEY" in found[-1].text
+
+
 def test_no_provider_and_no_omniroute_means_local_only(monkeypatch):
     monkeypatch.setattr(first_run, "omniroute_installed", lambda: False)
     (check,) = launcher.check_ai({})

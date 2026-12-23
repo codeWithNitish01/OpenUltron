@@ -62,20 +62,32 @@ def say(text: str = "") -> None:
 
 def check_ai(keys: dict[str, str]) -> list[Check]:
     """Is there an AI to answer with?"""
-    provider = keys.get("ULTRON_PROVIDER", "").strip().lower()
+    value = keys.get("ULTRON_PROVIDER", "")
+    # one name, or several tried in order ("claude,gemini")
+    names = [n for n in value.lower().replace(" ", "").split(",") if n]
     table = first_run.providers()
     setup = f"run: {first_run.SETUP_HINT}"
-    if provider:
-        if provider not in table:
-            return [Check(False, f"Unknown ULTRON_PROVIDER '{provider}'", setup)]
-        _, key_name, _ = table[provider]
-        found = [Check(True, f"AI: {provider}")]
-        if not keys.get(key_name):
-            found.append(
-                Check(False, f"{key_name} is empty: cloud answers will fail", setup)
-            )
-        if provider == "custom" and not keys.get("ULTRON_API_BASE"):
-            found.append(Check(False, "ULTRON_API_BASE is empty for 'custom'", setup))
+    if names:
+        found = []
+        for provider in dict.fromkeys(names):
+            if provider not in table:
+                found.append(
+                    Check(False, f"Unknown ULTRON_PROVIDER '{provider}'", setup)
+                )
+                continue
+            _, key_name, _ = table[provider]
+            found.append(Check(True, f"AI: {provider}"))
+            if not keys.get(key_name):
+                effect = (
+                    "this provider is skipped"
+                    if len(names) > 1
+                    else "cloud answers will fail"
+                )
+                found.append(Check(False, f"{key_name} is empty: {effect}", setup))
+            if provider == "custom" and not keys.get("ULTRON_API_BASE"):
+                found.append(
+                    Check(False, "ULTRON_API_BASE is empty for 'custom'", setup)
+                )
         return found
     if first_run.omniroute_installed():
         return [Check(True, "AI: OmniRoute (model router)")]

@@ -23,7 +23,7 @@ from datetime import datetime
 from email.header import decode_header, make_header
 from email.message import EmailMessage
 from email.utils import parseaddr
-from typing import Any
+from typing import Any, NamedTuple
 from urllib.parse import urlparse
 
 import httpx
@@ -33,6 +33,7 @@ from pydantic import BaseModel, Field
 
 from ultron import languages
 from ultron.engine.openai_compat_engines import normalize_openai_base_url
+from ultron.server import provider_chain
 from ultron.server.cloud_router import _int_env
 from ultron.server.ultron_safety import log_action, recent_actions, redact
 
@@ -52,7 +53,7 @@ CLOUD_MODEL = (
 BRAIN_MODEL = os.environ.get("ULTRON_BRAIN_MODEL", CLOUD_MODEL)
 # Any OpenAI-compatible provider instead of OmniRoute: ULTRON_PROVIDER=gemini and its
 # key in ~/.openjarvis/cloud-keys.env (ULTRON_BRAIN_MODEL picks another model).
-# ponytail: one provider at a time; failover across providers is OmniRoute's job (#50).
+# Several names in order ("claude,gemini,nvidia") are tried one after another (#50).
 PROVIDERS = {  # name: (OpenAI-compatible base URL, key name, default model)
     # Defaults checked 2026-12-16; models come and go, so ULTRON_BRAIN_MODEL overrides.
     "openai": ("https://api.openai.com/v1", "OPENAI_API_KEY", "gpt-6-luna"),
@@ -78,9 +79,16 @@ PROVIDERS = {  # name: (OpenAI-compatible base URL, key name, default model)
 }
 
 
+def _provider_names() -> list[str]:
+    """ULTRON_PROVIDER: one name or several in order ("claude,gemini,nvidia")."""
+    names = os.environ.get("ULTRON_PROVIDER", "").lower().replace(" ", "").split(",")
+    return [n for n in dict.fromkeys(names) if n in PROVIDERS]
+
+
 def _endpoint(model: str) -> tuple[str, dict[str, str], str]:
-    """(chat URL, headers, model): OmniRoute, or the provider ULTRON_PROVIDER names."""
-    name = os.environ.get("ULTRON_PROVIDER", "").strip().lower()
+    """(chat URL, headers, model): OmniRoute, or the first provider ULTRON_PROVIDER names."""
+    names = _provider_names()
+    name = names[0] if names else ""
     if name not in PROVIDERS:
         key = os.environ.get("OMNIROUTE_API_KEY", "").strip()
         headers = {"Authorization": f"Bearer {key}"} if key else {}
@@ -98,6 +106,53 @@ def _endpoint(model: str) -> tuple[str, dict[str, str], str]:
     elif name == "nvidia" and model.startswith("nvidia/") and model.count("/") >= 2:
         model = model.removeprefix("nvidia/")
     return f"{base}/chat/completions", {"Authorization": f"Bearer {key}"}, model
+
+
+class _Target(NamedTuple):
+    provider: str
+    url: str
+    headers: dict[str, str]
+    model: str
+
+
+def _targets(model: str) -> list[_Target]:
+    """Who to ask, in order. Without ULTRON_PROVIDER, or with one name, exactly what
+    _endpoint says. With several, each provider that has a key; ULTRON_BRAIN_MODEL
+    applies to the first only, the others take ULTRON_<NAME>_MODEL or their default."""
+    names = _provider_names()
+    if len(names) < 2:
+        url, headers, model_id = _endpoint(model)
+        return [_Target(names[0] if names else "router", url, headers, model_id)]
+    from ultron.server.cloud_router import _load_keys
+
+    out = []
+    for n in names:
+        base, key_name, default = PROVIDERS[n]
+        key = os.environ.get(key_name) or _load_keys().get(key_name, "")
+        if n == "custom":
+            base = os.environ.get("ULTRON_API_BASE", base).rstrip("/")
+        if not key or not base:
+            continue
+        first = not out
+        chosen = os.environ.get(f"ULTRON_{n.upper()}_MODEL") or default
+        if first and model != CLOUD_MODEL:
+            chosen = model
+        out.append(
+            _Target(
+                n,
+                f"{base}/chat/completions",
+                {"Authorization": f"Bearer {key}"},
+                chosen,
+            )
+        )
+    return out or [_Target("router", *_endpoint(model))]
+
+
+def _usable(targets: list[_Target]) -> list[_Target]:
+    """Targets not cooling down. A lone target is always tried, as before."""
+    if len(targets) < 2:
+        return targets
+    return [t for t in targets if provider_chain.usable(t.provider, t.model)]
 
 
 LOCAL_URL = os.environ.get("OLLAMA_HOST", "http://localhost:11434").rstrip("/")
@@ -649,6 +704,17 @@ def _skip_dead_omniroute(url: str, headers: dict[str, str]) -> bool:
     )
 
 
+def _note_dead_omniroute(t: _Target, exc: Exception) -> None:
+    """A router that refuses the connection is left alone for 30 s."""
+    global _OMNIROUTE_DOWN_UNTIL
+    if (
+        not t.headers
+        and t.url == f"{OMNIROUTE}/v1/chat/completions"
+        and isinstance(exc, httpx.ConnectError)
+    ):
+        _OMNIROUTE_DOWN_UNTIL = time.monotonic() + 30.0
+
+
 def _local(messages: list[dict[str, Any]]) -> dict[str, Any]:
     t = time.time()
     r = httpx.post(
@@ -695,42 +761,51 @@ def _local_stream(messages: list[dict[str, Any]]):
 
 
 def _chat(messages: list[dict[str, Any]], tools: bool) -> dict[str, Any]:
-    """One non-streamed completion: cloud combo first, local model as backup."""
+    """One non-streamed completion: the providers in order, then the local model."""
     global _OMNIROUTE_DOWN_UNTIL
-    url, headers, model = _endpoint(CLOUD_MODEL)
-    if _skip_dead_omniroute(url, headers):
-        return _local(messages)
-    body: dict[str, Any] = {
-        "model": model,
-        "messages": _signed(url, _unsigned(messages)),
-        "max_tokens": 700,
-    }
-    if not headers:  # OmniRoute; providers differ on reasoning_effort, so only there
-        body["reasoning_effort"] = "none"
-    if tools:
-        body["tools"] = _tools()
-    try:
-        t = time.time()
-        r = httpx.post(
-            url, json=body, headers=headers, timeout=httpx.Timeout(60, connect=2.0)
-        )
-        r.raise_for_status()
-        if not headers and url == f"{OMNIROUTE}/v1/chat/completions":
-            _OMNIROUTE_DOWN_UNTIL = 0.0
-        data = r.json()
-        _BRAIN.update(model=data.get("model", ""), ms=int((time.time() - t) * 1000))
-        return data["choices"][0]["message"]
-    except Exception as exc:
-        if (
-            not headers
-            and url == f"{OMNIROUTE}/v1/chat/completions"
-            and isinstance(exc, httpx.ConnectError)
-        ):
-            _OMNIROUTE_DOWN_UNTIL = time.monotonic() + 30.0
-        logger.warning(
-            "Cloud brain failed (%s); using local %s without tools", exc, LOCAL_MODEL
-        )
-        return _local(messages)
+    targets = _targets(CLOUD_MODEL)
+    several = len(targets) > 1  # cool-downs only matter with someone else to ask
+    for t in _usable(targets):
+        if _skip_dead_omniroute(t.url, t.headers):
+            return _local(messages)
+        body: dict[str, Any] = {
+            "model": t.model,
+            "messages": _signed(t.url, _unsigned(messages)),
+            "max_tokens": 700,
+        }
+        if not t.headers:  # OmniRoute; providers differ on reasoning_effort
+            body["reasoning_effort"] = "none"
+        if tools:
+            body["tools"] = _tools()
+        try:
+            started = time.time()
+            r = httpx.post(
+                t.url,
+                json=body,
+                headers=t.headers,
+                timeout=httpx.Timeout(60, connect=2.0),
+            )
+            r.raise_for_status()
+            if not t.headers and t.url == f"{OMNIROUTE}/v1/chat/completions":
+                _OMNIROUTE_DOWN_UNTIL = 0.0
+            data = r.json()
+            _BRAIN.update(
+                model=data.get("model", ""), ms=int((time.time() - started) * 1000)
+            )
+            if several:
+                provider_chain.succeeded(t.provider)
+            return data["choices"][0]["message"]
+        except Exception as exc:
+            _note_dead_omniroute(t, exc)
+            if several:
+                reason = provider_chain.failed(t.provider, t.model, exc)
+                logger.warning(
+                    "Cloud brain %s failed (%s: %s)", t.provider, reason, exc
+                )
+            else:
+                logger.warning("Cloud brain failed (%s)", exc)
+    logger.warning("No cloud model answered; using local %s without tools", LOCAL_MODEL)
+    return _local(messages)
 
 
 # Gemini 3 answers 400 when a tool call comes back without the signature it was sent
@@ -800,120 +875,165 @@ def _chat_stream(  # -> Generator[str, None, dict]
     A busy provider is asked again, after each of `waits` seconds, only when neither
     answers: silence is worse than a backup model."""
     global _OMNIROUTE_DOWN_UNTIL
-    url, headers, model_id = _endpoint(model)
-    if _skip_dead_omniroute(url, headers):
-        return (yield from _local_stream(messages))
-    body = {
-        "model": model_id,
-        "messages": _signed(url, messages),
-        "max_tokens": 2000 if effort else 700,  # thinking counts toward the limit
-        "reasoning_effort": effort or os.environ.get("ULTRON_BRAIN_EFFORT", "none"),
-        "temperature": float(
-            os.environ.get("ULTRON_BRAIN_TEMP", "0.2")
-        ),  # steady tool picks
-        "stream": True,
-        "tools": _tools(own_browser),
-    }
-    if headers:  # a provider directly: some reject reasoning_effort
-        body.pop("reasoning_effort")
-        # OpenAI's GPT-6 and Claude's new models refuse a temperature
-        if "api.openai.com" in url or "api.anthropic.com" in url:
-            body.pop("temperature")
-    content, calls, t = "", {}, time.time()
-    try:
-        with httpx.stream(
-            "POST",
-            url,
-            json=body,
-            headers=headers,
-            # a stalled or down model server hands over sooner
-            timeout=httpx.Timeout(60, connect=2.0, read=20),
-        ) as r:
-            try:
-                r.raise_for_status()
-            except httpx.HTTPStatusError as bad:
-                if bad.response.status_code == 400:  # what was wrong with the request
-                    logger.warning("%s: %s", model_id, redact(r.read().decode()[:400]))
-                raise
-            if not headers and url == f"{OMNIROUTE}/v1/chat/completions":
-                _OMNIROUTE_DOWN_UNTIL = 0.0
-            for line in r.iter_lines():
-                if not line.startswith("data:"):
-                    continue
-                data = line[5:].strip()
-                if data == "[DONE]":
-                    break
-                chunk = json.loads(data)
-                if chunk.get("model") == "keepalive":  # OmniRoute's wait-ping
-                    continue
-                if not _BRAIN.get("t") or _BRAIN["t"] != t:  # first chunk
-                    _BRAIN.update(
-                        t=t,
-                        model=chunk.get("model", ""),
-                        ms=int((time.time() - t) * 1000),
-                    )
-                choice = (chunk.get("choices") or [{}])[0]
-                delta = choice.get("delta") or choice.get("message") or {}
-                if delta.get("content"):
-                    content += delta["content"]
-                    yield delta["content"]
-                for tc in delta.get("tool_calls") or []:
-                    slot = calls.setdefault(
-                        tc.get("index", len(calls)),
-                        {
-                            "id": "",
-                            "type": "function",
-                            "function": {"name": "", "arguments": ""},
-                        },
-                    )
-                    fn = tc.get("function") or {}
-                    slot["id"] = tc.get("id") or slot["id"]
-                    if tc.get("extra_content"):  # Gemini's signature: goes back as is
-                        slot["extra_content"] = tc["extra_content"]
-                    slot["function"]["name"] = (
-                        slot["function"]["name"] or fn.get("name") or ""
-                    )
-                    slot["function"]["arguments"] += fn.get("arguments") or ""
-    except Exception as exc:
-        if content or calls:
-            raise
+    targets = _targets(model)
+    several = len(targets) > 1  # cool-downs only matter with someone else to ask
+    failures: list[tuple[_Target, Exception]] = []
+    # local_down marks a second try, which asks everyone, cooling down or not.
+    for t in targets if local_down else _usable(targets):
+        if _skip_dead_omniroute(t.url, t.headers):
+            return (yield from _local_stream(messages))
+        # A signature goes back to Google as it came; other providers get none of it.
+        google = urlparse(t.url).hostname == "generativelanguage.googleapis.com"
+        body = {
+            "model": t.model,
+            "messages": _signed(
+                t.url, messages if google or not several else _unsigned(messages)
+            ),
+            "max_tokens": 2000 if effort else 700,  # thinking counts toward the limit
+            "reasoning_effort": effort or os.environ.get("ULTRON_BRAIN_EFFORT", "none"),
+            "temperature": float(
+                os.environ.get("ULTRON_BRAIN_TEMP", "0.2")
+            ),  # steady tool picks
+            "stream": True,
+            "tools": _tools(own_browser),
+        }
+        if t.headers:  # a provider directly: some reject reasoning_effort
+            body.pop("reasoning_effort")
+            # OpenAI's GPT-6 and Claude's new models refuse a temperature
+            if "api.openai.com" in t.url or "api.anthropic.com" in t.url:
+                body.pop("temperature")
+        content, calls, started = "", {}, time.time()
+        try:
+            with httpx.stream(
+                "POST",
+                t.url,
+                json=body,
+                headers=t.headers,
+                # a stalled or down model server hands over sooner
+                timeout=httpx.Timeout(60, connect=2.0, read=20),
+            ) as r:
+                try:
+                    r.raise_for_status()
+                except httpx.HTTPStatusError as bad:
+                    if several:
+                        try:
+                            r.read()  # while open: the cool-down needs to see why
+                        except httpx.HTTPError:
+                            pass  # the status still says enough
+                    elif bad.response.status_code == 400:  # what was wrong with it
+                        logger.warning(
+                            "%s: %s", t.model, redact(r.read().decode()[:400])
+                        )
+                    raise
+                if not t.headers and t.url == f"{OMNIROUTE}/v1/chat/completions":
+                    _OMNIROUTE_DOWN_UNTIL = 0.0
+                for line in r.iter_lines():
+                    if not line.startswith("data:"):
+                        continue
+                    data = line[5:].strip()
+                    if data == "[DONE]":
+                        break
+                    chunk = json.loads(data)
+                    if chunk.get("model") == "keepalive":  # OmniRoute's wait-ping
+                        continue
+                    if not _BRAIN.get("t") or _BRAIN["t"] != started:  # first chunk
+                        _BRAIN.update(
+                            t=started,
+                            model=chunk.get("model", ""),
+                            ms=int((time.time() - started) * 1000),
+                        )
+                    choice = (chunk.get("choices") or [{}])[0]
+                    delta = choice.get("delta") or choice.get("message") or {}
+                    if delta.get("content"):
+                        content += delta["content"]
+                        yield delta["content"]
+                    for tc in delta.get("tool_calls") or []:
+                        slot = calls.setdefault(
+                            tc.get("index", len(calls)),
+                            {
+                                "id": "",
+                                "type": "function",
+                                "function": {"name": "", "arguments": ""},
+                            },
+                        )
+                        fn = tc.get("function") or {}
+                        slot["id"] = tc.get("id") or slot["id"]
+                        # Gemini's signature: goes back as is
+                        if tc.get("extra_content"):
+                            slot["extra_content"] = tc["extra_content"]
+                        slot["function"]["name"] = (
+                            slot["function"]["name"] or fn.get("name") or ""
+                        )
+                        slot["function"]["arguments"] += fn.get("arguments") or ""
+        except Exception as exc:
+            if content or calls:
+                raise  # part of a reply is out: a second model must not continue it
+            if model == CLOUD_MODEL:  # another model tries CLOUD_MODEL first
+                _note_dead_omniroute(t, exc)
+            if several:
+                reason = provider_chain.failed(t.provider, t.model, exc)
+                logger.warning("Brain %s failed (%s: %s)", t.provider, reason, exc)
+            failures.append((t, exc))
+            continue
+        if several:
+            provider_chain.succeeded(t.provider)
+        break
+    else:  # nobody answered: every provider failed or is cooling down
         if model != CLOUD_MODEL:
-            logger.warning("Brain %s failed (%s); using %s", model, exc, CLOUD_MODEL)
+            logger.warning(
+                "Brain %s failed (%s); using %s",
+                model,
+                failures[-1][1] if failures else "cooling down",
+                CLOUD_MODEL,
+            )
             return (
                 yield from _chat_stream(
                     _unsigned(messages), own_browser, CLOUD_MODEL, effort
                 )
             )
-        if (
-            not headers
-            and url == f"{OMNIROUTE}/v1/chat/completions"
-            and isinstance(exc, httpx.ConnectError)
-        ):
-            _OMNIROUTE_DOWN_UNTIL = time.monotonic() + 30.0
         if not local_down:
             logger.warning(
                 "Cloud brain stream failed (%s); using local %s without tools",
-                exc,
+                failures[-1][1] if failures else "cooling down",
                 LOCAL_MODEL,
             )
             try:
                 return (yield from _local_stream(messages))
             except (httpx.ConnectError, httpx.ConnectTimeout, httpx.HTTPStatusError):
                 logger.warning("Local %s isn't available", LOCAL_MODEL)
+        if not failures:  # all cooling down and no local model: ask them after all
+            return (
+                yield from _chat_stream(
+                    messages, own_browser, model, effort, waits, local_down=True
+                )
+            )
         # Nothing answered. OmniRoute (with a key or not) retries by itself.
-        busy = isinstance(exc, (httpx.ReadError, httpx.RemoteProtocolError)) or (
-            isinstance(exc, httpx.HTTPStatusError)
-            and exc.response.status_code in (500, 502, 503, 504)
-        )
-        if waits and busy and url != f"{OMNIROUTE}/v1/chat/completions":
-            logger.warning("%s is busy; trying again in %d s", model_id, waits[0])
+        busy = [
+            (t, exc)
+            for t, exc in failures
+            if t.url != f"{OMNIROUTE}/v1/chat/completions"
+            and (
+                isinstance(exc, (httpx.ReadError, httpx.RemoteProtocolError))
+                or (
+                    isinstance(exc, httpx.HTTPStatusError)
+                    and exc.response.status_code in (500, 502, 503, 504)
+                )
+            )
+        ]
+        if waits and busy:
+            logger.warning(
+                "%s is busy; trying again in %d s",
+                ", ".join(t.model for t, _ in busy),
+                waits[0],
+            )
             time.sleep(waits[0])
             return (
                 yield from _chat_stream(
                     messages, own_browser, model, effort, waits[1:], local_down=True
                 )
             )
-        raise _NoBrain(_why_no_brain(exc, headers)) from exc
+        t, exc = (busy or failures)[-1]
+        raise _NoBrain(_why_no_brain(exc, t.headers)) from exc
     return {
         "role": "assistant",
         "content": content,
