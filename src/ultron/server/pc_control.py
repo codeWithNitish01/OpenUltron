@@ -268,9 +268,11 @@ def _temp_dirs() -> list[Path]:
     """Return existing platform temp directories for cleanup."""
     if sys.platform == "win32":
         candidates = [
-            Path(os.environ.get("TEMP", "")),
-            Path(r"C:\Windows\Temp"),
+            Path(temp)
+            for temp in (os.environ.get("TEMP", ""),)
+            if temp
         ]
+        candidates.append(Path(r"C:\Windows\Temp"))
     else:
         candidates = [
             Path(os.environ[key])
@@ -281,7 +283,12 @@ def _temp_dirs() -> list[Path]:
         if sys.platform.startswith("linux"):
             candidates.append(Path("/tmp"))
 
-    return [d for d in dict.fromkeys(candidates) if str(d) and d.exists()]
+    cwd = Path.cwd().resolve()
+    return [
+        d
+        for d in dict.fromkeys(candidates)
+        if str(d) and d.exists() and d.resolve() != cwd
+    ]
 
 
 _RUN_KEYS = [
