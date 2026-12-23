@@ -144,6 +144,11 @@ it('Gemma gets the rules, the last lines of the talk, and the picture', () => {
   expect(a.turns.map((t) => t.text)).toEqual(['12', '13', '14', '15', '16', '17', '18', '19']);
 });
 
+it('Google Pilot only drives with the phone-tested Flash model', () => {
+  const pilot = routes({ ...link, google: GO }, {}, ask, 'data:image/jpeg;base64,x', false, {}, true);
+  expect(pilot.filter((r) => r.name === 'Google')).toMatchObject([{ body: { model: 'gemini-3.8-flash' } }]);
+});
+
 it('Google is asked directly, with a thinking level it accepts', () => {
   const [r] = routes({ ...link, google: GO }, {}, ask, 'data:image/jpeg;base64,x', false, { max_tokens: 300 });
   expect(r).toMatchObject({ name: 'Google', key: GO, body: { reasoning_effort: 'low', max_tokens: 2000 } });
@@ -159,6 +164,17 @@ it('a paid AI never answers unless you switched that one on', () => {
   expect(got({ paid: 'other' })).toEqual(['Your AI', 'NVIDIA', 'OpenRouter', 'Gemma']);
   expect(got({ off: ['nvidia'] })).toEqual(['OpenRouter', 'Gemma']);
   expect(why('OpenAI', new Error('429'))).toMatch(/enough credits/);
+});
+
+it('Gemini Helium gets low thinking and room to answer, directly and through your own AI', () => {
+  const extra = { temperature: 0.6, max_tokens: 300 };
+  const own = { ...link, google: GO, cloudKey: OR, cloudModel: 'google/gemini-helium', paid: 'other' as const };
+  const bodies = routes(own, {}, ask, null, false, extra).flatMap((r) => ('body' in r && String(r.body.model).includes('gemini-helium') ? [r.body] : []));
+  expect(bodies).toHaveLength(2);
+  for (const body of bodies) {
+    expect(body).toMatchObject({ reasoning_effort: 'low', max_tokens: 32768 });
+    expect(body).not.toHaveProperty('temperature');
+  }
 });
 
 it('Claude and OpenAI never get the temperature they refuse, not even as the PC’s own choice', () => {

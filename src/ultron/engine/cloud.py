@@ -40,6 +40,7 @@ PRICING: Dict[str, tuple[float, float]] = {
     "claude-opus-4-6": (5.00, 25.00),
     "claude-sonnet-4-6": (3.00, 15.00),
     "claude-haiku-4-5": (1.00, 5.00),
+    "gemini-helium": (1.50, 7.50),
     "gemini-2.5-pro": (1.25, 10.00),
     "gemini-2.5-flash": (0.30, 2.50),
     "gemini-3-pro": (2.00, 12.00),
@@ -100,6 +101,7 @@ _ANTHROPIC_FIXED_SAMPLING_PREFIXES = (
     "claude-haiku-5-5",
 )
 _GOOGLE_MODELS = [
+    "gemini-helium",
     "gemini-2.5-pro",
     "gemini-2.5-flash",
     "gemini-3-pro",
@@ -196,6 +198,27 @@ def _is_google_model(model: str) -> bool:
         and not _is_openrouter_model(model)
         and not _is_atlascloud_model(model)
     )
+
+
+# Thinking tokens count toward Helium's output limit, so Google advises allowing
+# at least this many; a smaller cap can end the reply before any text appears.
+_HELIUM_MIN_OUTPUT_TOKENS = 32_768
+
+
+def _google_generation_config(
+    model: str, temperature: float, max_tokens: int
+) -> Dict[str, Any]:
+    """Generation settings for a Gemini model, as GenerateContentConfig arguments.
+
+    Gemini Helium ignores sampling parameters and thinks at "high" unless told
+    otherwise, so it gets a low thinking level and a larger output limit.
+    """
+    if model.lower().startswith("gemini-helium"):
+        return {
+            "max_output_tokens": max(max_tokens, _HELIUM_MIN_OUTPUT_TOKENS),
+            "thinking_config": {"thinking_level": "LOW"},
+        }
+    return {"temperature": temperature, "max_output_tokens": max_tokens}
 
 
 # Positive prefix predicate for genuine OpenAI models. Kept in sync with
@@ -944,8 +967,7 @@ class CloudEngine(InferenceEngine):
         from google.genai import types as genai_types
 
         config = genai_types.GenerateContentConfig(
-            temperature=temperature,
-            max_output_tokens=max_tokens,
+            **_google_generation_config(model, temperature, max_tokens)
         )
         if system_text:
             config.system_instruction = system_text
@@ -1481,8 +1503,7 @@ class CloudEngine(InferenceEngine):
         from google.genai import types as genai_types
 
         config = genai_types.GenerateContentConfig(
-            temperature=temperature,
-            max_output_tokens=max_tokens,
+            **_google_generation_config(model, temperature, max_tokens)
         )
         if system_text:
             config.system_instruction = system_text
@@ -1559,8 +1580,7 @@ class CloudEngine(InferenceEngine):
         from google.genai import types as genai_types
 
         config = genai_types.GenerateContentConfig(
-            temperature=temperature,
-            max_output_tokens=max_tokens,
+            **_google_generation_config(model, temperature, max_tokens)
         )
         if system_text:
             config.system_instruction = system_text

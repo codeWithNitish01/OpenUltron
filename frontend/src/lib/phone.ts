@@ -40,7 +40,7 @@ const DEFAULTS: PhoneLink = {
   key: '',
   cloudBase: 'https://openrouter.ai/api/v1',
   cloudKey: '',
-  cloudModel: 'google/gemini-2.5-flash',
+  cloudModel: 'google/gemini-helium',
   standalone: false,
   nvidia: '',
   openrouter: '',

@@ -3009,7 +3009,7 @@ mod native_overlay {
                     models.extend(["claude-sonnet-4-20250514", "claude-haiku-4-20250414"])
                 }
                 "GEMINI_API_KEY" | "GOOGLE_API_KEY" => {
-                    models.extend(["gemini-2.5-flash", "gemini-2.5-pro"])
+                    models.extend(["gemini-helium", "gemini-2.5-pro"])
                 }
                 _ => {}
             }

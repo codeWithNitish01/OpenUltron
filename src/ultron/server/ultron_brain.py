@@ -59,7 +59,7 @@ PROVIDERS = {  # name: (OpenAI-compatible base URL, key name, default model)
     "gemini": (
         "https://generativelanguage.googleapis.com/v1beta/openai",
         "GEMINI_API_KEY",
-        "gemini-3.8-flash",
+        "gemini-helium",
     ),
     "claude": ("https://api.anthropic.com/v1", "ANTHROPIC_API_KEY", "claude-haiku-5-5"),
     "glm": ("https://api.z.ai/api/paas/v4", "ZAI_API_KEY", "glm-5.3-flash"),
@@ -98,6 +98,18 @@ def _endpoint(model: str) -> tuple[str, dict[str, str], str]:
     elif name == "nvidia" and model.startswith("nvidia/") and model.count("/") >= 2:
         model = model.removeprefix("nvidia/")
     return f"{base}/chat/completions", {"Authorization": f"Bearer {key}"}, model
+
+
+def _fit_helium(body: dict[str, Any], effort: str | None = None) -> None:
+    """Gemini Helium thinks at "high" by default and that counts toward max_tokens,
+    so a direct call asks for little thinking and leaves room for the answer."""
+    if "gemini-helium" not in body["model"]:
+        return
+    effort = effort or os.environ.get("ULTRON_BRAIN_EFFORT") or "low"
+    # It can't switch thinking off; "minimal" is the closest.
+    body["reasoning_effort"] = "minimal" if effort == "none" else effort
+    body["max_tokens"] = 32_768
+    body.pop("temperature", None)  # ignored by the model
 
 
 LOCAL_URL = os.environ.get("OLLAMA_HOST", "http://localhost:11434").rstrip("/")
@@ -707,6 +719,8 @@ def _chat(messages: list[dict[str, Any]], tools: bool) -> dict[str, Any]:
     }
     if not headers:  # OmniRoute; providers differ on reasoning_effort, so only there
         body["reasoning_effort"] = "none"
+    else:
+        _fit_helium(body)
     if tools:
         body["tools"] = _tools()
     try:
@@ -819,6 +833,7 @@ def _chat_stream(  # -> Generator[str, None, dict]
         # OpenAI's GPT-6 and Claude's new models refuse a temperature
         if "api.openai.com" in url or "api.anthropic.com" in url:
             body.pop("temperature")
+        _fit_helium(body, effort)
     content, calls, t = "", {}, time.time()
     try:
         with httpx.stream(
@@ -867,6 +882,13 @@ def _chat_stream(  # -> Generator[str, None, dict]
                         },
                     )
                     fn = tc.get("function") or {}
+                    # Gemini requires the original signature on the tool-result turn.
+                    # It can arrive separately from the streamed arguments.
+                    extra = tc.get("extra_content") or {}
+                    if isinstance(extra, dict):
+                        google = extra.get("google")
+                        if isinstance(google, dict) and google.get("thought_signature"):
+                            slot["extra_content"] = extra
                     slot["id"] = tc.get("id") or slot["id"]
                     if tc.get("extra_content"):  # Gemini's signature: goes back as is
                         slot["extra_content"] = tc["extra_content"]

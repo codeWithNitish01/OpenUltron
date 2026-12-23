@@ -39,8 +39,8 @@ const CLOUDS: Record<Provider, { name: string; base: string; text: string[]; see
   google: {
     name: 'Google',
     base: 'https://generativelanguage.googleapis.com/v1beta/openai',
-    text: ['gemini-3.5-flash-lite', 'gemini-3.8-flash'],
-    sees: ['gemini-3.5-flash-lite', 'gemini-3.8-flash'],
+    text: ['gemini-3.5-flash-lite', 'gemini-helium'],
+    sees: ['gemini-3.5-flash-lite', 'gemini-helium'],
     drives: ['gemini-3.8-flash'],
     more: { reasoning_effort: 'low', max_tokens: 2000 }, // it can't stop thinking, and that counts as length
   },
@@ -126,6 +126,12 @@ export function routes(link: PhoneLink, pc: AiKeys, messages: Msg[], image: stri
       delete body.temperature;
       delete body.max_tokens;
       body.max_completion_tokens = 2000;
+    }
+    if (o.model.includes('gemini-helium')) {
+      // It thinks at "high" unless told otherwise, and that counts as length. It ignores a temperature.
+      delete body.temperature;
+      body.reasoning_effort = 'low';
+      body.max_tokens = 32768;
     }
     cloud.push({ name, key: o.key, url: `${o.base.replace(/\/+$/, '')}/chat/completions`, body });
   };

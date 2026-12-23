@@ -71,3 +71,71 @@ def test_paid_providers_that_refuse_a_temperature_never_get_one(monkeypatch):
         except b.httpx.ConnectError:
             pass
         assert sent["model"] and "temperature" not in sent
+
+
+def test_gemini_stream_preserves_signature_on_the_right_tool_call(monkeypatch):
+    import json
+
+    import pytest
+
+    extra = {"google": {"thought_signature": "opaque-test-signature"}}
+    parts = [
+        {"index": 0, "id": "a", "function": {"name": "get_weather", "arguments": "{"}},
+        {"index": 1, "id": "b", "function": {"name": "get_weather", "arguments": "{}"}},
+        {"index": 0, "extra_content": extra},
+        {"index": 0, "function": {"arguments": "}"}},
+    ]
+    lines = [
+        "data: " + json.dumps({"choices": [{"delta": {"tool_calls": [part]}}]})
+        for part in parts
+    ]
+    monkeypatch.setenv("ULTRON_PROVIDER", "gemini")
+    monkeypatch.setenv("GEMINI_API_KEY", "test")
+    with b.httpx.Client(
+        transport=b.httpx.MockTransport(
+            lambda request: b.httpx.Response(200, text="\n".join(lines))
+        )
+    ) as client:
+        monkeypatch.setattr(b.httpx, "stream", client.stream)
+        with pytest.raises(StopIteration) as end:
+            next(b._chat_stream([{"role": "user", "content": "Weather?"}]))
+    first, second = end.value.value["tool_calls"]
+    assert first["extra_content"] == extra
+    assert first["function"]["arguments"] == "{}"
+    assert "extra_content" not in second
+
+
+def test_gemini_helium_gets_little_thinking_and_room_to_answer(monkeypatch):
+    sent = {}
+
+    def fake_call(*args, **kw):
+        sent.update(kw["json"])
+        raise b.httpx.ConnectError("stop here")
+
+    def local_stream(messages):
+        yield ""
+        return {"content": ""}
+
+    monkeypatch.setattr(b.httpx, "stream", fake_call)
+    monkeypatch.setattr(b.httpx, "post", fake_call)
+    monkeypatch.setattr(b, "_local", lambda *a, **k: {"content": ""})
+    monkeypatch.setattr(b, "_local_stream", local_stream)
+    monkeypatch.setenv("ULTRON_PROVIDER", "gemini")
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+    messages = [{"role": "user", "content": "hi"}]
+
+    def stream():
+        list(b._chat_stream(messages, own_browser=False))
+
+    for call in (stream, lambda: b._chat(messages, tools=False)):
+        for env, effort in ((None, "low"), ("none", "minimal"), ("high", "high")):
+            sent.clear()
+            if env is None:
+                monkeypatch.delenv("ULTRON_BRAIN_EFFORT", raising=False)
+            else:
+                monkeypatch.setenv("ULTRON_BRAIN_EFFORT", env)
+            call()
+            assert sent["model"] == "gemini-helium"
+            assert sent["reasoning_effort"] == effort
+            assert sent["max_tokens"] == 32_768
+            assert "temperature" not in sent
