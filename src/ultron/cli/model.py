@@ -755,6 +755,8 @@ def recommend() -> None:
     gpu = f"{hw.gpu.name}, {hw.gpu.vram_gb:.0f} GB" if hw.gpu else "no GPU found"
     console.print(f"This PC: {hw.ram_gb:.0f} GB RAM, {gpu}")
     budget = _available_memory_gb(hw)
+    if hw.gpu:  # ponytail: total VRAM, not free; ask nvidia-smi if picks run out
+        console.print("Judged against the whole GPU: speech recognition uses some too.")
     host = os.environ.get("OLLAMA_HOST", "http://localhost:11434").rstrip("/")
     installed = _ollama_models(host if "://" in host else f"http://{host}")
     if installed is None:
