@@ -71,3 +71,39 @@ def test_paid_providers_that_refuse_a_temperature_never_get_one(monkeypatch):
         except b.httpx.ConnectError:
             pass
         assert sent["model"] and "temperature" not in sent
+
+
+def test_gemini_helium_gets_little_thinking_and_room_to_answer(monkeypatch):
+    sent = {}
+
+    def fake_call(*args, **kw):
+        sent.update(kw["json"])
+        raise b.httpx.ConnectError("stop here")
+
+    def local_stream(messages):
+        yield ""
+        return {"content": ""}
+
+    monkeypatch.setattr(b.httpx, "stream", fake_call)
+    monkeypatch.setattr(b.httpx, "post", fake_call)
+    monkeypatch.setattr(b, "_local", lambda *a, **k: {"content": ""})
+    monkeypatch.setattr(b, "_local_stream", local_stream)
+    monkeypatch.setenv("ULTRON_PROVIDER", "gemini")
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+    messages = [{"role": "user", "content": "hi"}]
+
+    def stream():
+        list(b._chat_stream(messages, own_browser=False))
+
+    for call in (stream, lambda: b._chat(messages, tools=False)):
+        for env, effort in ((None, "low"), ("none", "minimal"), ("high", "high")):
+            sent.clear()
+            if env is None:
+                monkeypatch.delenv("ULTRON_BRAIN_EFFORT", raising=False)
+            else:
+                monkeypatch.setenv("ULTRON_BRAIN_EFFORT", env)
+            call()
+            assert sent["model"] == "gemini-helium"
+            assert sent["reasoning_effort"] == effort
+            assert sent["max_tokens"] == 32_768
+            assert "temperature" not in sent

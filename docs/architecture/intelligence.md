@@ -90,6 +90,7 @@ The built-in model catalog is defined in `intelligence/model_catalog.py` as the 
 | `claude-sonnet-4-20250514` | Anthropic | 200K | $3.00 / $15.00 |
 | `claude-opus-4-20250514` | Anthropic | 200K | $15.00 / $75.00 |
 | `claude-opus-4-6` | Anthropic | 200K | $5.00 / $25.00 |
+| `gemini-helium` | Google | 1M | $1.50 / $7.50 |
 | `gemini-2.5-pro` | Google | 1M | $1.25 / $10.00 |
 | `gemini-2.5-flash` | Google | 1M | $0.30 / $2.50 |
 

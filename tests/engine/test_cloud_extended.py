@@ -530,6 +530,10 @@ class TestCloudGemini:
         assert "tool_calls" not in result
 
     def test_gemini_cost_estimate(self) -> None:
+        # gemini-helium: $1.50/M in, $7.50/M out
+        cost = estimate_cost("gemini-helium", 1_000_000, 1_000_000)
+        assert cost == pytest.approx(9.00)
+
         # gemini-2.5-pro: $1.25/M in, $10.00/M out
         cost = estimate_cost("gemini-2.5-pro", 1_000_000, 1_000_000)
         assert cost == pytest.approx(11.25)
@@ -649,3 +653,19 @@ class TestPricingTable:
 
     def test_zero_tokens_zero_cost(self) -> None:
         assert estimate_cost("gpt-5-mini", 0, 0) == 0.0
+
+
+def test_gemini_helium_generation_config() -> None:
+    from ultron.engine.cloud import _google_generation_config
+
+    assert _google_generation_config("gemini-helium", 0.7, 1024) == {
+        "max_output_tokens": 32_768,
+        "thinking_config": {"thinking_level": "LOW"},
+    }
+    config = _google_generation_config("gemini-helium", 0.7, 50_000)
+    assert config["max_output_tokens"] == 50_000
+    # Other Gemini models keep the caller's settings.
+    assert _google_generation_config("gemini-2.5-pro", 0.7, 1024) == {
+        "temperature": 0.7,
+        "max_output_tokens": 1024,
+    }

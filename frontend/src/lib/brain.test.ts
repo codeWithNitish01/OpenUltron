@@ -161,6 +161,17 @@ it('a paid AI never answers unless you switched that one on', () => {
   expect(why('OpenAI', new Error('429'))).toMatch(/enough credits/);
 });
 
+it('Gemini Helium gets low thinking and room to answer, directly and through your own AI', () => {
+  const extra = { temperature: 0.6, max_tokens: 300 };
+  const own = { ...link, google: GO, cloudKey: OR, cloudModel: 'google/gemini-helium', paid: 'other' as const };
+  const bodies = routes(own, {}, ask, null, false, extra).flatMap((r) => ('body' in r && String(r.body.model).includes('gemini-helium') ? [r.body] : []));
+  expect(bodies).toHaveLength(2);
+  for (const body of bodies) {
+    expect(body).toMatchObject({ reasoning_effort: 'low', max_tokens: 32768 });
+    expect(body).not.toHaveProperty('temperature');
+  }
+});
+
 it('Claude and OpenAI never get the temperature they refuse, not even as the PC’s own choice', () => {
   const extra = { temperature: 0.6, max_tokens: 300 };
   const other = { base: 'https://api.anthropic.com/v1', key: CL, model: 'claude-haiku-5-5' };

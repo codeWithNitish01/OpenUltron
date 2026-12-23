@@ -291,6 +291,7 @@ class TestModelDiscovery:
             "claude-opus-4-6",
             "claude-sonnet-4-6",
             "claude-haiku-4-5",
+            "gemini-helium",
             "gemini-2.5-pro",
             "gemini-2.5-flash",
             "gemini-3-pro",

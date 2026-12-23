@@ -300,7 +300,7 @@ GEMINI_API_KEY=your-key
 
 | `ULTRON_PROVIDER` | Key name | Default model |
 |---|---|---|
-| `gemini` | `GEMINI_API_KEY` ([Google AI Studio](https://aistudio.google.com/apikey)) | `gemini-3.8-flash` |
+| `gemini` | `GEMINI_API_KEY` ([Google AI Studio](https://aistudio.google.com/apikey)) | `gemini-helium` |
 | `openai` | `OPENAI_API_KEY` | `gpt-6-luna` |
 | `claude` | `ANTHROPIC_API_KEY` | `claude-haiku-5-5` |
 | `glm` | `ZAI_API_KEY` ([Z.ai](https://z.ai)) | `glm-5.3-flash` |

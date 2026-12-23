@@ -1079,6 +1079,21 @@ BUILTIN_MODELS: List[ModelSpec] = [
     # Cloud models — Google
     # -----------------------------------------------------------------------
     ModelSpec(
+        model_id="gemini-helium",
+        name="Gemini Helium",
+        parameter_count_b=0.0,
+        context_length=1048576,
+        supported_engines=("cloud",),
+        provider="google",
+        requires_api_key=True,
+        metadata={
+            "architecture": "proprietary",
+            "pricing_input": 1.50,
+            "pricing_output": 7.50,
+            "url": "https://aistudio.google.com/docs/models/gemini-helium",
+        },
+    ),
+    ModelSpec(
         model_id="gemini-2.5-pro",
         name="Gemini 2.5 Pro",
         parameter_count_b=0.0,

@@ -271,12 +271,19 @@ async def _stream_google(
         raise ValueError("GEMINI_API_KEY not set — add it in the Cloud Models tab")
 
     contents = _to_google_contents(messages)
+    generation_config: dict[str, Any] = {
+        "temperature": temperature,
+        "maxOutputTokens": max_tokens,
+    }
+    if model.lower().startswith("gemini-helium"):
+        # Helium ignores temperature, and its thinking counts toward the limit.
+        generation_config = {
+            "maxOutputTokens": max(max_tokens, 32_768),
+            "thinkingConfig": {"thinkingLevel": "low"},
+        }
     payload: dict[str, Any] = {
         "contents": contents,
-        "generationConfig": {
-            "temperature": temperature,
-            "maxOutputTokens": max_tokens,
-        },
+        "generationConfig": generation_config,
     }
 
     url = (

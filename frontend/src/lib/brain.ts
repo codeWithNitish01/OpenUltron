@@ -18,7 +18,7 @@ export type Route = { name: string; url: string; key: string; body: Record<strin
 
 // Checked 2026-12-21. The free ones are tried in this order. `sees`: the ones for pictures.
 // reasoning_effort none: answer now instead of thinking silently first.
-// `drives`: the ones that find their way around a phone for Pilot (tested 2026-12-22; the light ones tap at random).
+// `drives`: the ones that find their way around a phone for Pilot (tested 2026-12-22, except gemini-helium; the light ones tap at random).
 const CLOUDS: Record<Provider, { name: string; base: string; text: string[]; sees: string[]; drives?: string[]; more: object }> = {
   nvidia: {
     name: 'NVIDIA',
@@ -39,9 +39,9 @@ const CLOUDS: Record<Provider, { name: string; base: string; text: string[]; see
   google: {
     name: 'Google',
     base: 'https://generativelanguage.googleapis.com/v1beta/openai',
-    text: ['gemini-3.5-flash-lite', 'gemini-3.8-flash'],
-    sees: ['gemini-3.5-flash-lite', 'gemini-3.8-flash'],
-    drives: ['gemini-3.8-flash'],
+    text: ['gemini-3.5-flash-lite', 'gemini-helium'],
+    sees: ['gemini-3.5-flash-lite', 'gemini-helium'],
+    drives: ['gemini-helium'],
     more: { reasoning_effort: 'low', max_tokens: 2000 }, // it can't stop thinking, and that counts as length
   },
   claude: {
@@ -126,6 +126,12 @@ export function routes(link: PhoneLink, pc: AiKeys, messages: Msg[], image: stri
       delete body.temperature;
       delete body.max_tokens;
       body.max_completion_tokens = 2000;
+    }
+    if (o.model.includes('gemini-helium')) {
+      // It thinks at "high" unless told otherwise, and that counts as length. It ignores a temperature.
+      delete body.temperature;
+      body.reasoning_effort = 'low';
+      body.max_tokens = 32768;
     }
     cloud.push({ name, key: o.key, url: `${o.base.replace(/\/+$/, '')}/chat/completions`, body });
   };

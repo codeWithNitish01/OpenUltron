@@ -27,6 +27,7 @@ def test_gpt_oss_is_local(model):
     [
         ("gpt-4o", "openai"),
         ("claude-sonnet-4-20250514", "anthropic"),
+        ("gemini-helium", "google"),
         ("gemini-2.5-pro", "google"),
         ("openai/gpt-oss-20b", "openrouter"),
         ("openrouter/openai/gpt-oss-120b", "openrouter"),
@@ -232,3 +233,39 @@ async def test_stream_local_sets_num_ctx_and_disables_thinking(monkeypatch):
     monkeypatch.setenv("ULTRON_NUM_CTX", "abc")
     _ = [chunk async for chunk in cloud_router.stream_local("qwen3.5:2b", [msg])]
     assert captured_payloads[2][2]["options"]["num_ctx"] == 8192
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "model,expected",
+    [
+        (
+            "gemini-helium",
+            {"maxOutputTokens": 32_768, "thinkingConfig": {"thinkingLevel": "low"}},
+        ),
+        ("gemini-2.5-pro", {"temperature": 0.7, "maxOutputTokens": 1024}),
+    ],
+)
+async def test_google_generation_config(monkeypatch, model, expected):
+    sent = {}
+
+    class FakeClient:
+        def __init__(self, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            return False
+
+        def stream(self, method, url, json):
+            sent.update(json)
+            raise RuntimeError("stop here")
+
+    monkeypatch.setattr(cloud_router, "_load_keys", lambda: {"GEMINI_API_KEY": "k"})
+    monkeypatch.setattr(cloud_router.httpx, "AsyncClient", FakeClient)
+    with pytest.raises(RuntimeError, match="stop here"):
+        async for _ in cloud_router._stream_google(model, [], 0.7, 1024):
+            pass
+    assert sent["generationConfig"] == expected

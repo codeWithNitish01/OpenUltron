@@ -190,7 +190,7 @@ _CLOUD_PROVIDER_DEFAULT_MODELS: dict[str, str] = {
     "openrouter": "anthropic/claude-opus-4-6",
     "anthropic": "claude-opus-4-6",
     "openai": "gpt-5",
-    "google": "gemini-3-pro",
+    "google": "gemini-helium",
 }
 
 
