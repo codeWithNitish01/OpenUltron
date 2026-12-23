@@ -20,6 +20,23 @@ def test_a_provider_with_and_without_its_key(monkeypatch):
     assert got.status == "warn" and got.message == "gemini: GEMINI_API_KEY is not set"
 
 
+def test_a_provider_saved_only_in_the_key_file(monkeypatch):
+    for name in ("ULTRON_PROVIDER", "ULTRON_BRAIN_MODEL", "NVIDIA_API_KEY"):
+        monkeypatch.delenv(name, raising=False)
+    saved = {"ULTRON_PROVIDER": "nvidia", "NVIDIA_API_KEY": "made-up-key"}
+    monkeypatch.setattr("ultron.server.cloud_router._load_keys", lambda: saved)
+    got = d._check_cloud_brain()
+    assert got.status == "ok" and got.message.startswith("nvidia (")
+    assert "made-up-key" not in got.message
+    saved["ULTRON_BRAIN_MODEL"] = "some/model"
+    assert d._check_cloud_brain().message == "nvidia (some/model), key set"
+    monkeypatch.setenv("NVIDIA_API_KEY", "")  # an empty one hides nothing
+    assert d._check_cloud_brain().status == "ok"
+    monkeypatch.delenv("NVIDIA_API_KEY")
+    del saved["NVIDIA_API_KEY"]
+    assert d._check_cloud_brain().message == "nvidia: NVIDIA_API_KEY is not set"
+
+
 def test_omniroute_up_and_down(monkeypatch):
     monkeypatch.delenv("ULTRON_PROVIDER", raising=False)
     monkeypatch.delenv("OMNIROUTE_URL", raising=False)
