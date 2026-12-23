@@ -197,8 +197,12 @@ def _load_cloud_env() -> None:
         return
     for line in text.splitlines():
         key, sep, value = line.strip().partition("=")
-        if sep and value.strip() and not key.startswith("#"):
-            os.environ.setdefault(key.strip(), value.strip())
+        value = value.strip()
+        # quoted values lose their quotes, as in cloud_router._load_keys()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+            value = value[1:-1]
+        if sep and value and not key.startswith("#"):
+            os.environ.setdefault(key.strip(), value)
 
 
 @click.command()
