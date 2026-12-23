@@ -1,5 +1,7 @@
 import time
 
+import pytest
+
 from ultron.server import assistant_tools, ultron_brain, ultron_safety
 from ultron.server import conversation_memory as cm
 
@@ -94,3 +96,18 @@ def test_replies_are_never_saved(tmp_path, monkeypatch):
     with cm._db() as con:
         rows = con.execute("SELECT role, text FROM turns").fetchall()
     assert rows == [("user", "read my mail")]
+
+
+@pytest.mark.parametrize(
+    "said", ["remove what I said about Selin", "Selin wali baat bhool jao"]
+)
+def test_every_forget_word_keeps_the_request_out(said, tmp_path, monkeypatch):
+    monkeypatch.setattr(ultron_safety, "DB_PATH", tmp_path / "u.db")
+    monkeypatch.setenv("ULTRON_CONVERSATION_MEMORY", "1")
+    monkeypatch.setattr(cm, "summarize_finished", lambda chat: None)
+    monkeypatch.setattr(ultron_brain, "_reply_events", lambda conv, messages: ["Ok."])
+
+    list(ultron_brain.reply_events("c", [{"role": "user", "content": said}]))
+
+    with cm._db() as con:
+        assert con.execute("SELECT text FROM turns").fetchall() == []

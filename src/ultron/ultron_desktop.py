@@ -25,6 +25,7 @@ import logging
 import os
 import queue
 import re
+import shutil
 import socket
 import subprocess
 import sys
@@ -179,22 +180,60 @@ def _stt_language() -> str:
     return os.environ.get("ULTRON_STT_LANGUAGE", "").strip().lower() or "en"
 
 
-def ensure_services() -> None:
-    """Start OmniRoute and the Ultron server (hidden) unless already running."""
-    global API, HUD, HUD_PORT
-    out = open(HOME_DIR / "desktop-services.log", "ab")  # noqa: SIM115 -- lives as long as the children
-    if _uses_local_omniroute() and not _port_open(20128):
-        omni = Path(os.environ.get("APPDATA", "")) / "npm" / "omniroute.cmd"
-        log.info("Starting OmniRoute")
-        _CHILDREN.append(
-            subprocess.Popen(
-                [str(omni), "--no-open"],  # nosemgrep
-                cwd=Path.home(),
-                stdout=out,
-                stderr=out,
-                creationflags=NOWIN,
-            )
+def _omniroute_cmd() -> str | None:
+    """OmniRoute's launcher (npm's global install), or None when it isn't installed."""
+    appdata = os.environ.get("APPDATA")
+    if appdata and (npm := Path(appdata) / "npm" / "omniroute.cmd").exists():
+        return str(npm)
+    return shutil.which("omniroute")
+
+
+def _spawn(what: str, cmd: list[str], out, cwd: Path) -> subprocess.Popen | None:  # noqa: ANN001
+    """Start a hidden background service. A failure is logged and returns None: one
+    service that can't start must not stop the others (or the tray) from coming up."""
+    try:
+        proc = subprocess.Popen(
+            cmd,  # nosemgrep
+            cwd=cwd,
+            stdout=out,
+            stderr=out,
+            creationflags=NOWIN,
         )
+    except OSError as e:
+        log.error("Could not start %s (%s): %s", what, cmd[0], e)
+        return None
+    _CHILDREN.append(proc)
+    return proc
+
+
+def ensure_services() -> list[str]:
+    """Start OmniRoute and the Ultron server (hidden) unless already running.
+
+    Never raises for a service that can't start. Each one is logged and returned as a
+    short, plain problem, so the app still comes up (on the local model if need be)
+    and can say what is wrong."""
+    global API, HUD, HUD_PORT
+    problems: list[str] = []
+    out = open(HOME_DIR / "desktop-services.log", "ab")  # noqa: SIM115 -- lives as long as the children
+    want_omni = _uses_local_omniroute() and not _port_open(20128)
+    if want_omni:
+        omni = _omniroute_cmd()
+        if omni is None:
+            log.warning(
+                "OmniRoute isn't installed and no ULTRON_PROVIDER is set, so Ultron "
+                "answers from the local model only. Run 'Start Ultron.cmd --setup' "
+                "to pick a cloud provider, or install OmniRoute "
+                "(npm install -g omniroute)."
+            )
+            problems.append("No cloud brain set up: answering from the local model")
+            want_omni = False
+        else:
+            log.info("Starting OmniRoute")
+            if _spawn("OmniRoute", [omni, "--no-open"], out, Path.home()) is None:
+                problems.append(
+                    "OmniRoute didn't start: answering from the local model"
+                )
+                want_omni = False
     port = _api_port()
     API = f"http://127.0.0.1:{port}"
     HUD_PORT = _pick_port(5173, _is_hud, "ULTRON_HUD_PORT")
@@ -208,45 +247,44 @@ def ensure_services() -> None:
     # The server runs straight from Ultron's own Python: `ultron gui` would start it
     # through `uv`, which isn't installed everywhere ("uv is required"), so the HUD
     # alone goes through `ultron gui --no-server`.
+    server = None
     if not _port_open(port):
         log.info("Starting Ultron server")
-        _CHILDREN.append(
-            subprocess.Popen(
-                [str(ROOT / ".venv" / "Scripts" / "python.exe"), "-m", "ultron.cli"]
-                + ["serve", "--port", str(port)],
-                cwd=ROOT,
-                stdout=out,
-                stderr=out,
-                creationflags=NOWIN,
-            )
+        server = _spawn(
+            "the Ultron server",
+            [str(ROOT / ".venv" / "Scripts" / "python.exe"), "-m", "ultron.cli"]
+            + ["serve", "--port", str(port)],
+            out,
+            ROOT,
         )
+        if server is None:
+            problems.append("The Ultron server didn't start")
+            return problems
     if not _is_hud(HUD_PORT):
         log.info("Starting Ultron HUD")
-        _CHILDREN.append(
-            subprocess.Popen(
-                [
-                    str(ROOT / ".venv" / "Scripts" / "python.exe"),
-                    "-m",
-                    "ultron.cli",
-                    "gui",
-                    "--no-browser",
-                    "--no-server",
-                    "--api-port",
-                    str(port),
-                    "--frontend-port",
-                    str(HUD_PORT),
-                ],
-                cwd=ROOT,
-                stdout=out,
-                stderr=out,
-                creationflags=NOWIN,
-            )
-        )
+        hud_cmd = [str(ROOT / ".venv" / "Scripts" / "python.exe"), "-m", "ultron.cli"]
+        hud_cmd += ["gui", "--no-browser", "--no-server", "--api-port", str(port)]
+        hud_cmd += ["--frontend-port", str(HUD_PORT)]
+        if _spawn("the Ultron HUD", hud_cmd, out, ROOT) is None:
+            problems.append("The Ultron window (HUD) didn't start")
     for _ in range(180):
-        if (not _uses_local_omniroute() or _port_open(20128)) and _port_open(port):
-            return
+        if server is not None and server.poll() is not None:
+            log.error(
+                "The Ultron server stopped while starting (exit code %s); "
+                "its output is in desktop-services.log",
+                server.returncode,
+            )
+            problems.append("The Ultron server stopped while starting")
+            return problems
+        if (not want_omni or _port_open(20128)) and _port_open(port):
+            return problems
         time.sleep(1)
     log.warning("Services did not come up in time")
+    if not _port_open(port):
+        problems.append("The Ultron server didn't come up within 3 minutes")
+    else:
+        problems.append("OmniRoute didn't come up within 3 minutes")
+    return problems
 
 
 def stop_server() -> None:
@@ -385,7 +423,8 @@ class Mouth:
         threading.Thread(target=self._loop, daemon=True, name="ultron-mouth").start()
 
     def say(self, text: str) -> None:
-        if re.search(r"[a-z0-9]", text, re.I):
+        # A letter or digit in any script: Russian or Hindi replies were dropped (#160).
+        if re.search(r"[^\W_]", text):
             self.q.put((self.gen, text))
 
     def stop(self) -> None:
@@ -946,7 +985,12 @@ def orb_frames(state: str, size: int):
     """The floating orb: loops rendered from the HUD's v3 neural orb (scripts/make_widget_orb.py)."""
     from PIL import Image, ImageOps, ImageSequence
 
-    look = {"follow": "hearing", "starting": "idle", "paused": "idle"}.get(state, state)
+    look = {
+        "follow": "hearing",
+        "starting": "idle",
+        "paused": "idle",
+        "failed": "error",
+    }.get(state, state)
     frames = []
     with Image.open(Path(__file__).with_name("widget_orb") / f"{look}.webp") as im:
         for f in ImageSequence.Iterator(im):
@@ -987,6 +1031,7 @@ class Widget:
         "paused": 0.55,
         "error": 0.9,
         "starting": 0.6,
+        "failed": 0.9,
     }
     ACTIVE = ("hearing", "thinking", "speaking", "follow")
     SIZE = 96
@@ -1052,6 +1097,7 @@ class Widget:
                     "thinking",
                     "follow",
                     "error",
+                    "failed",
                 ):
                     self.pil[st] = orb_frames(st, self.SIZE)
             except Exception:
@@ -1181,6 +1227,7 @@ class UltronApp:
         "paused": (110, 110, 110),
         "error": (180, 0, 200),
         "starting": (110, 110, 110),
+        "failed": (180, 0, 200),
     }
     TIPS = {
         "idle": 'Ultron: say "Ultron"',
@@ -1191,6 +1238,7 @@ class UltronApp:
         "paused": "Ultron: microphone off",
         "error": "Ultron: microphone problem (see desktop.log)",
         "starting": "Ultron: starting up",
+        "failed": "Ultron: couldn't start (see desktop.log)",
     }
 
     def __init__(self):
@@ -1353,9 +1401,32 @@ class UltronApp:
         self.done = True
         icon.stop()
 
+    def notify(self, text: str) -> None:
+        """A Windows notification from the tray icon (best effort)."""
+        try:
+            self.icon.notify(text, "Ultron")
+        except Exception:
+            log.debug("Notification failed", exc_info=True)
+
     def _boot(self) -> None:
         self.set_state("starting")
-        ensure_services()
+        try:
+            problems = ensure_services()
+        except Exception:
+            log.exception("Ultron couldn't start its services")
+            problems = ["Ultron couldn't start its services"]
+        if not _port_open(int(API.rsplit(":", 1)[1])):
+            # No brain to talk to: listening would only fail. Stay in the tray so the
+            # user sees the problem and can Quit; the details are in desktop.log.
+            log.error("Ultron isn't running: %s", "; ".join(problems) or "no server")
+            self.set_state("failed")
+            self.notify(
+                (problems[0] if problems else "The Ultron server isn't running")
+                + ". Details are in desktop.log."
+            )
+            return
+        if problems:
+            self.notify(". ".join(problems) + ".")
         # Online as soon as the brain answers; the voice models keep loading in the background.
         self.set_state("idle")
         threading.Thread(target=self._events, daemon=True, name="ultron-events").start()
@@ -1374,6 +1445,11 @@ class UltronApp:
         threading.Thread(target=self._boot, daemon=True, name="ultron-boot").start()
         self.icon.run_detached()  # tray runs in the background; the widget needs the main thread
         Widget(self).run()
+        if self.done:
+            # Daemon threads still hold native PortAudio/ctranslate2/COM state; Py_FinalizeEx
+            # crashes with 0xc0000374 on Windows, causing watchdog() to restart after Quit.
+            logging.shutdown()
+            os._exit(0)
 
 
 def watchdog() -> None:
