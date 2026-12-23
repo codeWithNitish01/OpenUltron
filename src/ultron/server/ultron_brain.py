@@ -73,6 +73,12 @@ PROVIDERS = {  # name: (OpenAI-compatible base URL, key name, default model)
         "NVIDIA_API_KEY",
         "nvidia/nemotron-3.5-lightning-30b-a3b",
     ),
+    # One key for DeepSeek, Kimi, Qwen, GLM and others.
+    "flatkey": (
+        "https://router.flatkey.ai/v1",
+        "FLATKEY_API_KEY",
+        "deepseek-v4-1-flash-1214",
+    ),
     "custom": ("", "ULTRON_API_KEY", ""),  # any other: set ULTRON_API_BASE too
 }
 
@@ -97,6 +103,14 @@ def _endpoint(model: str) -> tuple[str, dict[str, str], str]:
     elif name == "nvidia" and model.startswith("nvidia/") and model.count("/") >= 2:
         model = model.removeprefix("nvidia/")
     return f"{base}/chat/completions", {"Authorization": f"Bearer {key}"}, model
+
+
+def _thinking_off(url: str, model: str) -> dict[str, Any]:
+    """Flatkey's DeepSeek models think first unless told not to: too slow for a voice
+    reply, and thinking counts toward its 700 tokens."""
+    if "router.flatkey.ai" in url and model.startswith("deepseek-"):
+        return {"thinking": {"type": "disabled"}}
+    return {}
 
 
 LOCAL_URL = os.environ.get("OLLAMA_HOST", "http://localhost:11434").rstrip("/")
@@ -702,6 +716,7 @@ def _chat(messages: list[dict[str, Any]], tools: bool) -> dict[str, Any]:
     body: dict[str, Any] = {"model": model, "messages": messages, "max_tokens": 700}
     if not headers:  # OmniRoute; providers differ on reasoning_effort, so only there
         body["reasoning_effort"] = "none"
+    body.update(_thinking_off(url, model))
     if tools:
         body["tools"] = _tools()
     try:
@@ -756,6 +771,7 @@ def _chat_stream(  # -> Generator[str, None, dict]
         # OpenAI's GPT-6 and Claude's new models refuse a temperature
         if "api.openai.com" in url or "api.anthropic.com" in url:
             body.pop("temperature")
+    body.update(_thinking_off(url, model_id))
     content, calls, t = "", {}, time.time()
     try:
         with httpx.stream(

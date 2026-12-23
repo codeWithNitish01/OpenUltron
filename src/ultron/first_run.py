@@ -69,6 +69,12 @@ CHOICES: tuple[Choice, ...] = (
     Choice("Another OpenAI-compatible service (Groq, Mistral, LM Studio...)", "custom"),
     Choice("OmniRoute: a local router across free models", omniroute=True),
     Choice("Local only: Ollama on this PC, no cloud"),
+    # Last, so the numbers above stay the ones people know.
+    Choice(
+        "Flatkey: DeepSeek, Kimi, Qwen, GLM and others with one key (paid)",
+        "flatkey",
+        "https://console.flatkey.ai/keys",
+    ),
 )
 
 # What the file holds, in order: (key, question, secret). The provider block is
@@ -127,7 +133,8 @@ def render(values: dict[str, str]) -> str:
         f"# Empty lines are ignored. To be asked again: {SETUP_HINT}",
         "",
         "# Which AI Ultron thinks with: nvidia, openrouter, gemini, glm, openai,",
-        "# claude, deepseek or custom. Empty = OmniRoute if installed, else local.",
+        "# claude, deepseek, flatkey or custom. Empty = OmniRoute if installed, else",
+        "# local.",
     ]
     lines += [f"{k}={v.pop(k, '')}" for k in PROVIDER_KEYS]
     lines += ["", "# Provider keys (only the one for your provider is needed)"]

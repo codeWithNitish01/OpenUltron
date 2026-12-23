@@ -67,6 +67,13 @@ def test_nvidia_setup():
     assert values["ULTRON_BRAIN_MODEL"] == ""  # empty = the provider's default
 
 
+def test_flatkey_setup():
+    values, _ = run("11", "sk-fk-test-key-123456", "", *OLLAMA_OK, "n", "")
+    assert values["ULTRON_PROVIDER"] == "flatkey"
+    assert values["FLATKEY_API_KEY"] == "sk-fk-test-key-123456"
+    assert values["ULTRON_BRAIN_MODEL"] == ""  # empty = the provider's default
+
+
 def test_skip_at_the_first_question():
     values, _ = run("s")
     assert values is None
