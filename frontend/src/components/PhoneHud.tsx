@@ -40,6 +40,7 @@ export function PhoneHud(p: {
   heard: string;
   callMe: string;
   look: 'orb' | 'humanoid';
+  waking: boolean; // the humanoid is loading
   vision: boolean;
   pilot: boolean;
   pilotCard: 'old' | 'off' | 'ready' | null; // the pop-up at every switch-on
@@ -77,7 +78,7 @@ export function PhoneHud(p: {
   const state = { idle: 'Tap the core to talk', listening: 'Listening', thinking: p.local ? 'Thinking on this phone. The first answer takes the longest.' : 'Thinking', speaking: 'Speaking' }[phase];
   const busy = phase === 'thinking' || phase === 'speaking';
   const typed = !!p.draft.trim();
-  const note = last?.role === 'system' ? last.text : '';
+  const note = last?.role === 'system' ? last.text : p.waking ? 'The humanoid is loading. It needs the internet for that.' : '';
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -239,7 +240,8 @@ const CSS = `
 .ph-ico.on{background:var(--text);color:#1a0505}
 .ph-core{align-self:center;flex:0 1 auto;display:block;width:min(100vw,50dvh);aspect-ratio:1;min-height:0;margin:auto 0 0;padding:0;border:0;background:none;border-radius:50%}
 .ph-core .jv-canvas{position:absolute;inset:0;width:100%;height:100%}
-.ph-core svg{position:absolute;inset:3%;width:94%;height:94%;fill:none;stroke:var(--acc);opacity:.34;animation:jv-rot 90s linear infinite;transition:opacity .5s}
+/* no taps: as it turns, the ring's square corners reach over the top buttons */
+.ph-core svg{pointer-events:none;position:absolute;inset:3%;width:94%;height:94%;fill:none;stroke:var(--acc);opacity:.34;animation:jv-rot 90s linear infinite;transition:opacity .5s}
 .ph-core svg .arc{opacity:0;transition:opacity .4s;transform-origin:center;stroke:var(--warm);stroke-linecap:round}
 .jv-thinking .ph-core svg{opacity:.8}
 .jv-thinking .ph-core svg .arc{opacity:1;animation:jv-rot 1.3s linear infinite}

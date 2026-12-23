@@ -26,6 +26,7 @@ import app.tauri.plugin.Plugin
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.Calendar
 import java.util.Locale
 import java.util.concurrent.Executors
 import kotlin.math.roundToInt
@@ -57,7 +58,8 @@ class CommandPlugin(private val activity: Activity) : Plugin(activity) {
     @Command
     fun run(invoke: Invoke) {
         val a = invoke.parseArgs(CommandArgs::class.java)
-        val said = try { act(a) } catch (_: ActivityNotFoundException) { null } catch (_: SecurityException) { "Your phone didn't allow that." }
+        val said = try { act(a) } catch (_: ActivityNotFoundException) { if (a.action in CLOCK) "Your clock app doesn't let me set that. Please set it there yourself." else null }
+            catch (_: SecurityException) { "Your phone didn't allow that." }
         val answer = { text: String? -> invoke.resolve(JSObject().apply { if (text != null) put("said", text) }) }
         val sound = when (a.action) { "play", "next", "previous" -> true; "pause" -> false; else -> null }
         if (said == null || sound == null || said == SILENT) return answer(said)
@@ -107,8 +109,7 @@ class CommandPlugin(private val activity: Activity) : Plugin(activity) {
             "Alarm set for ${clock(a.hour, a.minute)}."
         }
         "timer" -> if (a.number !in 1..86400) null else {
-            go(Intent(AlarmClock.ACTION_SET_TIMER).putExtra(AlarmClock.EXTRA_LENGTH, a.number).putExtra(AlarmClock.EXTRA_SKIP_UI, true))
-            "Timer started: ${span(a.number)}."
+            countdown(a.number, "")?.let { "Your clock app doesn't take timers from me, so I set an alarm for $it instead." } ?: "Timer started: ${span(a.number)}."
         }
         "remindat" -> if (a.hour !in 0..23 || a.minute !in 0..59 || a.text.isBlank()) null else {
             go(Intent(AlarmClock.ACTION_SET_ALARM).putExtra(AlarmClock.EXTRA_HOUR, a.hour).putExtra(AlarmClock.EXTRA_MINUTES, a.minute)
@@ -116,9 +117,8 @@ class CommandPlugin(private val activity: Activity) : Plugin(activity) {
             "I'll remind you at ${clock(a.hour, a.minute)}: ${a.text}. It's in your clock app."
         }
         "remindin" -> if (a.number !in 1..86400 || a.text.isBlank()) null else {
-            go(Intent(AlarmClock.ACTION_SET_TIMER).putExtra(AlarmClock.EXTRA_LENGTH, a.number)
-                .putExtra(AlarmClock.EXTRA_MESSAGE, a.text.take(100)).putExtra(AlarmClock.EXTRA_SKIP_UI, true))
-            "I'll remind you in ${span(a.number)}: ${a.text}. It's in your clock app."
+            val at = countdown(a.number, a.text.take(100))
+            "I'll remind you ${if (at == null) "in ${span(a.number)}" else "at $at"}: ${a.text}. It's in your clock app."
         }
         "pause" -> if (!audio.isMusicActive) SILENT else { key(KeyEvent.KEYCODE_MEDIA_PAUSE); "Paused." }
         "play" -> { key(KeyEvent.KEYCODE_MEDIA_PLAY); "Playing." }
@@ -133,6 +133,19 @@ class CommandPlugin(private val activity: Activity) : Plugin(activity) {
         "call" -> if (!Regex("""\+?\d{3,15}""").matches(a.text)) null else { go(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", a.text, null))); "Press call when you're ready." }
         "playthis" -> play(a.text.take(100))
         else -> null
+    }
+
+    /** Starts a timer. Samsung's clock takes none from other apps: then it sets an alarm, and gives its time. */
+    private fun countdown(seconds: Int, label: String): String? {
+        try {
+            go(Intent(AlarmClock.ACTION_SET_TIMER).putExtra(AlarmClock.EXTRA_LENGTH, seconds).putExtra(AlarmClock.EXTRA_MESSAGE, label.ifEmpty { null }).putExtra(AlarmClock.EXTRA_SKIP_UI, true))
+            return null
+        } catch (e: ActivityNotFoundException) {
+            val (hour, minute) = alarmFor(Calendar.getInstance(), seconds) ?: throw e
+            go(Intent(AlarmClock.ACTION_SET_ALARM).putExtra(AlarmClock.EXTRA_HOUR, hour).putExtra(AlarmClock.EXTRA_MINUTES, minute)
+                .putExtra(AlarmClock.EXTRA_MESSAGE, label.ifEmpty { null }).putExtra(AlarmClock.EXTRA_SKIP_UI, true))
+            return clock(hour, minute)
+        }
     }
 
     private fun go(intent: Intent) = activity.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -207,4 +220,13 @@ class CommandPlugin(private val activity: Activity) : Plugin(activity) {
         fun span(s: Int): String = listOf(s / 3600 to "hour", s / 60 % 60 to "minute", s % 60 to "second")
             .filter { it.first > 0 }.joinToString(" ") { "${it.first} ${it.second}${if (it.first == 1) "" else "s"}" }
     }
+}
+
+private val CLOCK = setOf("alarm", "timer", "remindat", "remindin")
+
+/** The alarm that stands in for a timer: whole minutes, never early. Null when an alarm can't: under a minute, or a day away. */
+internal fun alarmFor(now: Calendar, seconds: Int): Pair<Int, Int>? {
+    if (seconds !in 60..86_000) return null
+    val at = (now.clone() as Calendar).apply { add(Calendar.SECOND, seconds + 59) }
+    return at.get(Calendar.HOUR_OF_DAY) to at.get(Calendar.MINUTE)
 }

@@ -17,6 +17,7 @@ import os
 import re
 import smtplib
 import sys
+import threading
 import time
 from datetime import datetime
 from email.header import decode_header, make_header
@@ -29,6 +30,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, Field
 
+from ultron import languages
 from ultron.engine.openai_compat_engines import normalize_openai_base_url
 from ultron.server.cloud_router import _int_env
 from ultron.server.ultron_safety import log_action, recent_actions, redact
@@ -100,16 +102,15 @@ def _endpoint(model: str) -> tuple[str, dict[str, str], str]:
 LOCAL_URL = os.environ.get("OLLAMA_HOST", "http://localhost:11434").rstrip("/")
 LOCAL_MODEL = os.environ.get("OMNIROUTE_LOCAL_FALLBACK", "qwen3.5:2b")
 
+# The yes and no words come from the language packs (src/ultron/languages).
 _YES = re.compile(
-    r"^\s*(yes|yeah|yep|yup|ok(ay)?|sure|send( it| now)?|go ahead|confirm(ed)?|do it|"
+    rf"^\s*({languages.phrases('yes')})\b[\s.!,]*"
     # Up to two polite words, so "yes, please, Ultron" is long enough for Voice ID.
-    r"haan?|ha|ji|bhej( do|o)?|haan bhej( do)?)\b[\s.!,]*((please|sir|ultron)[\s.!,]*){0,2}$",
+    r"((please|sir|ultron)[\s.!,]*){0,2}$",
     re.I,
 )
-_NO = re.compile(r"^\s*(no|nope|nah|cancel|stop|don'?t|mat|nahi|rehne do)\b", re.I)
-_YES_AND = re.compile(
-    r"^\s*(yes|yeah|yep|ok(ay)?|sure|go ahead|haan?)\b[\s,.!]*(.*)$", re.I
-)
+_NO = re.compile(rf"^\s*({languages.phrases('no')})\b", re.I)
+_YES_AND = re.compile(rf"^\s*({languages.phrases('yes_and')})\b[\s,.!]*(.*)$", re.I)
 _YES_FILLER = set("the it that this please now app ultron sir and".split())
 _UNSURE = set(
     "no not don dont cancel stop wait but instead keep nahi mat nao nein nicht non".split()
@@ -567,13 +568,42 @@ def _modules() -> tuple[Any, ...]:
     return tuple(modules)
 
 
+def _all_tools() -> list[dict[str, Any]]:
+    return TOOLS + [t for m in _modules() for t in m.TOOLS]
+
+
+_TOOLS_LOCK = threading.Lock()  # two quick clicks in the HUD must not lose one
+
+
+def _tools_off_file() -> Any:
+    from ultron.core.paths import get_config_dir
+
+    return get_config_dir() / "tools_off.json"
+
+
+def _tools_off() -> set[str]:
+    """Tools the user switched off in the HUD."""
+    try:
+        names = json.loads(_tools_off_file().read_text(encoding="utf-8"))
+        return {str(n) for n in names}
+    except (OSError, ValueError, TypeError):
+        return set()
+
+
+def _switched_off(name: str) -> str:
+    return f"The user switched the tool {name} off."
+
+
 def _tools(own_browser: bool = True) -> list[dict[str, Any]]:
-    """All tools. Ultron's own browser (browser_*) only once the user asked for it:
-    a small model otherwise reaches for it instead of the user's own Edge."""
-    tools = TOOLS + [t for m in _modules() for t in m.TOOLS]
-    if own_browser:
-        return tools
-    return [t for t in tools if not t["function"]["name"].startswith("browser_")]
+    """The tools the user left on. Ultron's own browser (browser_*) only once the user
+    asked for it: a small model otherwise reaches for it instead of the user's own Edge."""
+    off = _tools_off()
+    return [
+        t
+        for t in _all_tools()
+        if t["function"]["name"] not in off
+        and (own_browser or not t["function"]["name"].startswith("browser_"))
+    ]
 
 
 def persona(text: str) -> str:
@@ -801,7 +831,10 @@ def _chat_stream(  # -> Generator[str, None, dict]
 
 def _run_tool(conv: str, name: str, args: dict[str, Any], said: str = "") -> str:
     """Run a tool; the result is redacted (secrets, OTPs, cards) before the cloud sees it, and logged."""
-    result = _run_tool_raw(conv, name, args, said)
+    if name in _tools_off():
+        result = _switched_off(name)
+    else:
+        result = _run_tool_raw(conv, name, args, said)
     result = redact(result)
     try:
         log_action(conv, name, args, result)
@@ -851,6 +884,7 @@ def _run_tool_raw(conv: str, name: str, args: dict[str, Any], said: str = "") ->
                 _DRAFTS[conv] = {
                     "ts": time.time(),
                     "kind": "pc",
+                    "tool": name,
                     "mod": mod.__name__,
                     "say": result["confirm"],
                     "action": result["action"],
@@ -953,7 +987,7 @@ def _bare_call(content: str) -> list[dict[str, Any]]:
     or "media_control next". When the reply is only that and names a real tool,
     make it the call (same tools, same gates)."""
     j = re.fullmatch(r"\s*([a-z_]+)\s*(\{.*\})\s*", content, re.S)
-    if j and j.group(1) in {t["function"]["name"] for t in _tools()}:
+    if j and j.group(1) in {t["function"]["name"] for t in _all_tools()}:
         try:  # 'desktop_elements {"app":"Edge"}'
             json.loads(j.group(2))
         except ValueError:
@@ -962,7 +996,8 @@ def _bare_call(content: str) -> list[dict[str, Any]]:
         return [{"id": "text-call-0", "type": "function", "function": call}]
     m = _BARE_CALL.fullmatch(content)
     tool = m and next(
-        (t["function"] for t in _tools() if t["function"]["name"] == m.group(1)), None
+        (t["function"] for t in _all_tools() if t["function"]["name"] == m.group(1)),
+        None,
     )
     if not tool:
         return []
@@ -1000,6 +1035,12 @@ def _announce(d: dict[str, Any]) -> str:
 
 def _approved(conv: str, draft: dict[str, Any], last: str) -> str | None:
     """Handle a pending draft/action. Returns the reply, or None to continue normally."""
+    tool = draft.get("tool", "draft_email" if draft.get("kind") != "pc" else "")
+    approves = _YES.match(last) or (
+        draft.get("kind") == "pc" and _restates(last, draft.get("say", ""))
+    )
+    if approves and tool in _tools_off():
+        return _switched_off(tool)
     if draft.get("kind") == "pc":
         if _YES.match(last) or _restates(last, draft.get("say", "")):
             mod_name = draft.get("mod", "ultron.server.pc_control")
@@ -1786,7 +1827,7 @@ def reply_events(conv: str, messages: list[dict[str, Any]]):
                 and not (
                     word
                     and "_" in word.group()
-                    and word.group() in {t["function"]["name"] for t in _tools()}
+                    and word.group() in {t["function"]["name"] for t in _all_tools()}
                 )
             ):
                 live = True
@@ -2123,6 +2164,51 @@ def ultron_vision(request: Request, on: bool, mini: bool = False) -> dict[str, A
     _check(request)
     _VISION.update(on=on, mini=on and mini)
     return {"on": _VISION["on"], "mini": _VISION["mini"]}
+
+
+class _ToolSwitch(BaseModel):
+    name: str
+    on: bool
+
+
+@ultron_router.get("/v1/ultron/tools")
+def ultron_tools(request: Request) -> list[dict[str, Any]]:
+    """Every tool, with its group and whether it is on, for the HUD's tool menu."""
+    _check(request)
+    off = _tools_off()
+    groups = {
+        t["function"]["name"]: m.__name__.rsplit(".", 1)[-1]
+        for m in _modules()
+        for t in m.TOOLS
+    }
+    return [
+        {
+            "name": (name := t["function"]["name"]),
+            "description": t["function"].get("description", ""),
+            "group": groups.get(name, "assistant"),
+            "on": name not in off,
+        }
+        for t in _all_tools()
+    ]
+
+
+@ultron_router.post("/v1/ultron/tools")
+def ultron_tool_switch(req: _ToolSwitch, request: Request) -> dict[str, bool]:
+    """Switch one tool on or off. With the owner lock on, only the owner may."""
+    _check(request, json_body=True)
+    from ultron import owner_lock
+
+    if owner_lock.locked() and not owner_lock.owner_ok.get():
+        raise HTTPException(status_code=403, detail="Owner lock is on")
+    if req.name not in {t["function"]["name"] for t in _all_tools()}:
+        raise HTTPException(status_code=404, detail="Unknown tool")
+    with _TOOLS_LOCK:
+        off = _tools_off()
+        off.discard(req.name) if req.on else off.add(req.name)
+        path = _tools_off_file()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(sorted(off)), encoding="utf-8")
+    return {"on": req.on}
 
 
 @ultron_router.post("/v1/ultron/pilot")
