@@ -106,6 +106,9 @@ LOCAL_MODEL = os.environ.get("OMNIROUTE_LOCAL_FALLBACK", "qwen3.5:2b")
 # spreads a model over VRAM, RAM and SSD, is http://127.0.0.1:10100/inference/v1.
 # Vision stays on OLLAMA_HOST.
 LOCAL_CHAT_URL = os.environ.get("ULTRON_LOCAL_URL", "").rstrip("/")
+# That server has its own model ids (GET /v1/models), so it has its own setting. The
+# Ollama model above keeps serving everything else.
+LOCAL_CHAT_MODEL = os.environ.get("ULTRON_LOCAL_MODEL") or LOCAL_MODEL
 
 # The yes and no words come from the language packs (src/ultron/languages).
 _YES = re.compile(
@@ -660,14 +663,14 @@ def _local_server(messages: list[dict[str, Any]]) -> dict[str, Any]:
     r = httpx.post(
         f"{LOCAL_CHAT_URL}/chat/completions",
         json={
-            "model": body["model"],
+            "model": LOCAL_CHAT_MODEL,
             "messages": body["messages"],
             "max_tokens": body["options"]["num_predict"],
         },
         timeout=httpx.Timeout(120, connect=2.0),
     )
     r.raise_for_status()
-    _BRAIN.update(model=LOCAL_MODEL, ms=int((time.time() - t) * 1000))
+    _BRAIN.update(model=LOCAL_CHAT_MODEL, ms=int((time.time() - t) * 1000))
     content = r.json()["choices"][0]["message"].get("content") or ""
     return {"role": "assistant", "content": content}
 

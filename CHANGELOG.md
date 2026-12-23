@@ -12,7 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 **Local models.** `ultron model recommend` suggests an Ollama model that suits this PC,
 and `ULTRON_LOCAL_URL` sends the offline chat to another OpenAI-compatible server,
-such as Magnitude. Vision stays on Ollama.
+such as Magnitude (name its model in `ULTRON_LOCAL_MODEL`). Vision stays on Ollama.
 
 **Accessibility: ADHD mode.** Settings, then **Accessibility**. Ultron answers with
 the next step first, in a few short sentences, one step at a time. Off by default.
