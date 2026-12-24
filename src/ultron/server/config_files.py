@@ -1,61 +1,31 @@
-"""What the Advanced settings panel in the HUD shows: every place Ultron keeps its state.
+"""What the Advanced panel in the HUD shows: every place Ultron keeps its state.
 
 The Advanced section answers "where does this live?" for anything that is normally
 buried in the Settings drawer or on disk:
 
-- settings: the HUD's own local look/voice settings (stored in the browser's localStorage)
-  and the server-side brain settings file.
-- tools: every tool Ultron can use, with its group and whether it is switched on
-  (the same data as ``GET /v1/ultron/tools``).
+- settings: the HUD's own look/voice settings (the browser's localStorage) and the
+  server-side brain settings file.
+- tools: every tool Ultron can use, with its group and whether it is switched on.
 - files: known runtime files and databases under Ultron's home directory
   (``~/.openjarvis`` by default, or ``$OPENJARVIS_HOME``), with size, modified time and
-  a short description. File contents are never returned here, and paths are restricted
-  to the Ultron home directory (no arbitrary reads).
+  a short description.
+
+File contents are never returned, by anything in this module or by any route: a name,
+a size and a date answer "where does this live?", and a list of words to hide
+always misses something (``cloud-keys.env`` holds a calendar link that is itself a
+secret, ``inference.json`` holds keys inside URLs, ``ultron.db`` holds the user's
+memories). Ultron reads its own files; nobody reads them back out over HTTP.
 """
 
 from __future__ import annotations
 
-import os
 import time
 from pathlib import Path
 from typing import Any
 
 from ultron.core.paths import get_config_dir
 
-_SECRET_WORDS = ("KEY", "SECRET", "TOKEN", "PASSWORD", "PASS", "COOKIE")
-_REDACTED = "•••••••• (hidden)"
-
-
-def _redact(text: str) -> str:
-    """Hide secrets in a value before it leaves the server.
-
-    Never returns any of: API keys in Ultron's env, key=value lines whose key name
-    looks secret, or bearer tokens. Uses the brain's own redactor when available.
-    """
-    try:
-        from ultron.server.ultron_safety import redact
-
-        text = redact(text)
-    except Exception:
-        pass
-    for k, v in os.environ.items():
-        if any(w in k.upper() for w in _SECRET_WORDS) and len(v) >= 8:
-            text = text.replace(v, _REDACTED)
-    out = []
-    for line in text.splitlines():
-        if "=" in line:
-            key = line.split("=", 1)[0].strip()
-            if any(w in key.upper() for w in _SECRET_WORDS):
-                out.append(f"{key}={_REDACTED}")
-                continue
-        if "Bearer " in line:
-            line = line.split("Bearer ", 1)[0] + "Bearer " + _REDACTED
-        out.append(line)
-    return "\n".join(out)
-
-
 # Files the Advanced panel knows about: (relative name, title, description).
-# Only these paths can be read; anything else is refused with 404.
 KNOWN_FILES: tuple[tuple[str, str, str], ...] = (
     (
         "cloud-keys.env",
@@ -183,53 +153,8 @@ def list_files(extra: list[Path] | None = None) -> list[dict[str, Any]]:
     return items
 
 
-def _resolved_known(name: str) -> Path | None:
-    """Return the known file's path, or None if `name` isn't in KNOWN_FILES.
-
-    Only known file names can be read: no user-supplied paths ever touch the disk.
-    """
-    for known, _title, _desc in KNOWN_FILES:
-        if known == name:
-            return (config_dir() / known).resolve()
-    return None
-
-
-def read_file(name: str, *, max_bytes: int = 200_000) -> dict[str, Any]:
-    """Read a known runtime file with secrets redacted and size capped."""
-    path = _resolved_known(name)
-    if path is None:
-        raise KeyError(name)
-    meta = _describe(path)
-    if not meta["exists"]:
-        return {
-            "name": name,
-            "path": str(path),
-            "exists": False,
-            "text": "",
-            "truncated": False,
-            "redacted": False,
-            "size": 0,
-        }
-    raw = path.read_bytes()
-    truncated = len(raw) > max_bytes
-    if truncated:
-        raw = raw[-max_bytes:]  # logs: the newest lines are at the end
-    text = raw.decode("utf-8", errors="replace")
-    redacted_text = _redact(text)
-    return {
-        "name": name,
-        "path": str(path),
-        "exists": True,
-        "text": redacted_text,
-        "truncated": truncated,
-        "redacted": redacted_text != text,
-        "size": meta["size"],
-    }
-
-
 __all__ = [
     "KNOWN_FILES",
     "config_dir",
     "list_files",
-    "read_file",
 ]
