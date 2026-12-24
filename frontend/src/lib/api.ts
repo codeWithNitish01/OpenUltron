@@ -323,6 +323,16 @@ export async function checkHealth(): Promise<boolean> {
   return probe('/v1/connectors');
 }
 
+// The block a maintainer needs, already redacted server-side: this is what the
+// "Copy diagnostics" button hands the user, so it must never need reading first.
+export async function fetchDiagnostics(lines: number = 40): Promise<string> {
+  const res = await apiFetch(`/v1/ultron/diagnostics?lines=${lines}`);
+  if (!res.ok) throw new Error(`Failed: ${res.status}`);
+  const body = (await res.json()) as { report?: unknown };
+  if (typeof body.report !== 'string') throw new Error('Malformed diagnostics reply');
+  return body.report;
+}
+
 export async function fetchEnergy(): Promise<unknown> {
   if (isTauri()) {
     try {

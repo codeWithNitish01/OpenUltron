@@ -607,3 +607,29 @@ def doctor(as_json: bool, probe_remote: bool) -> None:
 
     if bg_failed:
         raise click.exceptions.Exit(code=1)
+
+
+@click.command()
+@click.option(
+    "--lines",
+    default=60,
+    show_default=True,
+    type=click.IntRange(0, 5000),
+    help="How much of each log to include.",
+)
+@click.option(
+    "--checks/--no-checks",
+    default=True,
+    help="Run the doctor checks too (this is the slow part).",
+)
+def diagnostics(lines: int, checks: bool) -> None:
+    """Print a redacted report you can paste into a bug report.
+
+    Credentials are stripped and your home directory becomes `~`, so the block is safe
+    to share. The HUD's Copy diagnostics button fetches the same report from the server
+    without the checks.
+    """
+    from ultron.core import diagnostics as diag
+
+    results = _run_all_checks() if checks else None
+    click.echo(diag.report(lines=lines, checks=results), nl=False)

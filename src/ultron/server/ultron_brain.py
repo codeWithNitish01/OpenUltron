@@ -2513,6 +2513,19 @@ def ultron_bugbounty(request: Request) -> dict[str, Any]:
     return bugbounty.summary()
 
 
+@ultron_router.get("/v1/ultron/diagnostics")
+def ultron_diagnostics(request: Request, lines: int = 40) -> dict[str, Any]:
+    """The redacted report behind the HUD's Copy diagnostics button. Read-only.
+
+    No engine probes: this is served synchronously to a page that is waiting for it, and
+    a report that takes a minute is one nobody copies.
+    """
+    _check(request)
+    from ultron.core import diagnostics
+
+    return {"report": diagnostics.report(lines=max(0, min(lines, 500)))}
+
+
 @ultron_router.post("/v1/ultron/vision")
 def ultron_vision(request: Request, on: bool, mini: bool = False) -> dict[str, Any]:
     """The HUD reports vision mode, and whether its window should float small (desktop app)."""
