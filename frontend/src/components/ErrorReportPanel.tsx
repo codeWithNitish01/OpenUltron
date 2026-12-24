@@ -5,6 +5,7 @@ import {
   buildIssueLink,
   formatConsoleEntries,
   getConsoleEntries,
+  redactSecrets,
   type ErrorReportInput,
 } from '../lib/errorReport';
 
@@ -24,6 +25,17 @@ export function ErrorReportPanel({ report, onDismiss }: Props) {
   const body = useMemo(
     () => buildIssueBody(report, { consoleEntries, includeConsole }),
     [report, consoleEntries, includeConsole],
+  );
+  // The panel shows the same text the report sends, so it is redacted the same way:
+  // anything visible can end up in a screenshot of a public issue.
+  const shown = useMemo(
+    () => ({
+      message: redactSecrets(report.message),
+      cause: report.cause ? redactSecrets(report.cause) : undefined,
+      steps: report.steps?.map((s) => redactSecrets(s)),
+      error: report.error ? redactSecrets(report.error) : undefined,
+    }),
+    [report],
   );
 
   async function copyDetails() {
@@ -46,33 +58,33 @@ export function ErrorReportPanel({ report, onDismiss }: Props) {
   return (
     <div
       role="alert"
-      className="rounded-xl border p-3 text-sm my-2"
+      className="jv-error rounded-xl border p-3 text-sm my-2"
       style={{ borderColor: 'rgba(220,38,38,0.4)', background: 'rgba(220,38,38,0.06)' }}
     >
       <div className="flex items-start gap-2">
         <AlertTriangle size={16} className="mt-0.5 shrink-0" style={{ color: 'var(--color-error)' }} />
         <div className="flex-1 min-w-0">
           <p className="font-medium" style={{ color: 'var(--color-text)' }}>
-            {report.message}
+            {shown.message}
           </p>
-          {report.cause && (
+          {shown.cause && (
             <p className="mt-1" style={{ color: 'var(--color-text-secondary)' }}>
-              Cause: {report.cause}
+              Cause: {shown.cause}
             </p>
           )}
-          {report.steps && report.steps.length > 0 && (
+          {shown.steps && shown.steps.length > 0 && (
             <ul className="mt-1 list-disc pl-5" style={{ color: 'var(--color-text-secondary)' }}>
-              {report.steps.map((s) => (
+              {shown.steps.map((s) => (
                 <li key={s}>{s}</li>
               ))}
             </ul>
           )}
-          {report.error && (
+          {shown.error && (
             <pre
               className="mt-2 p-2 rounded overflow-auto max-h-32 text-xs"
               style={{ background: 'var(--color-bg-tertiary)', color: 'var(--color-text-secondary)' }}
             >
-              {report.error}
+              {shown.error}
             </pre>
           )}
           <div className="mt-2 flex flex-wrap items-center gap-2">
@@ -114,7 +126,7 @@ export function ErrorReportPanel({ report, onDismiss }: Props) {
               className="mt-2 p-2 rounded overflow-auto max-h-40 text-[11px]"
               style={{ background: 'var(--color-bg-tertiary)', color: 'var(--color-text-secondary)' }}
             >
-              {formatConsoleEntries(consoleEntries).slice(0, 4000)}
+              {redactSecrets(formatConsoleEntries(consoleEntries)).slice(0, 4000)}
             </pre>
           )}
         </div>

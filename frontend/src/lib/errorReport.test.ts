@@ -95,6 +95,47 @@ describe('redaction of real provider keys', () => {
     expect(out).toContain('example.com');
   });
 
+  // Made-up values in each provider's real shape: a `custom` provider means any of
+  // them can end up in an error, so no prefix may be left readable.
+  const SHAPES: [string, string][] = [
+    ['github_pat_', 'github_pat_11ABCDEFG0123456789_abcdefghijklmnopqrstuvwxyz0123456789'],
+    ['hf_', 'hf_abcdefghijklmnopqrstuvwxyz0123456789'],
+    ['xai-', 'xai-abcdefghijklmnopqrstuvwxyz0123456789'],
+    ['csk-', 'csk-abcdefghijklmnopqrstuvwxyz0123456789'],
+    ['pplx-', 'pplx-abcdefghijklmnopqrstuvwxyz0123456789'],
+    ['telegram', '123456789:AAabcdefghijklmnopqrstuvwxyz0123456'],
+  ];
+  for (const [name, secret] of SHAPES) {
+    it(`redacts a ${name} key`, () => {
+      const out = redactSecrets(`provider key ${secret} rejected`);
+      expect(out).not.toContain(secret);
+      expect(out).toContain('<redacted>');
+    });
+  }
+
+  it('redacts a key inside JSON, where a quote follows the name', () => {
+    const out = redactSecrets('{"api_key": "sk-live-not-a-real-value", "model": "ultron-free"}');
+    expect(out).not.toContain('sk-live-not-a-real-value');
+    expect(out).toContain('"model": "ultron-free"'); // the rest of the JSON survives
+  });
+
+  it('redacts an email address', () => {
+    const out = redactSecrets('login failed for elton.aguiar+ultron@example.co.uk at 12:00');
+    expect(out).not.toContain('elton.aguiar');
+    expect(out).not.toContain('example.co.uk');
+    expect(out).toContain('at 12:00');
+  });
+
+  it('redacts a Windows user path inside the stringified diagnostics', () => {
+    const body = buildIssueBody({
+      message: 'log write failed',
+      diagnostics: { logPath: String.raw`C:\Users\elton\AppData\Local\ultron.log`, rows: [String.raw`C:\Users\elton\x`] },
+    });
+    expect(body).toContain('### Diagnostics');
+    expect(body).not.toContain('elton');
+    expect(body).toContain(String.raw`C:\\Users\\<user>`);
+  });
+
   it('redacts the message and cause too, not only the raw error', () => {
     const body = buildIssueBody({
       message: 'Failed with key sk-abcdefghijklmnopqrstuvwx',

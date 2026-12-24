@@ -2831,6 +2831,10 @@ const CSS = `
 .jv-voice-actions{display:flex;gap:10px}
 .jv-voice-wait{margin:0;color:var(--muted);font-size:14px;line-height:1.45}
 .jv-voice-status{min-height:1.5em;color:var(--text)!important}
+/* The error panel is written against the app's theme tokens, which follow the OS
+   theme; on the always-dark HUD that is black text on black in light mode. Inside
+   .jv it reads the page's own colours instead. */
+.jv .jv-error{--color-text:var(--text);--color-text-secondary:var(--muted);--color-bg-tertiary:rgba(0,0,0,.45);--color-border:var(--line);--color-error:#ff6b6b}
 .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 @keyframes jv-rot{to{transform:rotate(360deg)}}
 @keyframes jv-blink{50%{opacity:.35}}

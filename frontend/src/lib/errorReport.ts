@@ -102,33 +102,71 @@ export function formatConsoleEntries(list: ConsoleEntry[]): string {
 }
 
 /**
- * Everything that looks like a credential, replaced by `<redacted>`.
+ * Every credential shape and personal identifier, replaced before it is shown or
+ * sent.
  *
  * The report is pasted into a public issue, so this covers every provider the app
- * can be pointed at, a `?key=` in a URL, and the Windows user name inside a path
- * (a stack trace usually carries both). It over-redacts on purpose: a lost detail
- * costs a question, a leaked key is permanent.
+ * can be pointed at, a `?key=` in a URL, an email address, and the Windows/UNIX
+ * account name inside a path (a stack trace usually carries both). A `custom`
+ * provider can be anything, so provider keys are matched by prefix wherever they
+ * appear and by name inside JSON. It over-redacts on purpose: a lost detail costs a
+ * question, a leaked key is permanent.
  */
 export function redactSecrets(text: string): string {
   return (
     text
       .replace(/(Bearer\s+)[A-Za-z0-9._\-]{10,}/gi, '$1<redacted>')
       .replace(/\b(sk|ghp|gho|ghs|xoxb|xoxp|AKIA)[A-Za-z0-9_\-]{12,}\b/g, '<redacted>')
-      // Provider-prefixed keys: Google, NVIDIA, Groq, Anthropic, OpenRouter, Stripe.
+      // Provider-prefixed keys: Google, NVIDIA, Groq, Anthropic, OpenRouter, Stripe,
+      // GitHub fine-grained PAT, Hugging Face, xAI, Cerebras, Perplexity.
       .replace(/\bAIza[0-9A-Za-z_\-]{20,}/g, '<redacted>')
       .replace(/\bnvapi-[0-9A-Za-z_\-]{20,}/g, '<redacted>')
       .replace(/\bgsk_[0-9A-Za-z]{20,}/g, '<redacted>')
       .replace(/\bsk-ant-[0-9A-Za-z_\-]{20,}/g, '<redacted>')
       .replace(/\bsk-or-v1-[0-9a-f]{20,}/g, '<redacted>')
       .replace(/\b(rk|pk)_(live|test)_[0-9A-Za-z]{16,}/g, '<redacted>')
+      .replace(/\bgithub_pat_[0-9A-Za-z_]{20,}/g, '<redacted>')
+      .replace(/\bhf_[0-9A-Za-z]{20,}/g, '<redacted>')
+      .replace(/\bxai-[0-9A-Za-z_\-]{20,}/g, '<redacted>')
+      .replace(/\bcsk-[0-9A-Za-z]{20,}/g, '<redacted>')
+      .replace(/\bpplx-[0-9A-Za-z]{20,}/g, '<redacted>')
+      // Telegram bot token: the bot id, a colon, then the secret.
+      .replace(/\b\d{6,12}:[A-Za-z0-9_\-]{30,}/g, '<redacted>')
       // `?key=`, `&api_key=`, `?token=` and their friends, inside any URL.
       .replace(/([?&](?:key|api[_-]?key|access[_-]?token|token|sig|signature)=)[^&\s"']{4,}/gi, '$1<redacted>')
+      // JSON (`"api_key": "…"`): the quote after the name would stop the `[=:]` rule
+      // below, and a `custom` provider can name its key anything.
+      .replace(
+        /("(?:api[_-]?key|key|access[_-]?token|refresh[_-]?token|auth[_-]?token|token|password|passwd|secret|client[_-]?secret|private[_-]?key|credential|authorization|signature)"\s*:\s*")(?:[^"\\]|\\.)*"/gi,
+        '$1<redacted>"',
+      )
       .replace(/((?:api[_-]?key|token|password|secret|passwd)\s*[=:]\s*)[^\s"']{6,}/gi, '$1<redacted>')
       // A URL's user:password (https://user:pw@host) keeps the host, drops the login.
       .replace(/(\/\/)[^/\s:@]+:[^/\s@]+@/g, '$1<redacted>@')
       // C:\Users\<name> and /home/<name>: the account name is personal data.
       .replace(/([A-Za-z]:\\Users\\|\/home\/|\/Users\/)[^\\/\s"']+/g, '$1<user>')
+      // An email address is an account name with a domain; `<redacted>@` from the
+      // rule above is left alone so the host still reads.
+      .replace(/(^|[^A-Za-z0-9._%+\-<>])[A-Za-z0-9._%+\-]+@[A-Za-z0-9\-]+(?:\.[A-Za-z0-9\-]+)*\.[A-Za-z]{2,}/g, '$1<email>')
   );
+}
+
+/**
+ * A diagnostics object with every string put through redactSecrets, before
+ * `JSON.stringify` escapes it. Stringifying first doubles every backslash, so
+ * `C:\Users\Name` arrives as `C:\\Users\\Name` and the path rule no longer sees a
+ * path; redacting the values keeps the rule on the text it was written for.
+ */
+function redactValues(value: unknown, depth = 0): unknown {
+  if (typeof value === 'string') return redactSecrets(value);
+  if (depth > 8) return typeof value === 'object' ? '<nested>' : value;
+  if (Array.isArray(value)) return value.map((v) => redactValues(v, depth + 1));
+  if (value && typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) out[k] = redactValues(v, depth + 1);
+    return out;
+  }
+  return value;
 }
 
 export function buildIssueBody(
@@ -161,7 +199,7 @@ export function buildIssueBody(
   if (input.diagnostics) {
     lines.push('', '### Diagnostics');
     lines.push('```json');
-    lines.push(redactSecrets(JSON.stringify(input.diagnostics, null, 2).slice(0, 6000)));
+    lines.push(redactSecrets(JSON.stringify(redactValues(input.diagnostics), null, 2).slice(0, 6000)));
     lines.push('```');
   }
   if (opts.includeConsole) {
