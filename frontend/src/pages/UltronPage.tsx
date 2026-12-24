@@ -2210,69 +2210,69 @@ export function UltronPage() {
             </fieldset>
 
             <label>
+              <span>Look</span>
               <Tip text="How Ultron looks on screen: the orb, or the full-screen humanoid sentinel.">
-                <span>Look</span>
+                <select value={look} onChange={(e) => setLook(e.target.value as Look)}>
+                  <option value="orb">Orb</option>
+                  <option value="humanoid">Humanoid (Sentinel hologram, full screen)</option>
+                </select>
               </Tip>
-              <select value={look} onChange={(e) => setLook(e.target.value as Look)}>
-                <option value="orb">Orb</option>
-                <option value="humanoid">Humanoid (Sentinel hologram, full screen)</option>
-              </select>
             </label>
 
             <label>
+              <span>Core</span>
               <Tip text="The orb renderer. Neural orb is the WebGL particle cloud; Classic web is lighter and needs no WebGL.">
-                <span>Core</span>
+                <select value={settings.orb} onChange={(e) => update({ orb: e.target.value as Settings['orb'] })}>
+                  <option value="neural">Neural orb (red dust cloud, reacts to every state)</option>
+                  <option value="classic">Classic web (lighter, no WebGL)</option>
+                </select>
               </Tip>
-              <select value={settings.orb} onChange={(e) => update({ orb: e.target.value as Settings['orb'] })}>
-                <option value="neural">Neural orb (red dust cloud, reacts to every state)</option>
-                <option value="classic">Classic web (lighter, no WebGL)</option>
-              </select>
             </label>
 
             <label>
+              <span>Brain</span>
               <Tip text="Cloud first asks the free cloud router first and falls back to the local Ollama model. Local only never sends your prompt off this PC (slower).">
-                <span>Brain</span>
+                <select value={settings.model} onChange={(e) => update({ model: e.target.value as Settings['model'] })}>
+                  <option value="ultron-free">Cloud first (fast, free, auto-fallback)</option>
+                  <option value="qwen3.5:2b">Local only (private, slower)</option>
+                </select>
               </Tip>
-              <select value={settings.model} onChange={(e) => update({ model: e.target.value as Settings['model'] })}>
-                <option value="ultron-free">Cloud first (fast, free, auto-fallback)</option>
-                <option value="qwen3.5:2b">Local only (private, slower)</option>
-              </select>
             </label>
 
             {!onPhone() && (<>
             <label>
+              <span>Speech recognition</span>
               <Tip text="How your speech becomes text. Instant uses the browser recognizer (fast, audio goes to Microsoft/Google). Private runs Whisper locally (2–4 s slower, nothing leaves this PC).">
-                <span>Speech recognition</span>
+                <select value={settings.ears} onChange={(e) => update({ ears: e.target.value as Settings['ears'] })}>
+                  <option value="browser">Instant (browser, live captions; audio goes to Microsoft/Google)</option>
+                  <option value="whisper">Private (local Whisper, ~2–4 s slower)</option>
+                </select>
               </Tip>
-              <select value={settings.ears} onChange={(e) => update({ ears: e.target.value as Settings['ears'] })}>
-                <option value="browser">Instant (browser, live captions; audio goes to Microsoft/Google)</option>
-                <option value="whisper">Private (local Whisper, ~2–4 s slower)</option>
-              </select>
             </label>
             </>)}
 
             <label>
+              <span>Language you speak</span>
               <Tip text="The language you speak to Ultron in. Hindi makes Ultron reply in Hindi.">
-                <span>Language you speak</span>
+                <select value={settings.lang} onChange={(e) => update({ lang: e.target.value as Settings['lang'] })}>
+                  <option value="en-IN">English (India)</option>
+                  <option value="en-GB">English (UK)</option>
+                  <option value="en-US">English (US)</option>
+                  <option value="hi-IN">Hindi (Ultron replies in Hindi)</option>
+                  <option value="pt-BR">Português (Brasil)</option>
+                </select>
               </Tip>
-              <select value={settings.lang} onChange={(e) => update({ lang: e.target.value as Settings['lang'] })}>
-                <option value="en-IN">English (India)</option>
-                <option value="en-GB">English (UK)</option>
-                <option value="en-US">English (US)</option>
-                <option value="hi-IN">Hindi (Ultron replies in Hindi)</option>
-                <option value="pt-BR">Português (Brasil)</option>
-              </select>
             </label>
 
             <label>
+              <span>Voice engine</span>
               <Tip text="How Ultron sounds. Ultron is the deep metallic voice, browser is instant neural voices, Kokoro is local (~3 s per sentence, private).">
-                <span>Voice engine</span>
+                <select value={settings.engine} onChange={(e) => update({ engine: e.target.value as Settings['engine'] })}>
+                  <option value="ultron">Ultron (deep, metallic)</option>
+                  <option value="browser">Instant (browser neural voices)</option>
+                  <option value="kokoro">Kokoro (local, ~3 s per sentence)</option>
+                </select>
               </Tip>
-              <select value={settings.engine} onChange={(e) => update({ engine: e.target.value as Settings['engine'] })}>
-                <option value="ultron">Ultron (deep, metallic)</option>
-                <option value="browser">Instant (browser neural voices)</option>
-                <option value="kokoro">Kokoro (local, ~3 s per sentence)</option>
-              </select>
             </label>
 
             {settings.engine === 'browser' ? (
@@ -2308,13 +2308,13 @@ export function UltronPage() {
             </label>
 
             <label>
+              <span>Replies</span>
               <Tip text="How long Ultron's spoken answers are: short and snappy, or detailed.">
-                <span>Replies</span>
+                <select value={settings.replyStyle} onChange={(e) => update({ replyStyle: e.target.value as Settings['replyStyle'] })}>
+                  <option value="short">Short and snappy</option>
+                  <option value="detailed">Detailed</option>
+                </select>
               </Tip>
-              <select value={settings.replyStyle} onChange={(e) => update({ replyStyle: e.target.value as Settings['replyStyle'] })}>
-                <option value="short">Short and snappy</option>
-                <option value="detailed">Detailed</option>
-              </select>
             </label>
 
             <label>
@@ -2334,10 +2334,10 @@ export function UltronPage() {
             </label>
 
             <label className="jv-check">
-              <input type="checkbox" checked={settings.bargeIn} onChange={(e) => update({ bargeIn: e.target.checked })} />
               <Tip text="While Ultron is speaking, start talking to interrupt it. Works best with headphones.">
-                <span>Interrupt Ultron by talking over it (best with headphones)</span>
+                <input type="checkbox" checked={settings.bargeIn} onChange={(e) => update({ bargeIn: e.target.checked })} />
               </Tip>
+              <span>Interrupt Ultron by talking over it (best with headphones)</span>
             </label>
 
             <label>
@@ -2347,16 +2347,16 @@ export function UltronPage() {
             </>)}
 
             <label className="jv-check">
-              <input type="checkbox" checked={!!settings.autoListen} onChange={(e) => toggleHandsFree(e.target.checked)} />
               <Tip text="Ultron starts listening on its own after each reply, without pressing Space or the mic button.">
-                <span>Hands-free (start listening automatically without pressing Space)</span>
+                <input type="checkbox" checked={!!settings.autoListen} onChange={(e) => toggleHandsFree(e.target.checked)} />
               </Tip>
+              <span>Hands-free (start listening automatically without pressing Space)</span>
             </label>
             <label className="jv-check">
-              <input type="checkbox" checked={settings.wakeWord} onChange={(e) => update({ wakeWord: e.target.checked })} />
               <Tip text="Only start listening when you say “Ultron”. Follow-up questions within 30 seconds don’t need it again.">
-                <span>Say “Ultron” to start (follow-ups within 30 s don’t need it)</span>
+                <input type="checkbox" checked={settings.wakeWord} onChange={(e) => update({ wakeWord: e.target.checked })} />
               </Tip>
+              <span>Say “Ultron” to start (follow-ups within 30 s don’t need it)</span>
             </label>
 
             {!onPhone() && (<>
@@ -2776,14 +2776,16 @@ const CSS = `
 .jv-voice li.ok .jv-icon{color:#4ade80}
 .jv-tip{position:relative;display:inline-flex}
 .jv-tip-bubble{position:absolute;z-index:60;left:50%;bottom:calc(100% + 10px);transform:translateX(-50%) translateY(4px);width:max-content;max-width:260px;padding:8px 12px;border:1px solid var(--acc);border-radius:9px;background:#0a0305;color:var(--text);font:13px/1.4 "Segoe UI Variable","Segoe UI",system-ui,sans-serif;font-weight:400;letter-spacing:0;text-transform:none;text-align:left;white-space:normal;pointer-events:none;opacity:0;visibility:hidden;transition:opacity .15s ease,transform .15s ease,visibility .15s;box-shadow:0 8px 26px rgba(0,0,0,.55)}
-.jv-tip:hover>.jv-tip-bubble,.jv-tip:focus-within>.jv-tip-bubble{opacity:1;visibility:visible;transform:translateX(-50%) translateY(0)}
+.jv-tip:hover>.jv-tip-bubble,.jv-tip:has(:focus-visible)>.jv-tip-bubble{opacity:1;visibility:visible;transform:translateX(-50%) translateY(0)}
 .jv-tip-bottom>.jv-tip-bubble{top:calc(100% + 10px);bottom:auto;transform:translateX(-50%) translateY(-4px)}
-.jv-tip-bottom:hover>.jv-tip-bubble,.jv-tip-bottom:focus-within>.jv-tip-bubble{transform:translateX(-50%) translateY(0)}
+.jv-tip-bottom:hover>.jv-tip-bubble,.jv-tip-bottom:has(:focus-visible)>.jv-tip-bubble{transform:translateX(-50%) translateY(0)}
 .jv-tip-left>.jv-tip-bubble{left:auto;right:calc(100% + 10px);top:50%;bottom:auto;transform:translateX(4px) translateY(-50%)}
-.jv-tip-left:hover>.jv-tip-bubble,.jv-tip-left:focus-within>.jv-tip-bubble{transform:translateX(0) translateY(-50%)}
+.jv-tip-left:hover>.jv-tip-bubble,.jv-tip-left:has(:focus-visible)>.jv-tip-bubble{transform:translateX(0) translateY(-50%)}
 .jv-tip-right>.jv-tip-bubble{left:calc(100% + 10px);top:50%;bottom:auto;transform:translateX(-4px) translateY(-50%)}
-.jv-tip-right:hover>.jv-tip-bubble,.jv-tip-right:focus-within>.jv-tip-bubble{transform:translateX(0) translateY(-50%)}
-.jv-drawer .jv-tip{display:inline}
+.jv-tip-right:hover>.jv-tip-bubble,.jv-tip-right:has(:focus-visible)>.jv-tip-bubble{transform:translateX(0) translateY(-50%)}
+.jv-drawer label{position:relative}
+.jv-drawer .jv-tip{display:flex;flex-direction:column;gap:8px;position:static}
+.jv-drawer .jv-check .jv-tip{flex-direction:row;align-items:center;gap:12px}
 .jv-drawer .jv-tip-bubble{max-width:240px}
 .jv-voice-line{flex:1;min-width:0;color:var(--text)}
 .jv-voice-rec{width:100%;color:var(--acc);animation:jv-blink 1s infinite}
