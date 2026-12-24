@@ -171,4 +171,7 @@ press enter"""
     }
 
     fun typable(text: String): Boolean = !CARD.containsMatchIn(text)
+
+    /** A box for a code, PIN or password, by its words or its code name. */
+    fun secretField(label: String, codeName: String): Boolean = SECRET.containsMatchIn("$label ${words(codeName)}")
 }

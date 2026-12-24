@@ -5,6 +5,7 @@ import android.accessibilityservice.GestureDescription
 import android.annotation.SuppressLint
 import android.app.KeyguardManager
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Path
 import android.graphics.PixelFormat
@@ -13,11 +14,16 @@ import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
+import android.os.HandlerThread
 import android.os.Looper
+import android.os.Message
 import android.os.PowerManager
 import android.os.SystemClock
+import android.provider.Settings
 import android.view.Gravity
 import android.view.KeyEvent
+import android.view.MotionEvent
+import android.view.View
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
@@ -27,6 +33,8 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.SynchronousQueue
 import java.util.concurrent.TimeUnit
 import org.json.JSONArray
@@ -45,7 +53,9 @@ class PilotRoute(val url: String, val key: String, val body: JSONObject)
  * (MIT, Copyright (c) 2026 joungminsung, github.com/joungminsung/OpenPhoneUse): see android/CREDITS.md.
  */
 class PilotService : AccessibilityService() {
-    private class Item(val node: AccessibilityNodeInfo, val label: String, val pkg: String)
+    private class Item(val node: AccessibilityNodeInfo, val label: String, val pkg: String, val title: String = "") {
+        var switch: AccessibilityNodeInfo? = null // itself, or the one switch in this row
+    }
     private class Screen(val pkg: String, val text: String, val items: List<Item>)
     private class Stopped(why: String) : Exception(why)
 
@@ -61,7 +71,10 @@ class PilotService : AccessibilityService() {
     override fun onServiceConnected() { on = this }
     override fun onUnbind(intent: Intent?): Boolean { on = null; halt("Pilot was switched off."); return super.onUnbind(intent) }
     override fun onInterrupt() = halt("Android stopped me.")
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) { lastEvent = SystemClock.uptimeMillis() }
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        lastEvent = SystemClock.uptimeMillis()
+        if (learning && event != null) watch(event)
+    }
 
     override fun onKeyEvent(event: KeyEvent): Boolean {
         if (BuildConfig.DEBUG) android.util.Log.d("UltronPilot", "KEY ${event.keyCode} ${event.action} running=$running")
@@ -76,21 +89,333 @@ class PilotService : AccessibilityService() {
         if (!running) return
         stopped = why
         answers.offer(false)
+        taught.offer("Cancel")
         http?.let { c -> Thread { c.disconnect() }.start() }
     }
 
     /** Does the request, off the main thread. Returns what to tell the user. */
     fun fly(request: String, routes: List<PilotRoute>): String {
-        synchronized(this) {
-            if (running) return "I'm already driving. Press STOP first."
-            running = true
-            stopped = ""
-        }
+        if (!claim()) return "I'm already driving. Press STOP first."
         val said = try { drive(request, routes) } catch (e: Stopped) { e.message!! } catch (_: Exception) { "Pilot hit a problem, so I stopped." }
+        return finish(said)
+    }
+
+    /** One job at a time. */
+    private fun claim(): Boolean = synchronized(this) {
+        if (running) return false
+        running = true
+        stopped = ""
+        true
+    }
+
+    private fun finish(said: String): String {
         running = false
         show(said, null)
         main.postDelayed({ if (!running) hide() }, 8000)
         return said
+    }
+
+    // ------------------------------------------------------- teach and repeat
+    @Volatile private var learning = false
+    private val taught = LinkedBlockingQueue<String>() // Done or Cancel, from the bar
+    private val steps = ArrayList<Act>() // main thread only, while learning
+    private var launcher = ""
+    private var atHome = true
+    private var icon: String? = null
+    private var iconAt = 0L
+    private val eyes by lazy { Handler(HandlerThread("ultron-eyes").apply { start() }.looper) }
+    @Volatile private var seen: Screen? = null // the screen just before a tap: afterwards "Play" already reads "Pause"
+    @Volatile private var seenAt = 0L
+    private var scrolledAt = 0L
+    private var clickedAt = 0L
+    private var glass: View? = null // over the whole screen, while you point at something
+    private var pointed: Item? = null // Ultron's own tap: the app reports that one, a moment later
+    private var pointedAt = 0L
+
+    /** Watches you do [name] once. The steps (none if it didn't work out), and what to tell you. */
+    fun learn(name: String): Pair<List<Act>, String> {
+        if (!claim()) return emptyList<Act>() to "I'm already driving. Press STOP first."
+        taught.clear()
+        val ready = CountDownLatch(1)
+        main.post {
+            steps.clear()
+            seen = null
+            atHome = true
+            icon = null
+            pointed = null
+            launcher = packageManager.resolveActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName ?: ""
+            listen(true)
+            ready.countDown()
+        }
+        ready.await(2, TimeUnit.SECONDS)
+        performGlobalAction(GLOBAL_ACTION_HOME)
+        teachBar("Show me \"$name\": open the app and do it once. If I miss a tap, go back, press Tap and touch it again.")
+        val how = taught.poll(10, TimeUnit.MINUTES)
+        val got = ArrayList<Act>()
+        val done = CountDownLatch(1)
+        main.post { listen(false); got.addAll(steps); steps.clear(); seen = null; done.countDown() }
+        done.await(2, TimeUnit.SECONDS)
+        val said = when {
+            stopped.isNotEmpty() -> stopped
+            how == null -> "That took over 10 minutes, so I stopped watching."
+            how != "Done" -> "Okay, I forgot what I saw."
+            got.isEmpty() -> "I didn't see any steps, so there's nothing to repeat."
+            else -> ""
+        }
+        if (said.isEmpty()) {
+            finish("Learned \"$name\"")
+            home()
+            return got to "Learned: $name. ${got.size} ${if (got.size == 1) "step" else "steps"}: ${got.take(8).joinToString(", ") { Lessons.say(it, appName(it.pkg)) }}${if (got.size > 8) " and ${got.size - 8} more" else ""}."
+        }
+        finish(said)
+        home()
+        return emptyList<Act>() to said
+    }
+
+    /** Taps and typing are only reported to Ultron while you teach it. */
+    private fun listen(on: Boolean) {
+        learning = on
+        if (!on) unglass()
+        val more = AccessibilityEvent.TYPE_VIEW_CLICKED or AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED
+        serviceInfo = serviceInfo.apply { eventTypes = if (on) eventTypes or more else eventTypes and more.inv() }
+    }
+
+    /** Back to Ultron, which says how it went. */
+    private fun home() {
+        try { startActivity(packageManager.getLaunchIntentForPackage(packageName)!!.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) {}
+    }
+
+    /** Main thread: one thing happened on the screen while you teach. */
+    private fun watch(e: AccessibilityEvent) {
+        val pkg = e.packageName?.toString() ?: return
+        if (e.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED) scrolledAt = SystemClock.uptimeMillis()
+        if (!eyes.hasMessages(LOOK)) eyes.sendMessageDelayed(Message.obtain(eyes) { look() }.apply { what = LOOK }, 250)
+        if (pkg == packageName || pkg == Settings.Secure.getString(contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)?.substringBefore('/')) return
+        try {
+            // Only what is really in front: a home screen can hold other apps' windows (Google's news feed).
+            if ((atHome || e.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) && rootInActiveWindow?.packageName == pkg) {
+                if (pkg == launcher) { atHome = true; if (e.eventType != AccessibilityEvent.TYPE_VIEW_CLICKED) return }
+                guard(pkg)
+                // An app can come back on a page that belongs to another app: go by the icon you tapped.
+                val app = if (atHome) icon.takeIf { SystemClock.uptimeMillis() - iconAt < 8_000 } ?: pkg else pkg
+                val start = packageManager.getLaunchIntentForPackage(app)
+                if (atHome && start != null && pkg != launcher) {
+                    atHome = false
+                    icon = null
+                    guard(app)
+                    note(Act("open", app))
+                    launch(start) // from its first page, where repeating it starts too
+                    return
+                }
+            }
+            when (e.eventType) {
+                AccessibilityEvent.TYPE_VIEW_CLICKED -> {
+                    val n = e.source
+                    clickedAt = SystemClock.uptimeMillis()
+                    if (pkg == "com.android.systemui") { if (n != null && codeName(n) == "back") note(Act("press", front(), text = "back")); return }
+                    if (pkg == launcher) { icon = appAt(e); iconAt = clickedAt; return }
+                    guard(pkg)
+                    if (atHome) throw Stopped(NO_START)
+                    if (n?.isPassword == true) throw Stopped(NO_SECRETS)
+                    // A tap that closes its own page leaves no control behind: look it up by its words.
+                    val words = (e.contentDescription ?: e.text.joinToString(", ")).toString().trim()
+                    pointed?.let {
+                        val echo = clickedAt - pointedAt < 5_000 && pkg == it.pkg && (n == it.node || (n != null && n == it.switch) || words.isEmpty() || words == it.label || words == it.title)
+                        pointed = null
+                        if (echo) return // already noted
+                    }
+                    val item = seen?.takeIf { seenAt > scrolledAt }?.items?.let { all -> if (n != null) all.firstOrNull { it.node == n } else all.filter { it.pkg == pkg && it.label == words }.singleOrNull() }
+                    val parts = if (item == null && n != null && own(n).isEmpty()) pieces(n) else emptyList()
+                    val label = item?.label ?: n?.let { own(it).ifEmpty { joined(parts) } }?.ifEmpty { null } ?: words
+                    val on = item?.let { turns(it) } ?: e.isChecked.takeIf { item == null && Regex("Switch|CheckBox|Toggle").containsMatchIn(e.className ?: "") }
+                    val a = Act("click", pkg, label.take(160), (n ?: item?.node)?.let { codeName(it) } ?: "", on = on, title = item?.title ?: parts.firstOrNull() ?: "")
+                    if (!Lessons.findable(a)) throw Stopped("That button has no name I could find again, so I can't learn this one.")
+                    note(a)
+                }
+                AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED -> {
+                    val n = e.source ?: return
+                    if (n.isPassword || e.isPassword) throw Stopped(NO_SECRETS)
+                    // Not typed by you: an app fills or empties its own box after a tap.
+                    val text = (n.text ?: e.text.firstOrNull())?.toString() ?: ""
+                    if (!n.isEditable || !n.isFocused || n.isShowingHintText || text.isEmpty() || SystemClock.uptimeMillis() - clickedAt < 300) return
+                    if (pkg == launcher) return
+                    guard(pkg)
+                    if (atHome) throw Stopped(NO_START)
+                    val a = Act("type", pkg, own(n), codeName(n), text)
+                    if (Lessons.secret(a.label, a.code, text)) throw Stopped(NO_SECRETS)
+                    note(a)
+                }
+            }
+        } catch (why: Stopped) {
+            halt(why.message!!)
+        }
+    }
+
+    /** How its switch will stand after a tap. */
+    private fun turns(item: Item) = item.switch?.let { it.className?.contains("Radio") == true || !it.isChecked }
+
+    /**
+     * Newer screens (Jetpack Compose) don't tell Android about a tap. So you point: a sheet of glass takes
+     * your touch, and Ultron notes what lies under it and taps it for you.
+     */
+    private fun point() {
+        if (glass != null) return
+        if (atHome) return teachBar("Open the app first, by its icon.")
+        val v = View(this)
+        v.setBackgroundColor(Color.parseColor("#33FF3A3A"))
+        v.setOnTouchListener { _, m ->
+            if (m.action == MotionEvent.ACTION_UP) {
+                val (x, y) = m.rawX.toInt() to m.rawY.toInt()
+                unglass()
+                val at = IntArray(2).also { bar?.getLocationOnScreen(it) }
+                if (y >= at[1] && y < at[1] + (bar?.height ?: 0)) teachBar("Okay, go on.") // you changed your mind
+                else eyes.postDelayed({ under(x, y) }, 250)
+            }
+            true
+        }
+        val p = WindowManager.LayoutParams(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN, PixelFormat.TRANSLUCENT)
+        try { getSystemService(WindowManager::class.java).addView(v, p) } catch (_: Exception) { return }
+        glass = v
+        teachBar("Now touch what I should tap.")
+    }
+
+    private fun unglass() {
+        glass?.let { try { getSystemService(WindowManager::class.java).removeView(it) } catch (_: Exception) {} }
+        glass = null
+    }
+
+    /** Notes the button at this place and taps it, if it could be found again. */
+    private fun under(x: Int, y: Int) {
+        if (!learning) return
+        try {
+            val screen = readOnce()
+            val r = Rect()
+            val item = screen.items.filter { (it.node.isClickable || it.node.isCheckable || it.node.isEditable) && it.node.run { getBoundsInScreen(r); r.contains(x, y) } }
+                .minByOrNull { it.node.getBoundsInScreen(r); r.width().toLong() * r.height() } ?: return teachBar("I can't see a button there.")
+            if (item.node.isPassword) throw Stopped(NO_SECRETS)
+            val a = Act("click", item.pkg, item.label, codeName(item.node), on = turns(item), title = item.title)
+            val (at, problem) = Lessons.find(spots(screen), a)
+            if (!item.node.isEditable && (at == null || screen.items[at] !== item)) return teachBar(if (Lessons.findable(a)) "I couldn't repeat that: ${problem.ifEmpty { "another button has the same name" }}." else "That button has no name I could find again.")
+            main.post {
+                if (!learning) return@post
+                try {
+                    pointed = item
+                    pointedAt = SystemClock.uptimeMillis()
+                    if (!item.node.isEditable) note(a) // a text box: what you type there is the step
+                    eyes.post { if (!press(item.node)) tap(item.node) }
+                } catch (why: Stopped) { halt(why.message!!) }
+            }
+        } catch (why: Stopped) { halt(why.message!!) } catch (_: Exception) { teachBar("That didn't work. Try again.") }
+    }
+
+    /** The app whose icon was tapped on the home screen, or null when its name fits none or several. */
+    private fun appAt(e: AccessibilityEvent): String? {
+        val name = (e.text.firstOrNull { it.isNotBlank() } ?: e.contentDescription ?: return null).toString().trim()
+        return packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
+            .filter { it.loadLabel(packageManager).toString().trim().equals(name, true) }.map { it.activityInfo.packageName }.distinct().singleOrNull()
+    }
+
+    private fun front() = steps.lastOrNull()?.pkg ?: ""
+
+    private fun note(a: Act) {
+        if (steps.size >= Lessons.STEPS) throw Stopped("That's more than ${Lessons.STEPS} steps. Please teach me a shorter task.")
+        Lessons.add(steps, a)
+        teachBar("${steps.size}. ${Lessons.say(a, appName(a.pkg))}")
+    }
+
+    private fun look() {
+        if (!learning) return
+        val at = SystemClock.uptimeMillis()
+        try { seen = readOnce(); seenAt = at } catch (why: Stopped) { halt(why.message!!) } catch (_: Exception) {}
+    }
+
+    /** Back and Enter are here because Android doesn't tell Ultron about the gesture or the keyboard's own key. */
+    private fun teachBar(text: String): Unit = show(text, listOf("Tap", "Back", "Enter", "Cancel", "Done")) { b ->
+        when (b) {
+            "Tap" -> point()
+            "Back" -> { performGlobalAction(GLOBAL_ACTION_BACK); add("back") }
+            "Enter" -> findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.let { f ->
+                if (!f.isPassword && f.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)) add("enter")
+            }
+            else -> taught.offer(b)
+        }
+    }
+
+    private fun add(key: String) = try { note(Act("press", front(), text = key)) } catch (why: Stopped) { halt(why.message!!) }
+
+    /** Does the steps of [name] again. Stops at the first thing that isn't where it was: it never guesses. */
+    fun replay(name: String, steps: List<Act>): String {
+        if (!claim()) return "I'm already driving. Press STOP first."
+        var at = 0
+        val said = try {
+            for (a in steps) {
+                at++
+                check()
+                show("$at of ${steps.size}: ${Lessons.say(a, appName(a.pkg))}", listOf("STOP"))
+                val problem = redo(a)
+                if (problem != null) throw Stopped("$problem, so I stopped at step $at of ${steps.size}. If the app has changed, teach me again.")
+                settle()
+            }
+            // A switch can refuse, or ask something first: look before saying it worked.
+            steps.lastOrNull()?.takeIf { it.on != null }?.let { a ->
+                val now = readOnce()
+                val i = Lessons.find(spots(now), a).first
+                if (i != null && now.items[i].switch?.isChecked == !a.on!!) throw Stopped("I tapped \"${Lessons.name(a)}\", but it's still ${if (a.on) "off" else "on"}. Please check.")
+            }
+            "Done: $name."
+        } catch (e: Stopped) { e.message!! } catch (_: Exception) { "Something went wrong at step $at, so I stopped." }
+        return finish(said)
+    }
+
+    /** One step. null when it worked, or what was wrong. */
+    private fun redo(a: Act): String? {
+        if (a.cmd == "open") {
+            val app = appName(a.pkg)
+            if (PilotRules.blocked(a.pkg, app)) throw Stopped("I stay out of money, password and permission apps.")
+            return if (launch(packageManager.getLaunchIntentForPackage(a.pkg) ?: return "$app isn't on this phone")) null else "$app didn't open"
+        }
+        if (a.cmd == "press") {
+            if (a.text == "enter") return enter().takeIf { it != "ok" }
+            return if (performGlobalAction(GLOBAL_ACTION_BACK)) null else "Going back didn't work"
+        }
+        val (item, screen, problem) = seek(a)
+        if (item == null) return problem
+        if (a.cmd == "type") {
+            SystemClock.sleep(1_500) // a search page that just opened misses text that comes all at once
+            check()
+            return write(item, a.text).takeIf { it != "ok" }
+        }
+        if (a.on != null && item.switch?.isChecked == a.on) return null // already how you want it
+        if (!click(item, screen)) return "Tapping \"${Lessons.name(a)}\" didn't work"
+        return null
+    }
+
+    private fun spots(screen: Screen) = screen.items.map { Spot(it.pkg, it.label, codeName(it.node), it.node.isEditable, it.title) }
+
+    /** Waits for the step's control (longer while the app is loading), then scrolls down to look for it. */
+    private fun seek(a: Act): Triple<Item?, Screen, String> {
+        var screen: Screen
+        var why = ""
+        val start = SystemClock.uptimeMillis()
+        var scrolls = 0
+        while (true) {
+            screen = readOnce()
+            val (at, problem) = Lessons.find(spots(screen), a)
+            if (at != null) return Triple(screen.items[at], screen, "")
+            why = problem
+            val waited = SystemClock.uptimeMillis() - start
+            if (waited < 6_000 || (waited < 20_000 && loading(rootInActiveWindow))) { SystemClock.sleep(300); continue }
+            if (scrolls++ >= 8 || screen.pkg != a.pkg || screen.items.none { it.node.isScrollable }) break
+            if (act(PilotRules.Step("scroll", null, "down"), screen) != "ok") break
+        }
+        return Triple(null, screen, why)
+    }
+
+    /** A progress bar or spinner is on the screen. */
+    private fun loading(n: AccessibilityNodeInfo?, depth: Int = 0): Boolean {
+        if (n == null || depth > 25 || !n.isVisibleToUser) return false
+        return n.className?.contains("ProgressBar") == true || (0 until n.childCount).any { loading(n.getChild(it), depth + 1) }
     }
 
     private fun drive(request: String, routes: List<PilotRoute>): String {
@@ -180,10 +505,14 @@ class PilotService : AccessibilityService() {
         if (!n.isVisibleToUser || items.size >= 120) return
         val own = own(n)
         val use = n.isClickable || n.isEditable || n.isCheckable
+        var at: Item? = null
         if (use || n.isScrollable) {
-            val label = own.ifEmpty { if (use) inside(n) else "" }
+            val parts = if (use && own.isEmpty()) pieces(n) else emptyList()
+            val label = own.ifEmpty { joined(parts) }
+            val item = Item(n, label, pkg, parts.firstOrNull() ?: "")
+            at = item
             val kind = when { n.isEditable -> "field"; n.isCheckable -> "switch"; n.isClickable -> "button"; else -> "scroll area" }
-            items.add(Item(n, label, pkg))
+            items.add(item)
             out.append("#${items.size} $kind \"${PilotRules.redact(label.ifEmpty { codeName(n) })}\"")
             if (n.isPassword) out.append(" (password: only the user may fill this)")
             else if (n.isEditable && !n.text.isNullOrEmpty() && !n.isShowingHintText) out.append(" = \"${PilotRules.redact(n.text.toString().take(200))}\"")
@@ -195,7 +524,9 @@ class PilotService : AccessibilityService() {
         } else if (own.isNotEmpty() && seen.none { own in it }) {
             out.append("text \"${PilotRules.redact(own)}\"\n")
         }
+        val from = items.size
         for (i in 0 until n.childCount) n.getChild(i)?.let { walk(it, pkg, items, out, seen) }
+        at?.switch = if (n.isCheckable) n else items.subList(from, items.size).filter { it.node.isCheckable }.singleOrNull()?.node
     }
 
     private fun own(n: AccessibilityNodeInfo): String {
@@ -205,14 +536,18 @@ class PilotService : AccessibilityService() {
     }
 
     /** A row's words sit in its children. */
-    private fun inside(n: AccessibilityNodeInfo, depth: Int = 0): String {
-        if (depth > 4) return ""
+    private fun inside(n: AccessibilityNodeInfo): String = joined(pieces(n))
+
+    private fun joined(parts: List<String>) = parts.joinToString(", ").take(160)
+
+    private fun pieces(n: AccessibilityNodeInfo, depth: Int = 0): List<String> {
+        if (depth > 4) return emptyList()
         val parts = ArrayList<String>()
         for (i in 0 until n.childCount) {
             val c = n.getChild(i) ?: continue
-            if (c.isVisibleToUser && !c.isPassword) (own(c).ifEmpty { inside(c, depth + 1) }).takeIf { it.isNotEmpty() }?.let { parts.add(it) }
+            if (c.isVisibleToUser && !c.isPassword) own(c).let { if (it.isNotEmpty()) parts.add(it) else parts.addAll(pieces(c, depth + 1)) }
         }
-        return parts.joinToString(", ").take(160)
+        return parts
     }
 
     private fun codeName(n: AccessibilityNodeInfo) = n.viewIdResourceName?.substringAfterLast('/') ?: ""
@@ -237,19 +572,12 @@ class PilotService : AccessibilityService() {
             "click" -> {
                 val n = item!!.node
                 if (n.isPassword) return "that is a password box: only the user may touch it"
-                val label = own(n).ifEmpty { inside(n) } // as it reads now, not as it did before
-                val drafted = screen.items.any { it.node.isEditable && it.node.refresh() && !it.node.isShowingHintText && !it.node.text.isNullOrBlank() && !PilotRules.enterIsSafe(it.label, codeName(it.node)) }
-                if (!n.isEditable && PilotRules.risky(label, codeName(n), drafted) && !yes("Tap \"${label.ifEmpty { "a button with no name" }}\" in ${appName(item.pkg)}?"))
-                    throw Stopped("Okay, I didn't do it.")
-                if (n.refresh() && (press(n) || tap(n))) "tapped \"${PilotRules.redact(label)}\"" else "the tap didn't work"
+                val label = own(n).ifEmpty { inside(n) }
+                if (click(item, screen)) "tapped \"${PilotRules.redact(label)}\"" else "the tap didn't work"
             }
             "type" -> {
-                val n = item!!.node
-                if (n.isPassword) throw Stopped("That's a password box. Please fill it in yourself.")
-                if (!PilotRules.typable(s.text)) throw Stopped("That looks like a card number. Please type it yourself.")
-                if (!n.isEditable) return "#${s.id} is not a field"
-                n.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
-                if (n.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, s.text) })) "ok" else "typing didn't work"
+                if (!item!!.node.isEditable) return "#${s.id} is not a field"
+                write(item, s.text)
             }
             "press" -> when (s.text) {
                 "enter" -> enter()
@@ -273,6 +601,25 @@ class PilotService : AccessibilityService() {
             }
             else -> { SystemClock.sleep(s.text.toLong()); "ok" }
         }
+    }
+
+    /** Taps it, after your Yes if that could send, buy or delete something. */
+    private fun click(item: Item, screen: Screen): Boolean {
+        val n = item.node
+        if (n.isPassword) throw Stopped("That's a password box. Please fill it in yourself.")
+        val label = own(n).ifEmpty { inside(n) } // as it reads now, not as it did before
+        val drafted = screen.items.any { it.node.isEditable && it.node.refresh() && !it.node.isShowingHintText && !it.node.text.isNullOrBlank() && !PilotRules.enterIsSafe(it.label, codeName(it.node)) }
+        if (!n.isEditable && PilotRules.risky(label, codeName(n), drafted) && !yes("Tap \"${label.ifEmpty { "a button with no name" }}\" in ${appName(item.pkg)}?"))
+            throw Stopped("Okay, I didn't do it.")
+        return n.refresh() && (press(n) || tap(n))
+    }
+
+    private fun write(item: Item, text: String): String {
+        val n = item.node
+        if (n.isPassword) throw Stopped("That's a password box. Please fill it in yourself.")
+        if (!PilotRules.typable(text)) throw Stopped("That looks like a card number. Please type it yourself.")
+        n.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+        return if (n.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text) })) "ok" else "typing didn't work"
     }
 
     private fun enter(): String {
@@ -324,6 +671,16 @@ class PilotService : AccessibilityService() {
         while (lastEvent < before && SystemClock.uptimeMillis() - before < 4000) SystemClock.sleep(50)
         SystemClock.sleep(600)
         return "ok"
+    }
+
+    /** Opens an app at its first page, so a task always starts from the same place. */
+    private fun launch(start: Intent): Boolean {
+        val before = SystemClock.uptimeMillis()
+        try { startActivity(start.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) } catch (_: Exception) { return false }
+        if (Looper.myLooper() == Looper.getMainLooper()) return true // teaching: you look for yourself
+        while (lastEvent < before && SystemClock.uptimeMillis() - before < 4000) SystemClock.sleep(50)
+        SystemClock.sleep(600)
+        return true
     }
 
     /** Waits until the screen has been quiet for a moment, 3 seconds at most. */
@@ -378,7 +735,8 @@ class PilotService : AccessibilityService() {
 
     // -------------------------------------------------------------- the bar
     @SuppressLint("SetTextI18n")
-    private fun show(text: String, buttons: List<String>?) = main.post {
+    private fun show(text: String, buttons: List<String>?, tapped: (String) -> Unit = { if (it == "STOP") halt("You pressed STOP, so I stopped.") else answers.offer(it == "Yes") }) { main.post {
+        if (BuildConfig.DEBUG) android.util.Log.d("UltronPilot", "BAR $text")
         val d = resources.displayMetrics.density
         fun px(v: Int) = (v * d).toInt()
         val manager = getSystemService(WindowManager::class.java)
@@ -395,14 +753,33 @@ class PilotService : AccessibilityService() {
             bar = this
         }
         box.removeAllViews()
-        box.addView(TextView(this).apply { this.text = "Ultron: $text"; setTextColor(Color.WHITE); textSize = 14f; maxLines = 4 }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        for (b in buttons ?: emptyList()) box.addView(Button(this).apply {
+        val many = (buttons?.size ?: 0) > 2 // the teaching bar: words above, buttons below
+        box.orientation = if (many) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+        val row = if (many) LinearLayout(this) else box
+        box.addView(TextView(this).apply {
+            this.text = "Ultron: $text"
+            setTextColor(Color.WHITE)
+            textSize = 14f
+            maxLines = 4
+            if (many) setPadding(0, px(6), px(8), px(6))
+            var from = 0f
+            // It can cover an app's own buttons: drag it up or down by its words.
+            setOnTouchListener { _, m ->
+                val p = box.layoutParams as WindowManager.LayoutParams
+                if (m.action == MotionEvent.ACTION_DOWN) from = m.rawY - p.y
+                else if (m.action == MotionEvent.ACTION_MOVE) { p.y = (m.rawY - from).toInt().coerceIn(px(24), (resources.displayMetrics.heightPixels - box.height).coerceAtLeast(px(24))); manager.updateViewLayout(box, p) }
+                true
+            }
+        }, LinearLayout.LayoutParams(if (many) LinearLayout.LayoutParams.MATCH_PARENT else 0, LinearLayout.LayoutParams.WRAP_CONTENT, if (many) 0f else 1f))
+        if (many) box.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        for (b in buttons ?: emptyList()) row.addView(Button(this).apply {
             this.text = b
             isAllCaps = false
+            if (many) setPadding(0, paddingTop, 0, paddingBottom) // five in a row on a narrow phone
             filterTouchesWhenObscured = true
-            setOnClickListener { if (b == "STOP") halt("You pressed STOP, so I stopped.") else answers.offer(b == "Yes") }
-        })
-    }
+            setOnClickListener { tapped(b) }
+        }, if (many) LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f) else LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+    } }
 
     private fun hide() {
         bar?.let { try { getSystemService(WindowManager::class.java).removeView(it) } catch (_: Exception) {} }
@@ -411,6 +788,9 @@ class PilotService : AccessibilityService() {
 
     companion object {
         const val ROUNDS = 25 // screens looked at per request
+        private const val LOOK = 1
+        private const val NO_START = "I couldn't tell which app that was, so I stopped watching. Please teach me again and open the app by its icon."
+        private const val NO_SECRETS = "I never learn passwords, codes or card numbers, so I stopped watching and forgot this one."
         @Volatile var on: PilotService? = null
     }
 }
