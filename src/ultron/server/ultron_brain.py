@@ -2811,6 +2811,8 @@ def ultron_settings_set(
         raise HTTPException(status_code=400, detail="Unknown provider")
     if "mode" in changes and changes["mode"] not in brain_settings.MODES:
         raise HTTPException(status_code=400, detail="Unknown mode")
+    if changes.get("provider") == "omniroute":
+        changes["provider"] = ""  # OmniRoute is the fallback when no provider is set
     try:
         if req.ollama_host is not None:
             from ultron.first_run import ollama_url
