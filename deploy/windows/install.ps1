@@ -34,6 +34,12 @@
       -SkipService    Don't prompt for / install the scheduled task.
       -Service        Install the scheduled task without prompting.
       -Force          Re-run all steps even if already done.
+      -NoGui          Don't open the settings window at the end.
+
+    The settings window is where the answers that need a person (which AI,
+    its key, the model, what to call you) are given without a wall of
+    prompts. It can be reopened any time with "Ultron Settings.cmd" in
+    %LOCALAPPDATA%\Ultron\bin, so answering it now is optional.
 
     Under `irm | iex` the param block is unreachable (Invoke-Expression
     can't pass named args into a piped script string), so the same knobs
@@ -41,6 +47,7 @@
       $env:OPENJARVIS_SKIP_SERVICE = '1'
       $env:OPENJARVIS_SERVICE      = '1'
       $env:OPENJARVIS_FORCE        = '1'
+      $env:OPENJARVIS_NO_GUI       = '1'
 
 .NOTES
     Loopback default: the scheduled-task service binds 127.0.0.1, so no
@@ -54,7 +61,8 @@
 param(
     [switch] $SkipService,
     [switch] $Service,
-    [switch] $Force
+    [switch] $Force,
+    [switch] $NoGui
 )
 
 $ErrorActionPreference = 'Stop'
@@ -525,6 +533,19 @@ if (-not $pathOnUser) {
 }
 Write-Ok "ultron shim installed at $shimPath"
 
+# A second shim for the settings window, so it is one double-click away
+# after this run - the answers it collects can be changed at any time, and
+# remembering a powershell command line is not a reasonable thing to ask.
+$settingsPath = Join-Path $binDir 'Ultron Settings.cmd'
+$settingsContent = @"
+@echo off
+setlocal
+set "SRC=%~dp0..\src"
+powershell -NoProfile -ExecutionPolicy Bypass -STA -File "%SRC%\deploy\windows\setup-gui.ps1" -SrcDir "%SRC%"
+"@
+Set-Content -Path $settingsPath -Value $settingsContent -Encoding ASCII
+Write-Ok "Settings shortcut installed at $settingsPath"
+
 # ---------------------------------------------------------------------------
 # 10. Optional: register the scheduled-task service
 # ---------------------------------------------------------------------------
@@ -585,7 +606,39 @@ if ($shouldInstallService) {
 }
 
 # ---------------------------------------------------------------------------
-# 8. Final message
+# 11. The settings window - which AI, its key, the model, your name
+# ---------------------------------------------------------------------------
+# Last, so the service prompt above is already answered and the window has
+# the user's whole attention. Failing here is not a failed install: the
+# answers can be given later from the shortcut, and the console setup
+# (`ultron --setup`) still asks the same questions.
+$runGui = -not $NoGui
+if ($env:OPENJARVIS_NO_GUI -and $env:OPENJARVIS_NO_GUI -notin @('0', 'false')) {
+    $runGui = $false
+}
+$guiScript = Join-Path $srcDir 'deploy\windows\setup-gui.ps1'
+if ($runGui -and (Test-Path $guiScript)) {
+    Write-Info "Opening the settings window..."
+    try {
+        # A fresh powershell -STA, because the window needs single-threaded
+        # apartment mode and this installer may not be running in it (an
+        # `irm | iex` pipeline inherits whatever the host had).
+        & powershell -NoProfile -ExecutionPolicy Bypass -STA -File $guiScript -SrcDir $srcDir
+        if ($LASTEXITCODE -eq 0) {
+            # Closing without saving is also exit 0, so this says what happened
+            # rather than claiming a save the installer cannot see.
+            Write-Ok "Settings window closed"
+        } else {
+            Write-Warn2 "The settings window closed with code $LASTEXITCODE. Nothing was broken; open 'Ultron Settings.cmd' in $binDir to try again."
+        }
+    } catch {
+        Write-Warn2 "Could not open the settings window: $($_.Exception.Message)"
+        Write-Warn2 "Open 'Ultron Settings.cmd' in $binDir later, or run: ultron --setup"
+    }
+}
+
+# ---------------------------------------------------------------------------
+# 12. Final message
 # ---------------------------------------------------------------------------
 
 Write-Host ""
@@ -621,6 +674,9 @@ if ($shouldInstallService) {
     Write-Host "  Service: schtasks /Query /TN Ultron     (status)"
     Write-Host "           powershell -File `"$serviceScript`" uninstall    (remove)"
 }
+Write-Host ""
+Write-Host "  Settings: `"$settingsPath`""
+Write-Host "            (which AI, its key, the model, your name)"
 Write-Host ""
 Write-Host "  Docs:    https://codeWithNitish01.github.io/OpenUltron/"
 Write-Host ""

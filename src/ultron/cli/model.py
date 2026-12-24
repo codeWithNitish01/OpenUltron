@@ -30,6 +30,23 @@ def model() -> None:
     """Manage language models."""
 
 
+@model.command("use")
+@click.argument("model_name")
+def use(model_name: str) -> None:
+    """Make MODEL_NAME the brain's model, for this PC from now on."""
+    from ultron import first_run
+
+    name = model_name.strip()
+    if not name:
+        raise click.BadParameter("model name is empty")
+    values = first_run.read_keys()
+    values["ULTRON_BRAIN_MODEL"] = name
+    path = first_run.write_keys(values)
+    console = Console()
+    console.print(f"[green]Brain model:[/green] {name}")
+    console.print(f"  Saved to {path} - restart Ultron to use it.")
+
+
 @model.command("list")
 def list_models() -> None:
     """List available models from running engines."""
