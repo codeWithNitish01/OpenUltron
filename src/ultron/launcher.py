@@ -161,12 +161,17 @@ def desktop_processes() -> list:
     import psutil
 
     found = []
-    for p in psutil.process_iter(["pid", "cmdline"]):
+    # No attributes: process_iter() reads them while it yields, so a process
+    # Windows will not describe (OSError [WinError 299]) raised from the ``for``
+    # line, outside any except. Asking for the command line here keeps the read
+    # inside the try.
+    for p in psutil.process_iter():
         try:
-            cmd = " ".join(p.info["cmdline"] or [])
-        except (psutil.Error, TypeError):
+            cmd = " ".join(p.cmdline() or [])
+            pid = p.pid
+        except (psutil.Error, OSError):
             continue
-        if "ultron.ultron_desktop" in cmd and p.pid != os.getpid():
+        if "ultron.ultron_desktop" in cmd and pid != os.getpid():
             found.append(p)
     return found
 

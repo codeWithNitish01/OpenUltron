@@ -193,6 +193,9 @@ class FakeProcess:
         self.child_processes = list(children)
         self.terminated = False
 
+    def cmdline(self):
+        return self.info["cmdline"]
+
     def create_time(self):
         return self.started
 
@@ -213,11 +216,56 @@ def test_desktop_processes_are_only_ultrons_app_and_not_this_launcher(monkeypatc
     this_launcher = FakeProcess(launcher.os.getpid(), ["x", "ultron.ultron_desktop"])
     other_app = FakeProcess(12, ["notepad.exe"])
     no_cmdline = FakeProcess(13, None)
-    unreadable_cmdline = FakeProcess(14, [None])  # " ".join raises TypeError
     monkeypatch.setattr(
         psutil,
         "process_iter",
-        lambda attrs: [tray, this_launcher, other_app, no_cmdline, unreadable_cmdline],
+        lambda *attrs: [tray, this_launcher, other_app, no_cmdline],
+    )
+    assert launcher.desktop_processes() == [tray]
+
+
+def test_desktop_processes_reads_the_command_line_itself(monkeypatch):
+    """process_iter() must not be asked for the command line.
+
+    It reads the attributes while it yields, so a process Windows will not
+    describe raised out of the ``for`` line, where nothing caught it. That is
+    the WinError 299 crash this fixes, and it stays fixed only if the read
+    happens here, inside the try.
+    """
+    import psutil
+
+    asked = []
+    tray = FakeProcess(31, ["pythonw", "-m", "ultron.ultron_desktop"])
+
+    def fake_process_iter(*attrs, **kwargs):
+        asked.append((attrs, kwargs))
+        return [tray]
+
+    monkeypatch.setattr(psutil, "process_iter", fake_process_iter)
+    assert launcher.desktop_processes() == [tray]
+    assert asked == [((), {})]
+
+
+def test_desktop_processes_skips_a_process_whose_command_line_is_refused(
+    monkeypatch,
+):
+    """Windows refuses a protected process's command line: OSError [WinError 299]."""
+    import psutil
+
+    tray = FakeProcess(41, ["pythonw", "-m", "ultron.ultron_desktop", "--open"])
+
+    class Protected(FakeProcess):
+        def cmdline(self):
+            raise OSError(22, "The device does not recognize the command", None, 299)
+
+    class Denied(FakeProcess):
+        def cmdline(self):
+            raise psutil.AccessDenied(self.pid)
+
+    monkeypatch.setattr(
+        psutil,
+        "process_iter",
+        lambda *a, **kw: [Protected(42, []), Denied(43, []), tray],
     )
     assert launcher.desktop_processes() == [tray]
 
