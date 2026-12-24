@@ -531,10 +531,13 @@ Write-Ok "ultron shim installed at $shimPath"
 # 9b. Desktop and Start Menu shortcuts
 # ---------------------------------------------------------------------------
 
-# The launcher itself writes them (`ultron.launcher --shortcut`), so the file
-# format and the escaping live in one tested place rather than in PowerShell
-# string surgery. A shortcut is convenience, not the install: if it can't be
-# written the user is told how to do it later and the install still succeeds.
+# The launcher itself writes them (`ultron.launcher --shortcut`) through
+# IShellLinkW and IPersistFile called with ctypes, so the .lnk format lives in
+# one tested place, no extra package (comtypes, pywin32) has to be installed for
+# it, and it asks Windows where the Desktop really is instead of assuming
+# %USERPROFILE%\Desktop (OneDrive moves it). A shortcut is convenience, not the
+# install: if it can't be written the user is told how to do it later and the
+# install still succeeds.
 $srcPython = Join-Path $srcDir '.venv\Scripts\python.exe'
 if (Test-Path $srcPython) {
     Write-Info "Adding Ultron to the Desktop and the Start Menu..."
