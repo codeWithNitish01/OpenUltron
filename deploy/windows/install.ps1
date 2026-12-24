@@ -526,6 +526,71 @@ if (-not $pathOnUser) {
 Write-Ok "ultron shim installed at $shimPath"
 
 # ---------------------------------------------------------------------------
+# 9b. Build the frontend when npm is available
+# ---------------------------------------------------------------------------
+# The HUD runs from frontend/ through Vite (and the built copy lives in
+# src/ultron/server/static, which is not tracked in git). Without npm the
+# install still succeeds: the user just can't open the HUD until they build.
+$frontendDir = Join-Path $srcDir 'frontend'
+$frontendBuilt = $false
+if (Test-Path (Join-Path $frontendDir 'package.json')) {
+    $npmCmd = Get-Command npm -ErrorAction SilentlyContinue
+    if (-not $npmCmd) {
+        Write-Warn2 "npm not found - skipping frontend build. Install Node.js then run: cd `"$frontendDir`"; npm install; npm run build"
+    } else {
+        Write-Info "Building the OpenUltron frontend (npm install + npm run build)..."
+        Push-Location $frontendDir
+        try {
+            $lock = Join-Path $frontendDir 'package-lock.json'
+            $installArgs = if (Test-Path $lock) { @('ci') } else { @('install') }
+            & npm @installArgs 2>&1 | Out-Host
+            if ($LASTEXITCODE -eq 0) {
+                & npm run build 2>&1 | Out-Host
+                if ($LASTEXITCODE -eq 0) { $frontendBuilt = $true }
+            }
+            if (-not $frontendBuilt) {
+                Write-Warn2 "Frontend build failed - the HUD may not load. Run 'npm run build' in `"$frontendDir`" and check the output."
+            } else {
+                Write-Ok "Frontend built into src\ultron\server\static"
+            }
+        } finally {
+            Pop-Location
+        }
+    }
+} else {
+    Write-Warn2 "frontend/package.json not found - skipping frontend build."
+}
+
+# ---------------------------------------------------------------------------
+# 9c. Desktop and Start Menu shortcuts
+# ---------------------------------------------------------------------------
+$startCmd = Join-Path $srcDir 'Start Ultron.cmd'
+if (Test-Path $startCmd) {
+    try {
+        $sh = New-Object -ComObject WScript.Shell
+        $iconPath = Join-Path $srcDir 'frontend\public\favicon.ico'
+        $targets = @(
+            @{ Name = 'Desktop'; Dir = [Environment]::GetFolderPath('Desktop') },
+            @{ Name = 'Start Menu'; Dir = [Environment]::GetFolderPath('Programs') }
+        )
+        foreach ($t in $targets) {
+            $lnk = Join-Path $t.Dir 'OpenUltron.lnk'
+            $sc = $sh.CreateShortcut($lnk)
+            $sc.TargetPath = $startCmd
+            $sc.WorkingDirectory = $srcDir
+            $sc.Description = 'OpenUltron voice assistant'
+            if (Test-Path $iconPath) { $sc.IconLocation = "$iconPath,0" }
+            $sc.Save()
+            Write-Ok "$($t.Name) shortcut created: $lnk"
+        }
+    } catch {
+        Write-Warn2 "Could not create shortcuts: $($_.Exception.Message)"
+    }
+} else {
+    Write-Warn2 "Start Ultron.cmd not found - skipping shortcuts."
+}
+
+# ---------------------------------------------------------------------------
 # 10. Optional: register the scheduled-task service
 # ---------------------------------------------------------------------------
 
@@ -587,6 +652,18 @@ if ($shouldInstallService) {
 # ---------------------------------------------------------------------------
 # 8. Final message
 # ---------------------------------------------------------------------------
+
+if ($frontendBuilt) {
+    Write-Info "Running 'ultron doctor' for a final check..."
+    Push-Location $srcDir
+    try {
+        & uv run --project $srcDir ultron doctor 2>&1 | Out-Host
+    } catch {
+        Write-Warn2 "Could not run 'ultron doctor': $($_.Exception.Message)"
+    } finally {
+        Pop-Location
+    }
+}
 
 Write-Host ""
 Write-Host "  +----------------------------------+" -ForegroundColor Green
