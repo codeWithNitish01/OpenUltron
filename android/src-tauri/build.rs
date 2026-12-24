@@ -25,7 +25,7 @@ fn main() {
                     "vaultset",
                 ]),
             )
-            .plugin("ultronpilot", plugin(&["state", "allow", "fly", "halt"]))
+            .plugin("ultronpilot", plugin(&["state", "allow", "fly", "halt", "learn", "replay", "lessons", "unlearn"]))
             .plugin("ultroncommand", plugin(&["run", "lookup"])),
     )
     .expect("tauri build");
