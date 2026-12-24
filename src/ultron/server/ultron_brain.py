@@ -218,16 +218,23 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "get_weather",
-            "description": "Live current weather and today/tomorrow forecast for a city or place.",
+            "description": (
+                "Live current weather and today/tomorrow forecast for a city or place. "
+                "Omit location to use the saved home city."
+            ),
             "parameters": {
                 "type": "object",
                 "properties": {
                     "location": {
                         "type": "string",
-                        "description": "City or place name, e.g. Hyderabad",
+                        "description": (
+                            "City, region or country, e.g. Hyderabad or Kerala. Omit "
+                            "to use ULTRON_HOME_CITY; if that is unset the tool asks "
+                            "which city."
+                        ),
                     }
                 },
-                "required": ["location"],
+                "required": [],
             },
         },
     },
@@ -372,46 +379,173 @@ _WMO = {
 }
 
 
-def get_weather(location: str) -> dict[str, Any]:
-    location = str(location or "").strip()[:100]
-    if not location:
-        return {"error": "No location given"}
-    geo = httpx.get(
-        "https://geocoding-api.open-meteo.com/v1/search",
-        params={"name": location, "count": 1, "language": "en"},
-        timeout=15,
-    ).json()
-    if not geo.get("results"):
-        return {"error": f"Place not found: {location}"}
-    place = geo["results"][0]
-    wx = httpx.get(
-        "https://api.open-meteo.com/v1/forecast",
+# Named so a lookup says who asked; Nominatim's policy asks for a real one.
+_WEATHER_UA = (
+    "Ultron/1.0 (weather lookup; +https://github.com/codeWithNitish01/OpenUltron)"
+)
+# Nominatim allows at most one request a second per app, so back-to-back
+# "weather in X" questions are spaced out rather than answered sooner.
+_NOMINATIM_MIN_INTERVAL_S = 1.0
+_nominatim_lock = threading.Lock()
+_nominatim_last = 0.0
+
+
+def _place_label(name: str, admin1: str, country: str) -> str:
+    """'Toronto, Ontario, Canada'; 'Bali, Indonesia' when the region repeats."""
+    parts: list[str] = []
+    for part in (name, admin1, country):
+        part = str(part or "").strip()
+        if part and (not parts or part.casefold() != parts[-1].casefold()):
+            parts.append(part)
+    return ", ".join(parts)
+
+
+def _pick_place(results: Any) -> dict[str, Any] | None:
+    """The one place a search means: Nominatim's first answer.
+
+    The service already orders by how likely the name means that place, so
+    "Washington" is the capital, "Goa" an Indian state, "Bali" its island and
+    "Toronto" the Ontario city. Ranking it ourselves got all of those wrong:
+    the biggest population picked Washington, Utah (24k), Goa, Philippines
+    (21k) and Bali, Cameroon (27k); an exact-name rule picked "Kerälä" in
+    Finland over the Indian state of Kerala.
+    """
+    for row in results if isinstance(results, list) else []:
+        if not isinstance(row, dict):
+            continue
+        raw_lat, raw_lon = row.get("lat"), row.get("lon")
+        if not (
+            isinstance(raw_lat, (str, int, float))
+            and isinstance(raw_lon, (str, int, float))
+        ):
+            continue
+        try:
+            latitude, longitude = float(raw_lat), float(raw_lon)
+        except ValueError:
+            continue
+        address = row.get("address")
+        address = address if isinstance(address, dict) else {}
+        name = str(row.get("name") or address.get("city") or "").strip()
+        admin1 = str(address.get("state") or address.get("province") or "").strip()
+        country = str(address.get("country") or "").strip()
+        return {
+            "name": name,
+            "latitude": latitude,
+            "longitude": longitude,
+            "admin1": admin1,
+            "country": country,
+            "label": _place_label(name, admin1, country),
+        }
+    return None
+
+
+def _geocode(place_query: str) -> dict[str, Any] | None:
+    """Look a place name up once, spaced to Nominatim's rate limit."""
+    global _nominatim_last
+    with _nominatim_lock:
+        wait = _NOMINATIM_MIN_INTERVAL_S - (time.monotonic() - _nominatim_last)
+        if wait > 0:
+            time.sleep(wait)
+        _nominatim_last = time.monotonic()
+    response = httpx.get(
+        "https://nominatim.openstreetmap.org/search",
         params={
-            "latitude": place["latitude"],
-            "longitude": place["longitude"],
-            "current": "temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m",
-            "daily": "temperature_2m_max,temperature_2m_min,precipitation_probability_max,weather_code",
-            "timezone": "auto",
-            "forecast_days": 2,
+            "q": place_query,
+            "format": "jsonv2",
+            "limit": 5,
+            "addressdetails": 1,
+            "accept-language": "en",
         },
+        headers={"User-Agent": _WEATHER_UA},
         timeout=15,
-    ).json()
-    cur, day = wx.get("current", {}), wx.get("daily", {})
+    )
+    if response.status_code >= 400:
+        return None
+    return _pick_place(response.json())
+
+
+def _local_weather_city() -> str:
+    """The city the user saved for weather, or "" - never a guess.
+
+    An unset city used to be guessed from up to four IP-geolocation services
+    (one over plain http) and then from the OS time zone, without saying so:
+    that put a Toronto user in New York because both are "Eastern Standard
+    Time", and everyone in India in New Delhi. Asking costs one question and
+    is right.
+    """
+    return os.environ.get("ULTRON_HOME_CITY", "").strip()
+
+
+def get_weather(location: str) -> dict[str, Any]:
+    """Current weather and today/tomorrow forecast.
+
+    Without a `location`, uses ULTRON_HOME_CITY; with neither, asks which city
+    rather than inferring one.
+    """
+    location = str(location or "").strip()[:100]
+    local_zone = False
+    if not location:
+        local_zone = True
+        location = _local_weather_city()
+        if not location:
+            return {
+                "error": "Which city? I don't have one saved. Say the city, or set "
+                "ULTRON_HOME_CITY in cloud-keys.env and I'll remember it."
+            }
+    try:
+        place = _geocode(location)
+    except Exception as exc:
+        return {"error": f"Weather lookup failed for {location}: {exc}"}
+    if place is None:
+        return {"error": f"Place not found: {location}"}
+    place_name = str(place["label"])
+    try:
+        wx = httpx.get(
+            "https://api.open-meteo.com/v1/forecast",
+            params={
+                "latitude": place["latitude"],
+                "longitude": place["longitude"],
+                "current": "temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m",
+                "daily": "temperature_2m_max,temperature_2m_min,precipitation_probability_max,weather_code",
+                "timezone": "auto",
+                "forecast_days": 2,
+            },
+            timeout=15,
+        ).json()
+    except Exception as exc:
+        return {"error": f"Weather forecast lookup failed for {place_name}: {exc}"}
+    cur, day = wx.get("current") or {}, wx.get("daily") or {}
+    observed_at = cur.get("time") or (wx.get("current_weather") or {}).get("time")
+    temp_c = cur.get("temperature_2m")
+    feels_c = cur.get("apparent_temperature")
+    humidity = cur.get("relative_humidity_2m")
+    wind_kmh = cur.get("wind_speed_10m")
+    weather_code = cur.get("weather_code")
+    # Older/current_weather payloads use different field names.
+    old = wx.get("current_weather") or {}
+    if temp_c is None:
+        temp_c = old.get("temperature")
+    if wind_kmh is None:
+        wind_kmh = old.get("windspeed")
+    if weather_code is None:
+        weather_code = old.get("weathercode")
     return {
-        "place": f"{place.get('name')}, {place.get('admin1', '')}, {place.get('country', '')}".replace(
-            ", ,", ","
-        ),
+        "place": place_name,
+        "local_zone": local_zone,
+        "units": "celsius",
+        "observed_at": observed_at,
         "now": {
-            "temp_c": cur.get("temperature_2m"),
-            "feels_like_c": cur.get("apparent_temperature"),
-            "humidity_pct": cur.get("relative_humidity_2m"),
-            "wind_kmh": cur.get("wind_speed_10m"),
-            "sky": _WMO.get(cur.get("weather_code"), "unknown"),
+            "temp_c": temp_c,
+            "feels_like_c": feels_c,
+            "humidity_pct": humidity,
+            "wind_kmh": wind_kmh,
+            "sky": _WMO.get(weather_code, "unknown"),
         },
         "today": {
             "max_c": (day.get("temperature_2m_max") or [None])[0],
             "min_c": (day.get("temperature_2m_min") or [None])[0],
             "rain_chance_pct": (day.get("precipitation_probability_max") or [None])[0],
+            "sky": _WMO.get((day.get("weather_code") or [None])[0], "unknown"),
         },
         "tomorrow": {
             "max_c": (day.get("temperature_2m_max") or [None, None])[1],
