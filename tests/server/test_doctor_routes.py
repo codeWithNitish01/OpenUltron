@@ -1,0 +1,225 @@
+"""Tests for ``ultron.server.doctor_routes`` (HUD Doctor / Diagnostics panel)."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import httpx
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from ultron.cli.doctor_cmd import CheckResult
+
+
+def _make_app(monkeypatch):
+    from ultron.server import doctor_routes
+
+    app = FastAPI()
+    app.include_router(doctor_routes.doctor_router)
+    return app, doctor_routes
+
+
+class TestDoctorGet:
+    def test_get_returns_checks(self, monkeypatch, tmp_path):
+        """Monkeypatched checks come back with a summary."""
+
+        def fake_checks(*, probe_remote=False):
+            return [
+                CheckResult("Python version", "ok", "3.11.0"),
+                CheckResult("Config file", "warn", "Not found at /x/config.toml"),
+                CheckResult("Microphone", "fail", "No input device found"),
+            ]
+
+        monkeypatch.setattr(
+            "ultron.server.doctor_routes._run_all_checks", fake_checks
+        )
+        app, _ = _make_app(monkeypatch)
+        client = TestClient(app, base_url="http://127.0.0.1:8010")
+        r = client.get("/v1/ultron/doctor")
+        assert r.status_code == 200
+        data = r.json()
+        assert data["ok"] is True
+        assert data["summary"] == {"ok": 1, "warn": 1, "fail": 1}
+        assert [c["name"] for c in data["checks"]] == [
+            "Python version",
+            "Config file",
+            "Microphone",
+        ]
+        assert data["checks"][0]["status"] == "ok"
+
+    def test_get_never_raises(self, monkeypatch):
+        """A crashing check set still returns ok=False with empty checks."""
+
+        def boom(*, probe_remote=False):
+            raise RuntimeError("boom")
+
+        monkeypatch.setattr(
+            "ultron.server.doctor_routes._run_all_checks", boom
+        )
+        app, _ = _make_app(monkeypatch)
+        client = TestClient(app, base_url="http://127.0.0.1:8010")
+        r = client.get("/v1/ultron/doctor")
+        assert r.status_code == 200
+        data = r.json()
+        assert data["ok"] is False
+        assert "boom" in data["error"]
+        assert data["checks"] == []
+
+
+class TestDoctorTry:
+    def test_try_success(self, monkeypatch):
+        """A happy-path Ollama answer comes back with ok=True and ms."""
+
+        class Resp:
+            status_code = 200
+
+            def json(self):
+                return {"message": {"content": "OK"}}
+
+        def post(url, json=None, timeout=None):
+            assert json["model"] == "qwen3.5:2b"
+            assert json["stream"] is False
+            return Resp()
+
+        monkeypatch.setattr("ultron.server.doctor_routes.httpx.post", post)
+        monkeypatch.setattr(
+            "ultron.server.doctor_routes.ollama_models", lambda u=None: ["qwen3.5:2b"]
+        )
+        app, _ = _make_app(monkeypatch)
+        client = TestClient(app, base_url="http://127.0.0.1:8010")
+        r = client.post(
+            "/v1/ultron/doctor/try",
+            json={"model": "qwen3.5:2b"},
+            headers={"Content-Type": "application/json"},
+        )
+        assert r.status_code == 200
+        data = r.json()
+        assert data["ok"] is True
+        assert data["model"] == "qwen3.5:2b"
+        assert data["answer"] == "OK"
+        assert isinstance(data["ms"], int) and data["ms"] >= 0
+        assert data["installed"] == ["qwen3.5:2b"]
+
+    def test_try_failure(self, monkeypatch):
+        """A failing Ollama call returns ok=False with an error (HTTP 200)."""
+
+        def post(url, json=None, timeout=None):
+            raise httpx.ConnectError("refused")
+
+        monkeypatch.setattr("ultron.server.doctor_routes.httpx.post", post)
+        monkeypatch.setattr("ultron.server.doctor_routes.ollama_models", lambda u=None: [])
+        app, _ = _make_app(monkeypatch)
+        client = TestClient(app, base_url="http://127.0.0.1:8010")
+        r = client.post(
+            "/v1/ultron/doctor/try",
+            json={},
+            headers={"Content-Type": "application/json"},
+        )
+        assert r.status_code == 200
+        data = r.json()
+        assert data["ok"] is False
+        assert "ConnectError" in data["error"]
+        assert isinstance(data["ms"], int)
+        assert data["installed"] == []
+
+    def test_try_defaults_to_config_model(self, monkeypatch):
+        """No body falls back to OMNIROUTE_LOCAL_FALLBACK from cloud-keys.env."""
+
+        class Resp:
+            status_code = 200
+
+            def json(self):
+                return {"message": {"content": "OK"}}
+
+        sent = {}
+
+        def post(url, json=None, timeout=None):
+            sent["model"] = json["model"]
+            return Resp()
+
+        monkeypatch.setattr("ultron.server.doctor_routes.httpx.post", post)
+        monkeypatch.setattr("ultron.server.doctor_routes.ollama_models", lambda u=None: [])
+        monkeypatch.setattr(
+            "ultron.server.doctor_routes.read_keys",
+            lambda path=None: {"OMNIROUTE_LOCAL_FALLBACK": "llama3:8b"},
+        )
+        app, _ = _make_app(monkeypatch)
+        client = TestClient(app, base_url="http://127.0.0.1:8010")
+        r = client.post(
+            "/v1/ultron/doctor/try",
+            headers={"Content-Type": "application/json"},
+        )
+        assert r.status_code == 200
+        assert sent["model"] == "llama3:8b"
+
+
+class TestDoctorSwitchLocal:
+    def test_switch_writes_keys_and_env(self, monkeypatch, tmp_path):
+        """Switching a known model preserves other keys and sets env + brain attr."""
+        keys_file = tmp_path / "cloud-keys.env"
+
+        def fake_read_keys(path=None):
+            return {"OLLAMA_HOST": "http://localhost:11434", "OTHER_KEY": "keep"}
+
+        def fake_write_keys(values, path=None):
+            Path(path or keys_file).write_text(
+                "\n".join(f"{k}={v}" for k, v in values.items())
+            )
+
+        import types
+
+        import ultron.server.doctor_routes as dr
+
+        monkeypatch.setattr(dr, "read_keys", fake_read_keys)
+        monkeypatch.setattr(dr, "write_keys", fake_write_keys)
+        monkeypatch.setattr(
+            dr, "ollama_models", lambda u=None: ["llama3:8b", "qwen3.5:2b"]
+        )
+        monkeypatch.setattr(dr.os, "environ", {"OMNIROUTE_LOCAL_FALLBACK": "old"})
+        fake_brain = types.SimpleNamespace(LOCAL_MODEL="old")
+        monkeypatch.setattr(dr, "ultron_brain", fake_brain)
+
+        app, _ = _make_app(monkeypatch)
+        client = TestClient(app, base_url="http://127.0.0.1:8010")
+        r = client.post(
+            "/v1/ultron/doctor/switch-local",
+            json={"model": "llama3:8b"},
+            headers={"Content-Type": "application/json"},
+        )
+        assert r.status_code == 200
+        assert r.json() == {"ok": True, "model": "llama3:8b"}
+        assert dr.os.environ["OMNIROUTE_LOCAL_FALLBACK"] == "llama3:8b"
+        assert fake_brain.LOCAL_MODEL == "llama3:8b"
+        text = Path(keys_file).read_text()
+        assert "OTHER_KEY=keep" in text
+        assert "OMNIROUTE_LOCAL_FALLBACK=llama3:8b" in text
+
+    def test_switch_rejects_empty_model(self, monkeypatch):
+        app, _ = _make_app(monkeypatch)
+        client = TestClient(app, base_url="http://127.0.0.1:8010")
+        r = client.post(
+            "/v1/ultron/doctor/switch-local",
+            json={"model": ""},
+            headers={"Content-Type": "application/json"},
+        )
+        assert r.status_code == 400
+        r = client.post(
+            "/v1/ultron/doctor/switch-local",
+            json={},
+            headers={"Content-Type": "application/json"},
+        )
+        assert r.status_code == 400
+
+    def test_switch_rejects_unknown_model(self, monkeypatch):
+        import ultron.server.doctor_routes as dr
+
+        monkeypatch.setattr(dr, "ollama_models", lambda u=None: ["llama3:8b"])
+        app, _ = _make_app(monkeypatch)
+        client = TestClient(app, base_url="http://127.0.0.1:8010")
+        r = client.post(
+            "/v1/ultron/doctor/switch-local",
+            json={"model": "nope:99"},
+            headers={"Content-Type": "application/json"},
+        )
+        assert r.status_code == 400
+        assert "nope" in r.json()["detail"]

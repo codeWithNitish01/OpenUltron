@@ -19,6 +19,7 @@ import { notesSeen, unseenNotes, type Notes } from '../lib/releaseNotes';
 import { PhoneSettings, pageBefore, WhatsNew, type SettingsPage } from '../components/PhoneSettings';
 import { UpdateSheet, useUpdate } from '../components/PhoneUpdate';
 import { LinkQr, PhoneScan } from '../components/PhoneLink';
+import { DoctorPanel } from '../components/DoctorPanel';
 import { PhoneSetup, type SetupStep } from '../components/PhoneSetup';
 import { answer, cloudNames, forgetPcKeys, gemmaState, pcKeys, routes as phoneRoutes, warmGemma, why } from '../lib/brain';
 import { hydrateVault } from '../lib/vault';
@@ -2284,6 +2285,11 @@ export function UltronPage() {
                 <option value="qwen3.5:2b">Local only (private, slower)</option>
               </select>
             </label>
+
+            <fieldset>
+              <legend>Doctor</legend>
+              <DoctorPanel />
+            </fieldset>
 
             <label>
               Speech recognition
