@@ -256,7 +256,18 @@ def _stream(messages: list[dict[str, Any]]):  # -> Iterator[str]
                 for piece in b._local_stream(messages):
                     yield piece
                 return
-            except b._NoBrain:  # the offline model isn't installed: already worded
+            except b._NoLocalModel:
+                if url == f"{b.OMNIROUTE}/v1/chat/completions" and isinstance(
+                    exc, b._UNREACHABLE
+                ):
+                    # OmniRoute itself was unreachable (an offline setup), so the
+                    # un-pulled model is the thing to fix and _check_local's words fit.
+                    raise
+                # A provider answered and rejected us (401, 429, ...): that reason is
+                # what the user needs, not "ollama pull".
+                logger.warning("Local %s isn't installed", b.LOCAL_MODEL)
+                raise b._NoBrain(b._why_no_brain(exc, headers)) from exc
+            except b._NoBrain:  # already worded for the user
                 raise
             except (httpx.HTTPError, TimeoutError) as local_exc:
                 logger.warning(
