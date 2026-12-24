@@ -935,35 +935,41 @@ class Ears:
 
 # -- HUD window + floating widget ------------------------------------------------------------------
 
-EDGE = next(
-    (
-        p
-        for p in (
-            Path(os.environ.get("ProgramFiles(x86)", ""))
-            / "Microsoft/Edge/Application/msedge.exe",
-            Path(os.environ.get("ProgramFiles", ""))
-            / "Microsoft/Edge/Application/msedge.exe",
-        )
-        if p.is_file()
-    ),
-    None,
-) or next(  # Linux: any Chromium-family browser can open the HUD as an app window
-    (
-        Path(p)
-        for n in (
-            "microsoft-edge-stable",
-            "microsoft-edge",
-            "chromium",
-            "chromium-browser",
-            "google-chrome-stable",
-            "google-chrome",
-            "brave-browser",
-            "brave",
-        )
-        if not IS_WIN and (p := shutil.which(n))
-    ),
-    None,
-)
+
+def _find_browser() -> Path | None:
+    """Edge on Windows, else the first Chromium-family browser on PATH."""
+    return next(
+        (
+            p
+            for p in (
+                Path(os.environ.get("ProgramFiles(x86)", ""))
+                / "Microsoft/Edge/Application/msedge.exe",
+                Path(os.environ.get("ProgramFiles", ""))
+                / "Microsoft/Edge/Application/msedge.exe",
+            )
+            if p.is_file()
+        ),
+        None,
+    ) or next(  # Linux: any Chromium-family browser can open the HUD as an app window
+        (
+            Path(p)
+            for n in (
+                "microsoft-edge-stable",
+                "microsoft-edge",
+                "chromium",
+                "chromium-browser",
+                "google-chrome-stable",
+                "google-chrome",
+                "brave-browser",
+                "brave",
+            )
+            if not IS_WIN and (p := shutil.which(n))
+        ),
+        None,
+    )
+
+
+EDGE = _find_browser()
 _HUD_PROC: list[subprocess.Popen] = []  # Linux: the HUD's own browser instance
 
 
