@@ -121,6 +121,19 @@ def _name_is_secret(name: str) -> bool:
     return False
 
 
+# Environment variables and cloud-keys.env lines are matched on their exact value, so a
+# wide word list hides almost nothing by accident: OPENAI_KEY, HF_KEY and PGPASSWORD
+# name a secret even though KEY and PASSWORD are not the whole of a part. Text keeps
+# the strict whole-part rule above, where "monkey" and "author" appear.
+_WIDE_WORDS = ("KEY", "TOKEN", "PASSWORD", "SECRET", "_ICS")  # _ICS: calendar address
+
+
+def _name_names_a_secret(name: str) -> bool:
+    """Whether an env-var or env-file *name* names a secret, main's wide rule."""
+    upper = (name or "").upper()
+    return any(word in upper for word in _WIDE_WORDS)
+
+
 # JSON / env-file / query names that are secret when their value looks like one.
 _JSON_SECRET = re.compile(
     r"(?i)(\"[A-Za-z0-9_.-]*(?:api[_-]?key|access[_-]?token|refresh[_-]?token|"
@@ -174,7 +187,7 @@ def _env_secrets() -> list[str]:
         {
             v.strip()
             for k, v in os.environ.items()
-            if _name_is_secret(k) and len(v.strip()) >= 8
+            if _name_names_a_secret(k) and len(v.strip()) >= 8
         },
         key=len,
         reverse=True,
@@ -215,7 +228,7 @@ def _file_secrets() -> list[str]:
                 continue
             k, v = line.split("=", 1)
             v = v.strip().strip("\"'")
-            if _name_is_secret(k) and len(v) >= 8:
+            if _name_names_a_secret(k) and len(v) >= 8:
                 values.append(v)
         values = sorted(set(values), key=len, reverse=True)
         _FILE_SECRETS_CACHE.update(path=path, stamp=mtime, values=values)

@@ -157,6 +157,41 @@ class TestEnvFileAndCloudKeys:
         assert "first-secret-value" not in redact("see first-secret-value")
 
 
+class TestEnvNamesUseTheWideRule:
+    """Env vars and cloud-keys.env lines are matched on their exact value, so the
+    wide word list costs nothing there; text keeps the strict whole-part rule."""
+
+    @pytest.mark.parametrize(
+        "name", ["OPENAI_KEY", "NVIDIA_KEY", "OPENROUTER_KEY", "HF_KEY", "PGPASSWORD"]
+    )
+    def test_a_wide_name_still_hides_its_env_value(
+        self, name: str, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv(name, "wide-name-zqx8jqp")
+
+        assert "wide-name-zqx8jqp" not in redact("the value is wide-name-zqx8jqp")
+
+    def test_a_wide_name_still_hides_its_cloud_keys_value(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        (tmp_path / "cloud-keys.env").write_text(
+            "MYSQLPASSWORD=mysql-zqx8jqp\n", encoding="utf-8"
+        )
+        import ultron.core.paths as paths
+
+        monkeypatch.setattr(paths, "get_config_dir", lambda: tmp_path)
+        monkeypatch.delenv("MYSQLPASSWORD", raising=False)
+
+        assert "mysql-zqx8jqp" not in redact("pw mysql-zqx8jqp")
+
+    def test_text_keeps_the_strict_rule(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        # An env value is hidden by its own wide name; the word list does not leak
+        # into text, where "monkey" and "author" are ordinary.
+        monkeypatch.setenv("OPENAI_KEY", "wide-name-zqx8jqp")
+
+        assert redact("monkey=3 bananas") == "monkey=3 bananas"
+
+
 class TestUrlParams:
     def test_query_params(self) -> None:
         url = "https://api.example.com/data?access_token=secret123&key=abc456&user=bob"
