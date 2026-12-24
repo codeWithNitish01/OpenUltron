@@ -363,8 +363,7 @@ EMAIL_ROWS = {
             "snippet": "Someone commented: please fix the model switcher",
             "date": "2:50 PM",
             "accessible_name": (
-                "unread, GitHub, New comment on issue #236, 2:50 PM, Someone "
-                "commented"
+                "unread, GitHub, New comment on issue #236, 2:50 PM, Someone commented"
             ),
         },
         {

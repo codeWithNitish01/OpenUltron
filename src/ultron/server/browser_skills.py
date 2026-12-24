@@ -393,7 +393,10 @@ class BrowserOSClient:
         req = urllib.request.Request(
             self.url, data=json.dumps(payload).encode("utf-8"), headers=headers
         )
-        with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+        # The URL comes from the user's own ULTRON_BROWSEROS_URL setting: this is
+        # the address the user pointed Ultron at, not an untrusted remote value.
+        # nosemgrep: dynamic-urllib-use-detected
+        with urllib.request.urlopen(req, timeout=self.timeout) as resp:  # noqa: S310
             raw = resp.read().decode("utf-8", errors="replace")
             sid = resp.headers.get("mcp-session-id")
             if sid:
@@ -508,20 +511,22 @@ def _cdp_ports(extra: list[int] | None = None) -> list[int]:
 
 
 def _cdp_version(port: int, timeout: float = 2.0) -> dict[str, Any] | None:
+    # The host is a literal loopback address and only the port is interpolated, so
+    # a caller cannot steer this at another host or at a file:// path.
+    url = "http://127.0.0.1:" + str(int(port)) + "/json/version"
     try:
-        with urllib.request.urlopen(
-            f"http://127.0.0.1:{port}/json/version", timeout=timeout
-        ) as resp:
+        # nosemgrep: dynamic-urllib-use-detected
+        with urllib.request.urlopen(url, timeout=timeout) as resp:  # noqa: S310
             return json.loads(resp.read().decode("utf-8", errors="replace"))
     except Exception:
         return None
 
 
 def _cdp_pages(port: int, timeout: float = 2.0) -> list[dict[str, Any]]:
+    url = "http://127.0.0.1:" + str(int(port)) + "/json/list"
     try:
-        with urllib.request.urlopen(
-            f"http://127.0.0.1:{port}/json/list", timeout=timeout
-        ) as resp:
+        # nosemgrep: dynamic-urllib-use-detected
+        with urllib.request.urlopen(url, timeout=timeout) as resp:  # noqa: S310
             pages = json.loads(resp.read().decode("utf-8", errors="replace"))
     except Exception:
         return []
@@ -1151,8 +1156,7 @@ def _run_browser(name: str, args: dict[str, Any]) -> Any:
         # what is on screen without a yes.
         return {
             "confirm": (
-                f"I'd like to {where} in your browser. "
-                "Say yes to do it, or cancel."
+                f"I'd like to {where} in your browser. Say yes to do it, or cancel."
             ),
             "action": "navigate",
             "args": {k: v for k, v in args.items() if v is not None},
@@ -1177,9 +1181,10 @@ def _run_browser(name: str, args: dict[str, Any]) -> Any:
 
         # A confirmation that says only "e12" tells the user nothing. The four
         # kinds below act on one control, so ask the model for its name first.
-        if kind in ("click", "press", "fill", "select") and not str(
-            args.get("text") or ""
-        ).strip():
+        if (
+            kind in ("click", "press", "fill", "select")
+            and not str(args.get("text") or "").strip()
+        ):
             return (
                 f"Which control should I {kind}? Pass `text` with its visible name "
                 "(e.g. 'Send') and `page_title` with the site, so the user can see "
