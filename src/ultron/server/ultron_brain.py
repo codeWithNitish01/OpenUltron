@@ -1977,16 +1977,37 @@ def _check(request: Request, json_body: bool = False) -> None:
     GETs carry no Origin, so this is what keeps it from reading the action
     log, reminders or app usage.
     """
-    origin = request.headers.get("origin")
-    if origin is not None and origin not in _ALLOWED_ORIGINS:
-        raise HTTPException(status_code=403, detail="Origin not allowed")
     from ultron import owner_lock, phone_link
+    from ultron.server.web_auth import has_valid_session, is_state_changing, origin_allowed, web_mode_enabled
 
-    # Off this PC: only the paired phone (Tailscale), carrying its key.
+    origin = request.headers.get("origin")
+    web_mode = web_mode_enabled()
+    session_ok = web_mode and has_valid_session(request)
+
+    # Exact-origin CSRF validation for state-changing requests.
+    if is_state_changing(request.method):
+        if origin is None and session_ok:
+            # Cookie-authenticated browser state changes must carry an Origin.
+            raise HTTPException(status_code=403, detail="Origin required")
+        if origin is not None and not origin_allowed(request) and origin not in _ALLOWED_ORIGINS:
+            raise HTTPException(status_code=403, detail="Origin not allowed")
+    else:
+        if origin is not None and origin not in _ALLOWED_ORIGINS and not (web_mode and origin_allowed(request)):
+            raise HTTPException(status_code=403, detail="Origin not allowed")
+
+    # Off this PC: only the paired phone (Tailscale), carrying its key,
+    # or a valid web-mode session.
     if not phone_link.is_local(request.headers) and not phone_link.verify(
         request.headers.get(phone_link.HEADER)
-    ):
+    ) and not session_ok:
         raise HTTPException(status_code=403, detail="Host not allowed")
+
+    # Session-authenticated browser requests must still be same-origin.
+    if session_ok and not phone_link.is_local(request.headers) and not phone_link.verify(
+        request.headers.get(phone_link.HEADER)
+    ):
+        if origin is not None and not (origin_allowed(request) or origin in _ALLOWED_ORIGINS):
+            raise HTTPException(status_code=403, detail="Origin not allowed")
 
     owner_lock.owner_ok.set(owner_lock.verify(request.headers.get("x-ultron-owner")))
     if json_body and not request.headers.get("content-type", "").lower().startswith(
