@@ -929,18 +929,42 @@ def _unsigned(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
     ]
 
 
+def _provider_label() -> str:
+    """Which provider the brain talks to, for plain error messages: the name set in
+    ULTRON_PROVIDER (e.g. 'custom'), or 'OmniRoute' when none is set."""
+    name = os.environ.get("ULTRON_PROVIDER", "").strip().lower()
+    if not name or name not in PROVIDERS:
+        return "OmniRoute"
+    if name == "custom":
+        base = os.environ.get("ULTRON_API_BASE", "").strip().rstrip("/")
+        if base:
+            return f"custom provider ({base})"
+        return "custom provider"
+    return name
+
+
 def _why_no_brain(exc: Exception, headers: dict[str, str]) -> str:
     """What the user can do about a cloud failure, with nothing from the key in it."""
+    who = _provider_label()
     status = exc.response.status_code if isinstance(exc, httpx.HTTPStatusError) else 0
     if headers.get("Authorization", "").strip() == "Bearer":
-        return "My AI key is missing. Add your provider's key to cloud-keys.env and restart me."
+        return (
+            f"My AI key is missing for {who}. Add your provider's key to "
+            "cloud-keys.env and restart me."
+        )
     if status in (401, 403):
-        return "My AI provider didn't accept the key. Check it in cloud-keys.env and restart me."
+        return (
+            f"My AI provider {who} didn't accept the key. Check it in "
+            "cloud-keys.env and restart me."
+        )
     if status == 429:
-        return "I've reached my AI provider's usage limit. Try again later."
+        return f"I've reached my AI provider's usage limit on {who}. Try again later."
     if status >= 500:
-        return "My AI provider is overloaded right now. Try again in a moment."
-    return "I can't reach my AI brain right now. Details are in desktop-services.log."
+        return f"My AI provider {who} is overloaded right now. Try again in a moment."
+    return (
+        f"I can't reach my AI brain ({who}) right now. Details are in "
+        "desktop-services.log."
+    )
 
 
 def _chat_stream(  # -> Generator[str, None, dict]
@@ -2440,10 +2464,10 @@ def ultron_reply_stream(req: _ReplyRequest, request: Request) -> StreamingRespon
                     yield event_frame(item)
         except Exception as exc:
             logger.warning("Ultron stream failed: %s", exc)
+            detail = _explain_brain_error(exc)
             if req.events:
-                yield event_frame({"type": "error"})
-            why = str(exc) if isinstance(exc, _NoBrain) else ""
-            yield f" {why or 'Sorry, something went wrong there.'}"
+                yield event_frame({"type": "error", "detail": detail})
+            yield f" {detail['message']}"
         finally:
             assistant_tools.remember_said(said)
 
@@ -2452,6 +2476,141 @@ def ultron_reply_stream(req: _ReplyRequest, request: Request) -> StreamingRespon
         media_type="text/plain; charset=utf-8",
         headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
     )
+
+
+def _wiring() -> tuple[str, str]:
+    """The cloud URL and model the brain is set to, or "" and the default model.
+
+    Describing a failure must never fail itself, so a bad configuration gives a
+    blank URL here rather than a second exception."""
+    try:
+        url, _headers, model = _endpoint(BRAIN_MODEL)
+        return url, model
+    except Exception:
+        return "", BRAIN_MODEL
+
+
+def _error_status(exc: BaseException) -> int:
+    """The HTTP status behind a failure: the exception's own, or the one that raised it.
+
+    Deciding what to say from the status is what keeps a 429 from being reported as
+    a fallback that never ran: the words follow the exception, not a digit that
+    happens to appear in its text."""
+    seen: set[int] = set()
+    cur: BaseException | None = exc
+    while cur is not None and id(cur) not in seen:
+        seen.add(id(cur))
+        if isinstance(cur, httpx.HTTPStatusError):
+            return cur.response.status_code
+        cur = cur.__cause__ or cur.__context__
+    return 0
+
+
+def _explain_brain_error(exc: Exception) -> dict[str, Any]:
+    """A brain failure as a plain cause and concrete next steps.
+
+    ``message`` is shown and spoken, so it never carries exception text: the raw
+    failure goes in ``error``, for the report panel and the log only."""
+    url, model = _wiring()
+    provider = os.environ.get("ULTRON_PROVIDER", "").strip().lower() or "omniroute"
+    status = _error_status(exc)
+    cause = "error"
+    message = (
+        "Sorry, something went wrong there. The details are in the error report "
+        "and in desktop-services.log."
+    )
+    steps = ["ultron doctor --try", "Desktop Services log: desktop-services.log"]
+    if isinstance(exc, _NoBrain):
+        cause = "no-brain"
+        message = str(exc)
+        steps = ["Start Ultron.cmd --setup", "ultron doctor"]
+    elif status in (401, 403):
+        cause = "auth"
+        message = (
+            "My AI provider didn't accept the key. Check it in cloud-keys.env "
+            "and restart me."
+        )
+        steps = ["Start Ultron.cmd --setup", "ultron doctor"]
+    elif status == 429:
+        cause = "rate-limit"
+        message = (
+            "I've reached my AI provider's usage limit. Wait a few minutes, then "
+            "try again."
+        )
+        steps = ["Wait a few minutes, then try again", "ultron doctor --try"]
+    elif status == 404:
+        cause = "not-found"
+        message = (
+            f"My AI provider doesn't have the model I'm set to use ({model}). "
+            "Check ULTRON_BRAIN_MODEL and ULTRON_API_BASE in cloud-keys.env."
+        )
+        steps = ["Start Ultron.cmd --setup", "ultron doctor"]
+    elif status >= 500:
+        cause = "overloaded"
+        message = (
+            f"My AI provider is overloaded right now (HTTP {status}). Try again in "
+            "a moment."
+        )
+        steps = ["Wait a moment, then try again", "ultron doctor"]
+    elif isinstance(exc, httpx.InvalidURL):
+        cause = "bad-url"
+        message = (
+            "The model URL in my settings is not a valid address (it may be missing "
+            "http:// or https://)."
+        )
+        steps = [
+            "Set OLLAMA_HOST=http://localhost:11434 in ~/.openjarvis/cloud-keys.env",
+            "ultron doctor",
+        ]
+    elif isinstance(exc, (*_UNREACHABLE, TimeoutError)):
+        cause = "connection"
+        where = f" at {url}" if url else ""
+        message = (
+            f"I can't reach my AI brain{where}. Check the network, or start Ollama "
+            f"at {LOCAL_URL} to use the offline model."
+        )
+        steps = ["ultron doctor --try", f"Check Ollama is running at {LOCAL_URL}"]
+    return {
+        "cause": cause,
+        "message": message,
+        "steps": steps,
+        "provider": provider,
+        "model": model,
+        "url": url,
+        "error": f"{type(exc).__name__}: {exc}"[:400],
+    }
+
+
+@ultron_router.get("/v1/ultron/diagnostics")
+def ultron_diagnostics(request: Request) -> dict[str, Any]:
+    """Plain summary of the active brain + local model wiring, for error reports."""
+    _check(request)
+    url, model = _wiring()
+    try:
+        auth = _endpoint(BRAIN_MODEL)[1].get("Authorization", "").strip()
+    except Exception:
+        auth = ""
+    return {
+        "provider": os.environ.get("ULTRON_PROVIDER", "").strip().lower()
+        or "omniroute",
+        "cloud_url": url,
+        "cloud_model": model,
+        "cloud_auth_set": bool(auth) and auth != "Bearer",
+        "local_url": LOCAL_URL,
+        "local_model": LOCAL_MODEL,
+        "vision_model": os.environ.get("ULTRON_VISION_MODEL", "").strip() or None,
+        "ollama_host_env": os.environ.get("OLLAMA_HOST"),
+        "version": _ultron_version(),
+    }
+
+
+def _ultron_version() -> str:
+    try:
+        from ultron import __version__
+
+        return str(__version__)
+    except Exception:
+        return "unknown"
 
 
 class _SpeakRequest(BaseModel):

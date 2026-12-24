@@ -256,3 +256,20 @@ def test_shut_down_and_sleep_are_offered_as_different_choices():
     action = tools["power"]["parameters"]["properties"]["action"]
     assert action["enum"] == ["sleep", "restart", "shut down"]
     assert "never 'sleep'" in tools["power"]["description"]
+
+
+def test_the_reason_names_the_provider(monkeypatch):
+    """The user must know which provider hit its limit, not just 'my AI provider'."""
+    monkeypatch.setenv("ULTRON_PROVIDER", "custom")
+    monkeypatch.setenv("ULTRON_API_BASE", "https://api.moonshot.ai/v1")
+    said = ultron_brain._why_no_brain(RuntimeError("x"), {"Authorization": "Bearer k"})
+    assert "custom provider (https://api.moonshot.ai/v1)" in said
+
+    monkeypatch.setenv("ULTRON_PROVIDER", "nvidia")
+    monkeypatch.delenv("ULTRON_API_BASE", raising=False)
+    said = ultron_brain._why_no_brain(RuntimeError("x"), {"Authorization": "Bearer k"})
+    assert "nvidia" in said
+
+    monkeypatch.setenv("ULTRON_PROVIDER", "")
+    said = ultron_brain._why_no_brain(RuntimeError("x"), {})
+    assert "OmniRoute" in said

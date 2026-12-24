@@ -27,7 +27,9 @@ import { fly, pilotState } from '../lib/pilot';
 import { facts, HANDS_NOTE, memoryCommand, memoryNote } from '../lib/skills';
 import { PhoneVision } from '../components/PhoneVision';
 import { IN_APP, VisionMode, visionFrame } from '../components/VisionMode';
-import { OrbParams, demoFrame, resolveOrbState, splitStatusFrames, type Effort, type OrbEvent, type OrbState } from '../lib/orbStates';
+import { OrbParams, demoFrame, resolveOrbState, splitStatusFrames, type BrainErrorDetail, type Effort, type OrbEvent, type OrbState } from '../lib/orbStates';
+import { ErrorReportPanel } from '../components/ErrorReportPanel';
+import type { ErrorReportInput } from '../lib/errorReport';
 
 /**
  * Ultron voice mode — a holographic HUD around a reactive core.
@@ -371,6 +373,7 @@ export function UltronPage() {
     return () => clearTimeout(quiet);
   }, [flying, phase]);
   const [log, setLog] = useState<Line[]>([]);
+  const [errorReport, setErrorReport] = useState<ErrorReportInput | null>(null);
   // Phone app: 'synced' = the PC answers (its brain, voice, history); else 'standalone'.
   const [link, setLinkState] = useState<'pc' | 'synced' | 'standalone'>(onPhone() ? 'standalone' : 'pc');
   const [phoneLink, setPhoneLink] = useState<PhoneLink>(loadLink);
@@ -1151,7 +1154,19 @@ export function UltronPage() {
               if (ev.phase === 'start' && visionRef.current && /^(browser_|desktop_|open_app|open_website)/.test(ev.name))
                 visionMini.current?.();
             }
-            else if (ev.type === 'error') orbBeat('errorAt');
+            else if (ev.type === 'error') {
+              orbBeat('errorAt');
+              const detail: BrainErrorDetail | undefined = ev.detail;
+              setErrorReport({
+                message: detail?.message || 'Sorry, something went wrong there.',
+                cause: detail?.cause,
+                steps: detail?.steps,
+                provider: detail?.provider,
+                model: detail?.model || s.model,
+                backend: 'ultron brain (/v1/ultron/reply/stream)',
+                error: detail?.error,
+              });
+            }
           };
           for (;;) {
             const { done, value } = await reader.read();
@@ -1867,6 +1882,9 @@ export function UltronPage() {
                 {l.text || <span className="jv-dots" aria-label="thinking">···</span>}
               </p>
             ))}
+            {errorReport && (
+              <ErrorReportPanel report={errorReport} onDismiss={() => setErrorReport(null)} />
+            )}
           </div>
           </div>
         </aside>
