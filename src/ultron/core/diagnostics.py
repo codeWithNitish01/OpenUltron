@@ -3,7 +3,15 @@
 A user reporting "it doesn't work" has the facts scattered across four log files in a
 directory they were never told about, a version number they can't see, and a config they
 shouldn't paste. This gathers the part of that a maintainer actually needs into one
-plain-text block, redacted, so it can be pasted into an issue without reading it first.
+plain-text block, so it can be pasted into an issue — after the user has read it, which
+is why the block says so instead of claiming to be safe.
+
+Everything that leaves the machine passes through here: the block itself and the zip
+bundle, which is the same redaction and the same report with the log files attached.
+Three things are removed before either is written — credentials, the user's home
+directory, and the lines where the desktop app logs what the microphone heard. The
+speech lines are the ones a user cannot see coming: they are ordinary debug output, and
+the words in them are whatever was said in the room.
 
 Deliberately not a ``doctor`` run: doctor probes engines over the network and takes a
 minute. Everything here is local and finishes immediately, because it is offered behind
@@ -13,12 +21,14 @@ a button in the HUD as well as on the command line.
 from __future__ import annotations
 
 import platform
+import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterable
 
 from ultron.core import paths
 from ultron.security.credential_stripper import CredentialStripper
+from ultron.security.spoken_words import strip_spoken_text, without_spoken_lines
 
 # Logs worth including, most useful first. desktop-services.log holds the output of the
 # server and OmniRoute child processes, which is where a failed start actually says why.
@@ -30,7 +40,16 @@ LOG_NAMES = (
 )
 
 DEFAULT_LINES = 60
+
+# A bundle is for reading, not for archiving: the newest part of each file answers "why
+# did it stop" without mailing a gigabyte, and the bundle says where it cut.
+BUNDLE_BYTES = 2 * 1024 * 1024
+
 _stripper = CredentialStripper()
+
+
+class BundleError(Exception):
+    """Nothing to bundle — a zip with only a report in it helps nobody."""
 
 
 def _stamp(path: Path) -> str:
@@ -50,6 +69,19 @@ def _stamp(path: Path) -> str:
         "%Y-%m-%d %H:%M"
     )
     return f"{shown}, modified {when}"
+
+
+def log_files(root: Path | None = None) -> list[Path]:
+    """The log files that exist, newest first.
+
+    Rotation leaves ``desktop.log.1`` and friends behind; they are part of the story
+    (the crash is often in the one that just rotated), so they are listed and bundled.
+    Every other file in the directory — ``config.toml``, ``cloud-keys.env`` — is
+    settings, not diagnostics, and never leaves the machine.
+    """
+    base = root or paths.get_config_dir()
+    found = [p for p in base.glob("*.log*") if p.is_file()]
+    return sorted(found, key=lambda p: p.stat().st_mtime, reverse=True)
 
 
 def _tail(path: Path, lines: int) -> list[str]:
@@ -72,6 +104,27 @@ def _tail(path: Path, lines: int) -> list[str]:
     return [row.rstrip() for row in rows[-lines:]]
 
 
+def _bundle_tail(path: Path, limit: int) -> tuple[str, int, bool]:
+    """The end of a file, the file's size, and whether anything was dropped.
+
+    Reading from the end rather than slurping the file keeps a 400 MB log from becoming
+    a 400 MB allocation on the machine that is already in trouble.
+    """
+    try:
+        size = path.stat().st_size
+        with path.open("rb") as fh:
+            if size > limit:
+                fh.seek(size - limit)
+                fh.readline()  # the rest of a line that started before the cut
+                cut = True
+            else:
+                cut = False
+            raw = fh.read()
+    except OSError:
+        return "", 0, False
+    return raw.decode("utf-8", errors="replace"), size, cut
+
+
 def _home_of(text: str) -> str:
     """Replace this user's home directory with ``~``, so no name is in the report."""
     home = str(Path.home())
@@ -80,39 +133,49 @@ def _home_of(text: str) -> str:
     return text
 
 
+def _report_paths(home: Path) -> list[Path]:
+    """The four logs we always name, then any rotated file the glob turns up."""
+    known = [home / name for name in LOG_NAMES]
+    return known + [p for p in log_files(home) if p not in known]
+
+
 def report(
     *,
     lines: int = DEFAULT_LINES,
     checks: Iterable[object] | None = None,
+    home: Path | None = None,
+    bundled: dict[str, tuple[int, int, bool]] | None = None,
 ) -> str:
     """Build the report.
 
     *checks* accepts anything with ``name``/``status``/``message`` attributes, which is
     what ``ultron.cli.doctor_cmd.CheckResult`` is; the caller decides whether running
-    them is cheap enough in its context.
+    them is cheap enough in its context. *bundled* is what a zip writer kept of each
+    log, so the reader knows a file was cut.
     """
     from ultron import __version__
 
-    home = paths.get_config_dir()
+    base = home or paths.get_config_dir()
     out: list[str] = [
-        "Ultron diagnostics — paste this whole block into the report",
+        "Ultron diagnostics — read this, then paste the whole block into the report",
+        "redacted: keys, tokens, emails, home paths, Heard:/Burst: speech lines",
         f"generated: {datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')}",
         f"version: {__version__}",
         f"python: {platform.python_version()} ({platform.python_implementation()})",
         f"platform: {platform.platform()}",
-        f"home: {home} ({_stamp(home) if home.exists() else 'missing'})",
+        f"home: {base} ({_stamp(base) if base.exists() else 'missing'})",
     ]
 
     config = paths.get_config_path()
     out.append(f"config: {config} ({_stamp(config)})")
 
-    ports = _read_ports(home / "ports.json")
+    ports = _read_ports(base / "ports.json")
     if ports:
         out.append("ports: " + " ".join(f"{k}={v}" for k, v in ports.items()))
     else:
         out.append("ports: none published (defaults: api 8000, hud 5173)")
 
-    out.append(f"daemon: {_daemon_line(home)}")
+    out.append(f"daemon: {_daemon_line(base)}")
 
     results = list(checks or [])
     if results:
@@ -123,19 +186,72 @@ def report(
             message = str(getattr(check, "message", "")).splitlines()[0]
             out.append(f"  {status:<4} {name}: {message}")
 
-    out.append(f"logs ({home}):")
-    for name in LOG_NAMES:
-        out.append(f"  {name:<20} {_stamp(home / name)}")
+    listed = _report_paths(base)
+    out.append(f"logs ({base}):")
+    for path in listed:
+        out.append(f"  {path.name:<20} {_stamp(path)}")
+    if len(listed) > len(LOG_NAMES):
+        # Rotation leaves files behind; naming them is the point, quoting all of them is
+        # not — the bundle carries every file, so the reader is told where to look.
+        out.append("  (rotated files are listed; their newest lines are in the bundle)")
 
-    for name in LOG_NAMES:
-        path = home / name
-        tail = _tail(path, lines)
-        if tail:
-            out.append("")
-            out.append(f"--- {name} (last {len(tail)} lines) ---")
-            out.extend(tail)
+    for path in [base / name for name in LOG_NAMES]:
+        tail, withheld = without_spoken_lines(_tail(path, lines))
+        if not tail and not withheld:
+            continue
+        out.append("")
+        if not tail:
+            out.append(f"--- {path.name} (all {withheld} recent lines were speech) ---")
+            continue
+        note = f", {withheld} speech lines withheld" if withheld else ""
+        out.append(f"--- {path.name} (last {len(tail)} lines{note}) ---")
+        out.extend(tail)
 
-    return _stripper.strip(_home_of("\n".join(out))) + "\n"
+    if bundled:
+        out.append("")
+        out.append("bundle: the newest part of each log, keys and speech removed")
+        for name, (kept, total, cut) in bundled.items():
+            suffix = ", truncated" if cut else ""
+            out.append(f"  {name}: kept {kept} of {total} bytes{suffix}")
+
+    text = _stripper.strip(strip_spoken_text(_home_of("\n".join(out))))
+    return text + "\n"
+
+
+def write_bundle(
+    out: Path,
+    *,
+    home: Path | None = None,
+    limit: int | None = None,
+) -> Path:
+    """Write the redacted zip bundle and return its path.
+
+    The report inside is the same block ``ultron diagnostics`` prints, minus the quoted
+    tails: the whole file is next to it in the archive, so repeating its last lines
+    would only make the report longer. Each log goes in with its newest bytes only, and
+    stripping happens on the way in, so a key or a spoken sentence in a log is never in
+    the archive even for the moment it takes to zip.
+    """
+    base = home or paths.get_config_dir()
+    cap = BUNDLE_BYTES if limit is None else limit
+    files = log_files(base)
+    if not files:
+        raise BundleError(
+            f"No log files in {base} yet. Start Ultron, then try this again."
+        )
+    kept: dict[str, tuple[int, int, bool]] = {}
+    out.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as zf:
+            for path in files:
+                text, total, cut = _bundle_tail(path, cap)
+                body = _stripper.strip(strip_spoken_text(text))
+                kept[path.name] = (len(body), total, cut)
+                zf.writestr(path.name, body)
+            zf.writestr("report.txt", report(lines=0, home=base, bundled=kept))
+    except OSError as exc:
+        raise BundleError(f"Could not write the bundle: {exc}") from exc
+    return out
 
 
 def _read_ports(path: Path) -> dict[str, int]:

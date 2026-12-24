@@ -407,8 +407,10 @@ Then open **http://localhost:5173/ultron**.
 | "Pilot mode needs desktop control" | Pilot runs on Windows only, and needs `ULTRON_DISABLE_DESKTOP_CONTROL` unset. |
 
 Logs: `~/.openjarvis/desktop.log` (orb) and `~/.openjarvis/server.log` (server).
-`ultron logs` lists them with their sizes and times; `ultron logs --zip` writes a
-bundle of them with keys and tokens replaced by `[REDACTED:...]`, for a bug report.
+`ultron logs` lists them with their sizes and times. `ultron diagnostics` prints one
+block — version, platform, ports, daemon state, and the end of each log — with keys,
+tokens, email addresses, your home path and the `Heard:`/`Burst:` lines that quote the
+microphone removed. Read it, then paste it, or add `--zip` to attach the logs instead.
 
 </details>
 

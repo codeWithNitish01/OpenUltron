@@ -323,8 +323,8 @@ export async function checkHealth(): Promise<boolean> {
   return probe('/v1/connectors');
 }
 
-// The block a maintainer needs, already redacted server-side: this is what the
-// "Copy diagnostics" button hands the user, so it must never need reading first.
+// The block a maintainer needs, redacted server-side. It is shown to the user before
+// anything reaches the clipboard, so they can drop lines they do not want to publish.
 export async function fetchDiagnostics(lines: number = 40): Promise<string> {
   const res = await apiFetch(`/v1/ultron/diagnostics?lines=${lines}`);
   if (!res.ok) throw new Error(`Failed: ${res.status}`);

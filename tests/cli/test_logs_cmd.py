@@ -2,7 +2,8 @@
 
 What goes into the bundle is the whole point of the command, so the tests check the
 zip's contents: the log files, the rotated ones, and nothing else in the directory —
-no ``cloud-keys.env``, no ``config.toml`` — with keys stripped on the way in.
+no ``cloud-keys.env``, no ``config.toml`` — with keys and the lines that quote the
+microphone stripped on the way in.
 """
 
 from __future__ import annotations
@@ -14,6 +15,7 @@ import pytest
 from click.testing import CliRunner
 
 from ultron.cli import logs_cmd
+from ultron.core import diagnostics
 
 
 @pytest.fixture
@@ -21,7 +23,10 @@ def home(tmp_path, monkeypatch):
     """Ultron's home directory, with the logs a real install leaves behind."""
     monkeypatch.setattr(logs_cmd, "_home", lambda: tmp_path)
     (tmp_path / "desktop.log").write_text(
-        "INFO started\nERROR no brain (key sk-abcdefghijklmnopqrstuvwx)\n"
+        "INFO started\n"
+        "ERROR no brain (key sk-abcdefghijklmnopqrstuvwx)\n"
+        "INFO Heard: order me a pizza\n"
+        "INFO Burst: 'ultron are you there'\n"
     )
     (tmp_path / "desktop-services.log").write_text("INFO tray up\n")
     (tmp_path / "server.log.1").write_text("INFO old run\n")
@@ -70,7 +75,10 @@ def test_zip_carries_the_logs_and_the_report_but_no_settings(home, tmp_path):
         "report.txt",
     }
     report = _zip_of(out)["report.txt"]
-    assert str(home) in report and "platform:" in report and "Logs are cut" in report
+    assert str(home) in report
+    assert "platform:" in report
+    assert "keys and speech removed" in report
+    assert "INFO started" not in report  # the log itself is in the archive
 
 
 def test_a_key_in_a_log_never_reaches_the_zip(home, tmp_path):
@@ -81,6 +89,18 @@ def test_a_key_in_a_log_never_reaches_the_zip(home, tmp_path):
     assert "sk-abcdefghijklmnopqrstuvwx" not in body
     assert "[REDACTED:api_key]" in body
     assert "no brain" in body  # the line is still readable
+
+
+def test_speech_never_reaches_the_zip(home, tmp_path):
+    """The bundle goes on a public issue; the room's words stay home."""
+    out = tmp_path / "bundle.zip"
+    CliRunner().invoke(logs_cmd.logs, ["--zip", "--out", str(out)])
+
+    kept = _zip_of(out)
+    assert "pizza" not in kept["desktop.log"]
+    assert "ultron are you there" not in kept["desktop.log"]
+    assert "pizza" not in kept["report.txt"]
+    assert "INFO started" in kept["desktop.log"]
 
 
 def test_a_key_in_the_report_is_stripped_too(tmp_path, monkeypatch):
@@ -119,7 +139,7 @@ def test_a_huge_log_is_cut_from_the_end_and_the_bundle_says_so(home, tmp_path):
     assert result.exit_code == 0
     kept = _zip_of(out)
     body = kept["desktop.log"]
-    assert len(body) <= logs_cmd.BUNDLE_BYTES + 1024
+    assert len(body) <= diagnostics.BUNDLE_BYTES + 1024
     assert body.startswith("INFO line ")
     assert "INFO line 199999" in body
     assert "desktop.log:" in kept["report.txt"]
@@ -140,7 +160,7 @@ def test_without_out_the_bundle_lands_in_the_working_directory(
 def test_a_big_log_is_cut_to_its_newest_bytes_on_a_line_boundary(home, monkeypatch):
     """A crash explains itself at the end of the file, and the reader must not get half
     a line as the first thing in the bundle."""
-    monkeypatch.setattr(logs_cmd, "BUNDLE_BYTES", 200)
+    monkeypatch.setattr(logs_cmd.diagnostics, "BUNDLE_BYTES", 200)
     (home / "desktop.log").write_text("".join(f"INFO line {i}\n" for i in range(500)))
     out = home / "bundle.zip"
 
@@ -162,3 +182,23 @@ def test_the_command_is_reachable_as_ultron_logs():
 
     assert result.exit_code == 0
     assert "--zip" in result.output
+
+
+def test_diagnostics_zip_writes_the_same_redacted_bundle(home, tmp_path, monkeypatch):
+    """`ultron diagnostics --zip` and `ultron logs --zip` must not differ: one redaction."""
+    from ultron.cli import doctor_cmd
+
+    monkeypatch.setattr(diagnostics.paths, "get_config_dir", lambda: home)
+    out = tmp_path / "diag.zip"
+
+    result = CliRunner().invoke(
+        doctor_cmd.diagnostics, ["--no-checks", "--zip", "--out", str(out)]
+    )
+
+    assert result.exit_code == 0
+    assert "Bundle:" in result.stderr
+    kept = _zip_of(out)
+    assert "desktop.log" in kept and "report.txt" in kept
+    assert "sk-abcdefghijklmnopqrstuvwx" not in kept["desktop.log"]
+    assert "pizza" not in kept["desktop.log"]
+    assert "version:" in kept["report.txt"]

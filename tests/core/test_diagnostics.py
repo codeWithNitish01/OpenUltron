@@ -8,6 +8,7 @@ all, and one that raises when a log is missing is useless exactly when it is nee
 from __future__ import annotations
 
 import json
+import zipfile
 
 import pytest
 
@@ -101,3 +102,72 @@ def test_report_lists_the_checks_when_given_them(home):
 
     assert "  ok   Python version: 3.12.0" in text
     assert "more detail" not in text
+
+
+def test_report_leaves_out_what_the_microphone_heard(home):
+    """`Heard:`/`Burst:` quote the room, which is the one thing a user cannot take back
+    once it is pasted into an issue."""
+    (home / "desktop.log").write_text(
+        "Ears ready\n"
+        "Burst: 'ultron, are you there'\n"
+        "Heard: order me a pizza and text my wife\n"
+        "Ignored: not the owner's voice\n"
+    )
+    text = diagnostics.report(lines=20)
+
+    assert "pizza" not in text
+    assert "text my wife" not in text
+    assert "are you there" not in text
+    assert "Ears ready" in text
+    assert "Ignored: not the owner's voice" in text
+
+
+def test_report_withholds_speech_lines_that_have_a_log_prefix(home):
+    (home / "desktop.log").write_text(
+        "2026-12-24 16:20:43 INFO ultron_desktop: Heard: my card number is 4\n"
+    )
+    text = diagnostics.report(lines=20)
+
+    assert "my card number" not in text
+
+
+def test_a_log_of_only_speech_still_says_something_happened(home):
+    (home / "desktop.log").write_text("Heard: something private\n")
+    text = diagnostics.report(lines=5)
+
+    assert "something private" not in text
+    assert "desktop.log" in text
+
+
+def test_report_does_not_call_itself_safe_to_share(home):
+    """It is redacted, not guaranteed clean: the user has to look before pasting."""
+    (home / "desktop.log").write_text("INFO started\n")
+    text = diagnostics.report(lines=5)
+
+    assert "safe to share" not in text.lower()
+    assert "read this" in text.lower()
+
+
+def test_the_bundle_is_the_same_report_with_the_logs_beside_it(home):
+    (home / "desktop.log").write_text(
+        "INFO started\nHeard: my new address is 12 Elm Street\n"
+        "GET https://api.example.com/v1?key=abc123SECRETvalue456\n"
+    )
+    out = home / "bundle.zip"
+
+    diagnostics.write_bundle(out, home=home)
+
+    with zipfile.ZipFile(out) as zf:
+        body = zf.read("desktop.log").decode()
+        report = zf.read("report.txt").decode()
+    assert "12 Elm Street" not in body
+    assert "abc123SECRETvalue456" not in body
+    assert "INFO started" in body
+    assert "version:" in report
+    assert "desktop.log: kept" in report
+
+
+def test_a_bundle_with_no_logs_says_so(home):
+    with pytest.raises(diagnostics.BundleError):
+        diagnostics.write_bundle(home / "bundle.zip", home=home)
+    assert not (home / "bundle.zip").exists()

@@ -25,33 +25,34 @@ export function LogsPage() {
 
   const [copying, setCopying] = useState(false);
   const [copyNote, setCopyNote] = useState<string | null>(null);
-  // A blocked clipboard is not the server's fault, and saying so would send the user
-  // after the wrong problem. Hold the text here so it can still be selected by hand.
+  // The report is shown before anything reaches the clipboard: it is redacted, not
+  // scrubbed by hand, and only the user can tell whether a remaining path or filename is
+  // one they want in a public issue.
   const [report, setReport] = useState<string | null>(null);
 
   // The server assembles and redacts the report, so the browser never sees a secret the
-  // log itself did not already contain, and the button works the same in the desktop app
+  // log itself did not already contain, and the page works the same in the desktop app
   // and a plain browser tab.
-  const handleCopyDiagnostics = async () => {
+  const handleShowDiagnostics = async () => {
     setCopying(true);
     setCopyNote(null);
     setReport(null);
-    let text: string;
     try {
-      text = await fetchDiagnostics();
+      setReport(await fetchDiagnostics());
     } catch {
       setCopyNote("Couldn't reach the Ultron server for diagnostics. Is it running?");
-      setCopying(false);
-      return;
-    }
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopyNote('Diagnostics copied — paste the block into the report.');
-    } catch {
-      setReport(text);
-      setCopyNote('The clipboard is blocked here. Select the block below and copy it.');
     } finally {
       setCopying(false);
+    }
+  };
+
+  const handleCopyReport = async () => {
+    if (!report) return;
+    try {
+      await navigator.clipboard.writeText(report);
+      setCopyNote('Copied. Paste the block into the report.');
+    } catch {
+      setCopyNote('The clipboard is blocked here. Select the block and copy it.');
     }
   };
 
@@ -82,13 +83,13 @@ export function LogsPage() {
                 <Copy size={12} /> Copy All
               </button>
               <button
-                onClick={() => void handleCopyDiagnostics()}
+                onClick={() => void handleShowDiagnostics()}
                 disabled={copying}
                 className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer disabled:opacity-60"
                 style={{ background: 'var(--color-bg-secondary)', color: 'var(--color-text-secondary)', border: '1px solid var(--color-border)' }}
-                title="Version, platform, log locations and the end of each log — redacted"
+                title="Version, platform, log locations and the end of each log, with keys and speech removed. Read it before you copy."
               >
-                <Stethoscope size={12} /> {copying ? 'Copying…' : 'Copy diagnostics'}
+                <Stethoscope size={12} /> {copying ? 'Reading logs…' : 'Diagnostics'}
               </button>
               <button
                 onClick={clearLogs}
@@ -108,12 +109,26 @@ export function LogsPage() {
             </p>
           )}
           {report && (
-            <pre
-              className="text-xs mt-2 mb-0 p-3 rounded-lg overflow-auto max-h-72 select-all font-mono"
-              style={{ background: 'var(--color-surface)', color: 'var(--color-text-secondary)', border: '1px solid var(--color-border)' }}
-            >
-              {report}
-            </pre>
+            <div className="mt-2">
+              <p className="text-xs" style={{ color: 'var(--color-text-tertiary)' }}>
+                Keys, tokens, email addresses and the lines that quote the microphone are
+                removed. Read the rest before you paste it: log lines can still name files
+                and folders.
+              </p>
+              <pre
+                className="text-xs mt-1 mb-2 p-3 rounded-lg overflow-auto max-h-72 select-all font-mono"
+                style={{ background: 'var(--color-surface)', color: 'var(--color-text-secondary)', border: '1px solid var(--color-border)' }}
+              >
+                {report}
+              </pre>
+              <button
+                onClick={() => void handleCopyReport()}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer"
+                style={{ background: 'var(--color-bg-secondary)', color: 'var(--color-text-secondary)', border: '1px solid var(--color-border)' }}
+              >
+                <Copy size={12} /> Copy this block
+              </button>
+            </div>
           )}
         </header>
 
