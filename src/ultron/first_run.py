@@ -221,10 +221,15 @@ def ollama_url(text: str | None = None) -> str:
     return f"{u.scheme}://{host}:{port}"
 
 
-def ollama_host() -> str:
+def ollama_host(text: str | None = None) -> str:
     """OLLAMA_HOST as an address to call. A full one (https, its own port or path) stays
-    as it is; Ollama's short form ('0.0.0.0', 'localhost:11434') is completed."""
-    raw = os.environ.get("OLLAMA_HOST", "").strip().rstrip("/")
+    as it is; Ollama's short form ('0.0.0.0', 'localhost:11434') is completed.
+
+    With *text* None the value comes from the OLLAMA_HOST environment variable;
+    passing *text* resolves an explicit value (e.g. one saved in config.toml or
+    cloud-keys.env) the same way."""
+    raw = (os.environ.get("OLLAMA_HOST", "") if text is None else text or "").strip()
+    raw = raw.rstrip("/")
     if "://" in raw and urlparse(raw).hostname not in ("0.0.0.0", "::"):
         return raw
     return ollama_url(raw)

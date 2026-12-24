@@ -85,8 +85,53 @@ def test_the_last_model_is_waited_for(ai):
     assert list(pm._stream([])) == ["done"]
 
 
-def test_when_every_model_fails_the_reason_is_worded_for_the_user(ai):
+def test_when_every_model_fails_the_reason_is_worded_for_the_user(ai, monkeypatch):
+    monkeypatch.delenv("ULTRON_PROVIDER", raising=False)
     ai.lines["own"] = [httpx.ReadTimeout("x")]
     ai.lines["brain"] = [httpx.ConnectError("refused")]
-    with pytest.raises(b._NoBrain, match="I can't reach my AI brain"):
+    ai.lines[b.LOCAL_MODEL] = [httpx.ConnectError("no local")]
+    with pytest.raises(b._NoBrain, match="I can't reach my AI brain") as excinfo:
         list(pm._stream([]))
+    assert "OmniRoute" in str(excinfo.value)
+    assert f"Local fallback {b.LOCAL_MODEL} also failed" in str(excinfo.value)
+
+
+def test_cloud_failure_falls_back_to_the_local_model(ai, monkeypatch):
+    """Pilot uses the local Ollama model when the configured provider fails (#222)."""
+    monkeypatch.setenv("ULTRON_PROVIDER", "custom")
+    monkeypatch.setenv("ULTRON_API_BASE", "https://api.moonshot.ai/v1")
+    monkeypatch.setattr(
+        b, "_endpoint", lambda m: ("http://127.0.0.1", {"Authorization": "Bearer k"}, "brain")
+    )
+    monkeypatch.setattr(b, "LOCAL_MODEL", "qwen3:4b")
+    ai.lines["brain"] = [httpx.ReadTimeout("slow cloud")]
+    ai.lines["qwen3:4b"] = [
+        json.dumps({"message": {"content": 'done "ok"'}, "done": True})
+    ]
+    got = list(pm._stream([]))
+    assert got == ['done "ok"']
+    assert ai.asked == ["brain", "qwen3:4b"]
+    assert "Using local qwen3:4b" in pm.STATE["status"]
+
+
+def test_both_cloud_and_local_failing_names_provider_and_fallback(ai, monkeypatch):
+    monkeypatch.setenv("ULTRON_PROVIDER", "custom")
+    monkeypatch.setenv("ULTRON_API_BASE", "https://api.moonshot.ai/v1")
+    monkeypatch.setattr(
+        b, "_endpoint", lambda m: ("http://127.0.0.1", {"Authorization": "Bearer k"}, "brain")
+    )
+    monkeypatch.setattr(b, "LOCAL_MODEL", "qwen3:4b")
+    request = httpx.Request("POST", "https://api.moonshot.ai/v1/chat/completions")
+    limit = httpx.HTTPStatusError(
+        "429 Too Many Requests",
+        request=request,
+        response=httpx.Response(429, request=request),
+    )
+    ai.lines["brain"] = [limit]
+    ai.lines["qwen3:4b"] = [httpx.ConnectError("connection refused")]
+    with pytest.raises(b._NoBrain) as excinfo:
+        list(pm._stream([]))
+    msg = str(excinfo.value)
+    assert "usage limit on custom provider (https://api.moonshot.ai/v1)" in msg
+    assert "Local fallback qwen3:4b also failed" in msg
+    assert "connection refused" in msg

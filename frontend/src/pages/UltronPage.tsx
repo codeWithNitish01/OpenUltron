@@ -23,7 +23,10 @@ import { fly, pilotState } from '../lib/pilot';
 import { facts, memoryCommand, memoryNote } from '../lib/skills';
 import { PhoneVision } from '../components/PhoneVision';
 import { IN_APP, VisionMode, visionFrame } from '../components/VisionMode';
-import { OrbParams, demoFrame, resolveOrbState, splitStatusFrames, type Effort, type OrbEvent, type OrbState } from '../lib/orbStates';
+import { OrbParams, demoFrame, resolveOrbState, splitStatusFrames, type BrainErrorDetail, type Effort, type OrbEvent, type OrbState } from '../lib/orbStates';
+import { ErrorReportPanel } from '../components/ErrorReportPanel';
+import { TranscriptText } from '../components/TranscriptText';
+import type { ErrorReportInput } from '../lib/errorReport';
 
 /**
  * Ultron voice mode — a holographic HUD around a reactive core.
@@ -359,6 +362,7 @@ export function UltronPage() {
     return () => clearTimeout(quiet);
   }, [flying, phase]);
   const [log, setLog] = useState<Line[]>([]);
+  const [errorReport, setErrorReport] = useState<ErrorReportInput | null>(null);
   // Phone app: 'synced' = the PC answers (its brain, voice, history); else 'standalone'.
   const [link, setLinkState] = useState<'pc' | 'synced' | 'standalone'>(onPhone() ? 'standalone' : 'pc');
   const [phoneLink, setPhoneLink] = useState<PhoneLink>(loadLink);
@@ -1017,7 +1021,9 @@ export function UltronPage() {
       // Phone away from the PC: no PC voice, so Android's own (playBrowser -> native).
       const engine = isSynced() ? s.engine : 'browser';
       const speak = (sentence: string) => {
-        const clean = cleanForSpeech(sentence, s.creator);
+        // Drop URLs (e.g. the "Open Ultron: http://..." link in error messages) from speech;
+        // the transcript still shows them as clickable links.
+        const clean = cleanForSpeech(sentence, s.creator).replace(/https?:\/\/\S+/g, '').trim();
         if (!/[a-z0-9\u0900-\u097f]/i.test(clean)) return; // Hindi-only sentences are speech too
         const audio =
           engine === 'kokoro'
@@ -1118,7 +1124,19 @@ export function UltronPage() {
               if (ev.phase === 'start' && visionRef.current && /^(browser_|desktop_|open_app|open_website)/.test(ev.name))
                 visionMini.current?.();
             }
-            else if (ev.type === 'error') orbBeat('errorAt');
+            else if (ev.type === 'error') {
+              orbBeat('errorAt');
+              const detail: BrainErrorDetail | undefined = ev.detail;
+              setErrorReport({
+                message: detail?.message || 'Sorry, something went wrong there.',
+                cause: detail?.cause,
+                steps: detail?.steps,
+                provider: detail?.provider,
+                model: detail?.model || s.model,
+                backend: 'ultron brain (/v1/ultron/reply/stream)',
+                error: detail?.error,
+              });
+            }
           };
           for (;;) {
             const { done, value } = await reader.read();
@@ -1816,9 +1834,12 @@ export function UltronPage() {
             {log.map((l, i) => (l.role !== 'system' || isIgnoredNote(l.text)) && (
               <p key={i} className={`jv-line jv-${l.role}`}>
                 <b>{l.role === 'user' ? 'You' : l.role === 'ultron' ? 'Ultron' : 'System'}</b>
-                {l.text || <span className="jv-dots" aria-label="thinking">···</span>}
+                {l.text ? <TranscriptText text={l.text} /> : <span className="jv-dots" aria-label="thinking">···</span>}
               </p>
             ))}
+            {errorReport && (
+              <ErrorReportPanel report={errorReport} onDismiss={() => setErrorReport(null)} />
+            )}
           </div>
           </div>
         </aside>
@@ -2539,6 +2560,7 @@ const CSS = `
 .jv-log-body{overflow-y:auto;display:flex;flex-direction:column;gap:12px;padding-right:6px;scrollbar-width:thin;scrollbar-color:var(--line) transparent}
 .jv-line{flex:none;margin:0;font-size:15px;line-height:1.55}
 .jv-line b{display:block;font:600 11px/1.6 "Cascadia Mono",Consolas,monospace;letter-spacing:.2em;text-transform:uppercase;color:var(--muted)}
+.jv-line a.jv-link{color:var(--acc);text-decoration:underline;text-underline-offset:2px;word-break:break-all}
 .jv-ultron b{color:var(--acc)}
 .jv-system{color:#ffb4a8;font-size:13px}
 .jv-hint{margin:0;color:var(--muted);font-size:14px}

@@ -212,7 +212,8 @@ def _plain(screen: str) -> str:
 
 def _stream(messages: list[dict[str, Any]]):  # -> Iterator[str]
     """Streamed text from Pilot's model, else the brain's (no tools: the commands are
-    the tools)."""
+    the tools). If every cloud model fails, use the local Ollama model, as normal chat
+    does."""
     import httpx
 
     from ultron.server import ultron_brain as b
@@ -230,6 +231,7 @@ def _stream(messages: list[dict[str, Any]]):  # -> Iterator[str]
         body["reasoning_effort"] = "none"
         if time.time() > _SLOW["until"]:
             tries.insert(0, {**body, "model": MODEL})
+    last_exc: Exception | None = None
     for i, req in enumerate(tries):
         last, began = i == len(tries) - 1, False
         try:
@@ -240,10 +242,30 @@ def _stream(messages: list[dict[str, Any]]):  # -> Iterator[str]
         except (httpx.HTTPError, TimeoutError) as exc:
             if began:  # never repeat a line it already wrote
                 raise
-            if last:  # worded for the user (no key, limit, unreachable), key-free
-                raise b._NoBrain(b._why_no_brain(exc, headers)) from exc
+            last_exc = exc
+            if last:
+                break
             _SLOW["until"] = time.time() + SLOW_S
             logger.warning("Pilot model %s failed; using the brain's", req["model"])
+
+    # Every cloud attempt failed before any text: try the local Ollama model, like
+    # _chat_stream does, instead of giving up while a local model can answer.
+    who = b._provider_label()
+    assert last_exc is not None
+    logger.warning(
+        "Pilot cloud model failed (%s); using local %s", last_exc, b.LOCAL_MODEL
+    )
+    _status(f"Using local {b.LOCAL_MODEL} (cloud failed)")
+    try:
+        for piece in b._local_stream(messages):
+            yield piece
+        return
+    except (httpx.HTTPError, TimeoutError) as local_exc:
+        logger.warning("Pilot local %s failed too (%s)", b.LOCAL_MODEL, local_exc)
+        reason = b._why_no_brain(last_exc, headers, provider=who)
+        raise b._NoBrain(
+            f"{reason} Local fallback {b.LOCAL_MODEL} also failed: {local_exc}"
+        ) from last_exc
 
 
 def _post(  # noqa: ANN001

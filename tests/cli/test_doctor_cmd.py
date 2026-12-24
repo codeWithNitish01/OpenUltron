@@ -462,3 +462,112 @@ def test_unreadable_host_is_not_assumed_local():
             raise ValueError("unreadable")
 
     assert _is_local_endpoint(Engine()) is False
+
+
+class TestDoctorLocalModelFixes:
+    def test_check_local_model_problems_reports_bad_ollama_host_and_missing_model(
+        self, monkeypatch
+    ):
+        from ultron.cli import doctor_cmd
+
+        monkeypatch.setenv("OLLAMA_HOST", "0.0.0.0")
+        monkeypatch.setattr(
+            "ultron.first_run.read_keys",
+            lambda: {"OMNIROUTE_LOCAL_FALLBACK": "qwen3.5:2b"},
+        )
+        monkeypatch.setattr(
+            "ultron.first_run.ollama_models", lambda url: ["qwen3:4b", "gemma3:4b"]
+        )
+        results = doctor_cmd._check_local_model_problems()
+        by_name = {r.name: r for r in results}
+        assert by_name["OLLAMA_HOST env"].status == "warn"
+        assert "http://localhost:11434" in by_name["OLLAMA_HOST env"].message
+        assert by_name["OLLAMA_HOST env"].fix
+        assert by_name["Local chat model"].status == "warn"
+        assert "not installed" in by_name["Local chat model"].message
+        assert "qwen3:4b" in by_name["Local chat model"].details
+
+    def test_check_local_model_problems_ok_when_installed(self, monkeypatch):
+        from ultron.cli import doctor_cmd
+
+        monkeypatch.setenv("OLLAMA_HOST", "http://127.0.0.1:11434")
+        monkeypatch.setattr(
+            "ultron.first_run.read_keys",
+            lambda: {
+                "OMNIROUTE_LOCAL_FALLBACK": "qwen3:4b",
+                "ULTRON_VISION_MODEL": "gemma3:4b",
+            },
+        )
+        monkeypatch.setattr(
+            "ultron.first_run.ollama_models", lambda url: ["qwen3:4b", "gemma3:4b"]
+        )
+        results = doctor_cmd._check_local_model_problems()
+        by_name = {r.name: r for r in results}
+        assert by_name["OLLAMA_HOST env"].status == "ok"
+        assert by_name["Local chat model"].status == "ok"
+        assert by_name["Vision model"].status == "ok"
+
+    def test_apply_fixes_normalizes_ollama_host_and_swaps_missing_model(
+        self, monkeypatch, tmp_path
+    ):
+        from ultron.cli import doctor_cmd
+
+        keys_path = tmp_path / "cloud-keys.env"
+        keys = {
+            "OLLAMA_HOST": "0.0.0.0",
+            "OMNIROUTE_LOCAL_FALLBACK": "qwen3.5:2b",
+        }
+        monkeypatch.setenv("OLLAMA_HOST", "0.0.0.0")
+        monkeypatch.setattr("ultron.first_run.read_keys", lambda: dict(keys))
+        monkeypatch.setattr(
+            "ultron.first_run.write_keys",
+            lambda values, path=None: keys.update(values) or keys_path,
+        )
+        monkeypatch.setattr(
+            "ultron.first_run.ollama_models", lambda url: ["qwen3:4b", "gemma3:4b"]
+        )
+        monkeypatch.setattr(
+            doctor_cmd.subprocess,
+            "run",
+            lambda *a, **k: SimpleNamespace(returncode=0, stdout="", stderr=""),
+        )
+        checks = [
+            CheckResult("OLLAMA_HOST env", "warn", "'0.0.0.0' is not a client address"),
+            CheckResult("Local chat model", "warn", "'qwen3.5:2b' is not installed"),
+        ]
+        applied = doctor_cmd._apply_fixes(checks)
+        assert keys["OLLAMA_HOST"] == "http://localhost:11434"
+        assert keys["OMNIROUTE_LOCAL_FALLBACK"] == "qwen3:4b"
+        assert any(c.name == "OLLAMA_HOST env" and c.status == "ok" for c in applied)
+        assert any(c.name == "Local chat model" and "qwen3:4b" in c.message for c in applied)
+
+    def test_try_section_swaps_local_model_when_it_fails(self, monkeypatch):
+        from ultron.cli import doctor_cmd
+
+        saved = {}
+        monkeypatch.setattr(
+            "ultron.first_run.read_keys",
+            lambda: {"OMNIROUTE_LOCAL_FALLBACK": "broken:1b"},
+        )
+        monkeypatch.setattr(
+            "ultron.first_run.write_keys",
+            lambda values, path=None: saved.update(values) or Path("/tmp/keys"),
+        )
+        monkeypatch.setattr(
+            "ultron.first_run.ollama_models", lambda url: ["qwen3:4b", "gemma3:4b"]
+        )
+        monkeypatch.setattr(
+            "ultron.cli.doctor_cmd._resolved_local_model", lambda _cfg: "broken:1b"
+        )
+
+        def fake_try(model, prompt="Say OK in one word.", url=None):
+            return (False, "model not found") if model == "broken:1b" else (True, "OK")
+
+        monkeypatch.setattr("ultron.cli.doctor_cmd._try_local", fake_try)
+        monkeypatch.delenv("ULTRON_PROVIDER", raising=False)
+        results = doctor_cmd._try_section(ask=lambda _prompt: "1")
+        assert saved["OMNIROUTE_LOCAL_FALLBACK"] == "qwen3:4b"
+        assert any(
+            r.name == "Local model test" and r.status == "ok" and "qwen3:4b" in (r.message or "")
+            for r in results
+        )

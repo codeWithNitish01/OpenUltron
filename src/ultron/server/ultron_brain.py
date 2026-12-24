@@ -28,7 +28,7 @@ from urllib.parse import urlparse
 
 import httpx
 from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import Response, StreamingResponse
+from fastapi.responses import RedirectResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 
 from ultron import languages
@@ -795,18 +795,46 @@ def _unsigned(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
     ]
 
 
-def _why_no_brain(exc: Exception, headers: dict[str, str]) -> str:
+def _provider_label() -> str:
+    """Which provider the brain talks to, for plain error messages: the name set in
+    ULTRON_PROVIDER (e.g. 'custom'), or 'OmniRoute' when none is set."""
+    name = os.environ.get("ULTRON_PROVIDER", "").strip().lower()
+    if not name or name not in PROVIDERS:
+        return "OmniRoute"
+    if name == "custom":
+        base = os.environ.get("ULTRON_API_BASE", "").strip().rstrip("/")
+        if base:
+            return f"custom provider ({base})"
+        return "custom provider"
+    return name
+
+
+def _why_no_brain(
+    exc: Exception, headers: dict[str, str], provider: str | None = None
+) -> str:
     """What the user can do about a cloud failure, with nothing from the key in it."""
+    who = provider or _provider_label()
     status = exc.response.status_code if isinstance(exc, httpx.HTTPStatusError) else 0
     if headers.get("Authorization", "").strip() == "Bearer":
-        return "My AI key is missing. Add your provider's key to cloud-keys.env and restart me."
+        return (
+            f"My AI key is missing for {who}. Add your provider's key to "
+            "cloud-keys.env and restart me."
+        )
     if status in (401, 403):
-        return "My AI provider didn't accept the key. Check it in cloud-keys.env and restart me."
+        return (
+            f"My AI provider {who} didn't accept the key. Check it in "
+            "cloud-keys.env and restart me."
+        )
     if status == 429:
-        return "I've reached my AI provider's usage limit. Try again later."
+        return (
+            f"I've reached my AI provider's usage limit on {who}. Try again later."
+        )
     if status >= 500:
-        return "My AI provider is overloaded right now. Try again in a moment."
-    return "I can't reach my AI brain right now. Details are in desktop-services.log."
+        return f"My AI provider {who} is overloaded right now. Try again in a moment."
+    return (
+        f"I can't reach my AI brain ({who}) right now. Details are in "
+        "desktop-services.log."
+    )
 
 
 def _chat_stream(  # -> Generator[str, None, dict]
@@ -2306,10 +2334,10 @@ def ultron_reply_stream(req: _ReplyRequest, request: Request) -> StreamingRespon
                     yield event_frame(item)
         except Exception as exc:
             logger.warning("Ultron stream failed: %s", exc)
+            detail = _explain_brain_error(exc, _ui_url(str(request.base_url)))
             if req.events:
-                yield event_frame({"type": "error"})
-            why = str(exc) if isinstance(exc, _NoBrain) else ""
-            yield f" {why or 'Sorry, something went wrong there.'}"
+                yield event_frame({"type": "error", "detail": detail})
+            yield f" {detail['message']}"
         finally:
             assistant_tools.remember_said(said)
 
@@ -2318,6 +2346,149 @@ def ultron_reply_stream(req: _ReplyRequest, request: Request) -> StreamingRespon
         media_type="text/plain; charset=utf-8",
         headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
     )
+
+
+def _ui_url(base_url: str | None = None) -> str:
+    """Clickable link to the OpenUltron interface.
+
+    Prefers the request's own origin (the server serves the built SPA at
+    ``/ultron``); otherwise the local API port (``ULTRON_API_PORT`` or 8000).
+    The link points at ``/v1/ultron/ui``, which focuses the open window (or
+    launches one) and redirects to ``/ultron``."""
+    if base_url:
+        origin = base_url.rstrip("/")
+    else:
+        origin = f"http://127.0.0.1:{os.environ.get('ULTRON_API_PORT', '8000')}"
+    return f"{origin}/v1/ultron/ui"
+
+
+def _explain_brain_error(
+    exc: Exception, ui_url: str | None = None
+) -> dict[str, Any]:
+    """Turn a brain failure into a plain cause + concrete next steps."""
+    text = str(exc)
+    lower = text.lower()
+    provider = os.environ.get("ULTRON_PROVIDER", "").strip().lower() or "omniroute"
+    url, headers, model = _endpoint(BRAIN_MODEL)
+    link = ui_url or _ui_url()
+    cause = "error"
+    message = "Sorry, something went wrong there."
+    steps: list[str] = []
+    if isinstance(exc, _NoBrain):
+        return {
+            "cause": "no-brain",
+            "message": f"{text} Open Ultron: {link}",
+            "steps": ["Start Ultron.cmd --setup", "ultron doctor"],
+            "provider": provider,
+            "model": model,
+            "url": url,
+            "error": text[:400],
+            "ui_url": link,
+        }
+    if "401" in lower or "unauthorized" in lower or "invalid api key" in lower:
+        cause = "auth"
+        message = (
+            f"The {provider} provider refused the key (401). Check the key in "
+            "cloud-keys.env (or run: Start Ultron.cmd --setup)."
+        )
+        steps = [
+            "Start Ultron.cmd --setup",
+            "ultron doctor",
+        ]
+    elif "429" in lower or "rate limit" in lower or "quota" in lower:
+        cause = "rate-limit"
+        message = (
+            f"The {provider} provider is rate-limiting or out of quota (429). "
+            f"Using the local model ({LOCAL_MODEL}) as fallback."
+        )
+        steps = ["ultron doctor --try", "Wait a minute and try again"]
+    elif "404" in lower or "not found" in lower:
+        cause = "not-found"
+        message = (
+            f"The {provider} provider or model '{model}' was not found (404). "
+            "Check ULTRON_API_BASE / ULTRON_BRAIN_MODEL in cloud-keys.env."
+        )
+        steps = ["Start Ultron.cmd --setup", "ultron doctor"]
+    elif "connect" in lower or "timeout" in lower or "refused" in lower or "name or service" in lower:
+        cause = "connection"
+        message = (
+            f"Couldn't reach the {provider} brain at {url}. "
+            f"Check the network, then try again; the local model {LOCAL_MODEL} is the fallback."
+        )
+        steps = ["ultron doctor --try", f"Check Ollama is running at {LOCAL_URL}"]
+    elif "protocol" in lower or "missing an 'http" in lower:
+        cause = "bad-url"
+        message = (
+            "The configured model URL is invalid (missing http:// or https://). "
+            "Check OLLAMA_HOST / ULTRON_API_BASE in cloud-keys.env."
+        )
+        steps = [
+            "Set OLLAMA_HOST=http://localhost:11434 in ~/.openjarvis/cloud-keys.env",
+            "ultron doctor",
+        ]
+    else:
+        message = f"Sorry, something went wrong there ({text[:160]})."
+        steps = ["ultron doctor --try"]
+    return {
+        "cause": cause,
+        "message": f"{message} Open Ultron: {link}",
+        "steps": steps,
+        "provider": provider,
+        "model": model,
+        "url": url,
+        "error": text[:400],
+        "ui_url": link,
+    }
+
+
+@ultron_router.get("/v1/ultron/ui")
+def ultron_ui(request: Request) -> RedirectResponse:
+    """Launch or focus the OpenUltron window, then go to the HUD.
+
+    The clickable link in brain failure messages points here. If a HUD window is
+    already open it is brought to the front; otherwise one is launched.
+    """
+    _check(request)
+    focused = False
+    try:
+        from ultron import ultron_desktop
+
+        focused = bool(ultron_desktop._focus_hud())
+        if not focused:
+            ultron_desktop.open_hud()
+    except Exception as exc:  # the redirect below still opens the UI in this tab
+        logger.warning("Could not focus/launch the Ultron window: %s", exc)
+    return RedirectResponse(url="/ultron", status_code=302)
+
+
+@ultron_router.get("/v1/ultron/diagnostics")
+def ultron_diagnostics(request: Request) -> dict[str, Any]:
+    """Plain summary of the active brain + local model wiring, for error reports."""
+    _check(request)
+    url, headers, model = _endpoint(BRAIN_MODEL)
+    return {
+        "provider": os.environ.get("ULTRON_PROVIDER", "").strip().lower() or "omniroute",
+        "cloud_url": url,
+        "cloud_model": model,
+        "cloud_auth_set": bool(headers.get("Authorization", "").strip()) and headers.get(
+            "Authorization", ""
+        ).strip()
+        != "Bearer",
+        "local_url": LOCAL_URL,
+        "local_model": LOCAL_MODEL,
+        "vision_model": os.environ.get("ULTRON_VISION_MODEL", "").strip() or None,
+        "ollama_host_env": os.environ.get("OLLAMA_HOST"),
+        "version": _ultron_version(),
+    }
+
+
+def _ultron_version() -> str:
+    try:
+        from ultron import __version__
+
+        return str(__version__)
+    except Exception:
+        return "unknown"
 
 
 class _SpeakRequest(BaseModel):

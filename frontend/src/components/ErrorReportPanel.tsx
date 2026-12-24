@@ -1,0 +1,119 @@
+import { useMemo, useState } from 'react';
+import { AlertTriangle, Check, Clipboard, ExternalLink, X } from 'lucide-react';
+import {
+  ISSUE_NEW_URL,
+  buildIssueBody,
+  formatConsoleEntries,
+  getConsoleEntries,
+  type ErrorReportInput,
+} from '../lib/errorReport';
+
+interface Props {
+  report: ErrorReportInput;
+  onDismiss?: () => void;
+}
+
+/**
+ * Shows a clear cause for an Ultron error with one-click copy / GitHub issue.
+ * Browser console errors are only included after the user ticks the box.
+ */
+export function ErrorReportPanel({ report, onDismiss }: Props) {
+  const [includeConsole, setIncludeConsole] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const consoleEntries = useMemo(() => getConsoleEntries(), [report]);
+  const body = useMemo(
+    () => buildIssueBody(report, { consoleEntries, includeConsole }),
+    [report, consoleEntries, includeConsole],
+  );
+
+  async function copyDetails() {
+    try {
+      await navigator.clipboard.writeText(body);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1500);
+    } catch {
+      /* clipboard may be blocked; the issue link still works */
+    }
+  }
+
+  const title = encodeURIComponent(`[UI error] ${report.message.slice(0, 90)}`);
+  const issueUrl = `${ISSUE_NEW_URL}?title=${title}&body=${encodeURIComponent(body)}`;
+
+  return (
+    <div
+      role="alert"
+      className="rounded-xl border p-3 text-sm my-2"
+      style={{ borderColor: 'rgba(220,38,38,0.4)', background: 'rgba(220,38,38,0.06)' }}
+    >
+      <div className="flex items-start gap-2">
+        <AlertTriangle size={16} className="mt-0.5 shrink-0" style={{ color: 'var(--color-error)' }} />
+        <div className="flex-1 min-w-0">
+          <p className="font-medium" style={{ color: 'var(--color-text)' }}>
+            {report.message}
+          </p>
+          {report.cause && (
+            <p className="mt-1" style={{ color: 'var(--color-text-secondary)' }}>
+              Cause: {report.cause}
+            </p>
+          )}
+          {report.steps && report.steps.length > 0 && (
+            <ul className="mt-1 list-disc pl-5" style={{ color: 'var(--color-text-secondary)' }}>
+              {report.steps.map((s) => (
+                <li key={s}>{s}</li>
+              ))}
+            </ul>
+          )}
+          {report.error && (
+            <pre
+              className="mt-2 p-2 rounded overflow-auto max-h-32 text-xs"
+              style={{ background: 'var(--color-bg-tertiary)', color: 'var(--color-text-secondary)' }}
+            >
+              {report.error}
+            </pre>
+          )}
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={copyDetails}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border text-xs cursor-pointer"
+              style={{ borderColor: 'var(--color-border)', color: 'var(--color-text)' }}
+            >
+              {copied ? <Check size={13} /> : <Clipboard size={13} />}
+              {copied ? 'Copied' : 'Copy details'}
+            </button>
+            <a
+              href={issueUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border text-xs"
+              style={{ borderColor: 'var(--color-border)', color: 'var(--color-text)' }}
+            >
+              <ExternalLink size={13} /> Report as GitHub issue
+            </a>
+            <label className="inline-flex items-center gap-1.5 text-xs cursor-pointer" style={{ color: 'var(--color-text-secondary)' }}>
+              <input
+                type="checkbox"
+                checked={includeConsole}
+                onChange={(e) => setIncludeConsole(e.target.checked)}
+              />
+              Include browser console errors ({consoleEntries.length})
+            </label>
+          </div>
+          {includeConsole && (
+            <pre
+              className="mt-2 p-2 rounded overflow-auto max-h-40 text-[11px]"
+              style={{ background: 'var(--color-bg-tertiary)', color: 'var(--color-text-secondary)' }}
+            >
+              {formatConsoleEntries(consoleEntries).slice(0, 4000)}
+            </pre>
+          )}
+        </div>
+        {onDismiss && (
+          <button type="button" onClick={onDismiss} aria-label="Dismiss" className="shrink-0 cursor-pointer">
+            <X size={15} style={{ color: 'var(--color-text-secondary)' }} />
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
