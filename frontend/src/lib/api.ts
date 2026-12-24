@@ -323,6 +323,41 @@ export async function checkHealth(): Promise<boolean> {
   return probe('/v1/connectors');
 }
 
+export type LocalModels = { models: string[]; selected: string; ollama: 'ok' | 'unreachable' };
+
+// `models` empty with `ollama: 'ok'` means Ollama works and has nothing pulled; that is a
+// different instruction to the user than Ollama not running, so the two stay separate.
+export async function fetchLocalModels(): Promise<LocalModels> {
+  const res = await apiFetch('/v1/ultron/local-models');
+  if (!res.ok) throw new Error(`Failed: ${res.status}`);
+  const body = (await res.json()) as Partial<LocalModels>;
+  return {
+    models: Array.isArray(body.models) ? body.models.filter((m): m is string => typeof m === 'string') : [],
+    selected: typeof body.selected === 'string' ? body.selected : '',
+    ollama: body.ollama === 'ok' ? 'ok' : 'unreachable',
+  };
+}
+
+export async function setLocalModel(model: string): Promise<string> {
+  const res = await apiFetch('/v1/ultron/local-model', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ model }),
+  });
+  const body = (await res.json().catch(() => ({}))) as { model?: unknown; detail?: unknown };
+  if (!res.ok) {
+    throw new Error(typeof body.detail === 'string' ? body.detail : `Failed: ${res.status}`);
+  }
+  return typeof body.model === 'string' ? body.model : model;
+}
+
+export async function resetLocalModel(): Promise<string> {
+  const res = await apiFetch('/v1/ultron/local-model', { method: 'DELETE' });
+  if (!res.ok) throw new Error(`Failed: ${res.status}`);
+  const body = (await res.json()) as { model?: unknown };
+  return typeof body.model === 'string' ? body.model : '';
+}
+
 export async function fetchEnergy(): Promise<unknown> {
   if (isTauri()) {
     try {

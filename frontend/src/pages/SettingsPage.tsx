@@ -29,6 +29,8 @@ import {
   getInferenceSource,
   setInferenceSource,
   getCloudKeyStatus,
+  fetchLocalModels,
+  setLocalModel,
   saveCloudKey,
   fetchToolCredentialStatus,
   saveToolCredentials,
@@ -41,24 +43,74 @@ import { isAutoUpdateDisabled, setAutoUpdateDisabled } from '../components/Deskt
 
 const CLOUD_KEY_STATUS_CHANGED = 'openjarvis-cloud-key-status-changed';
 
-function OllamaModelList() {
-  const [models, setModels] = useState<Array<{ name: string; size: number }>>([]);
-  useEffect(() => {
-    fetch('http://localhost:11434/api/tags')
-      .then(r => r.json())
-      .then(data => setModels((data.models || []).map((m: any) => ({ name: m.name, size: m.size }))))
-      .catch(() => setModels([]));
+// The model that answers when the cloud can't is a real choice, not a build-time constant:
+// an install that has pulled three models should not be stuck with whichever one the
+// installer happened to pick. Only names Ollama reports are accepted, server-side, because
+// a typed name is usually a typo and the failure would only show up offline.
+function LocalModelPicker() {
+  const [models, setModels] = useState<string[]>([]);
+  const [selected, setSelected] = useState('');
+  const [ollama, setOllama] = useState<'ok' | 'unreachable' | 'loading'>('loading');
+  const [note, setNote] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  const load = useCallback(async () => {
+    try {
+      const state = await fetchLocalModels();
+      setModels(state.models);
+      setSelected(state.selected);
+      setOllama(state.ollama);
+    } catch {
+      setOllama('unreachable');
+    }
   }, []);
-  if (models.length === 0) return <span className="text-xs" style={{ color: 'var(--color-text-tertiary)' }}>No models loaded</span>;
+
+  useEffect(() => { void load(); }, [load]);
+
+  const choose = async (name: string) => {
+    setSaving(true);
+    setNote('');
+    try {
+      setSelected(await setLocalModel(name));
+      setNote(`Offline replies will use ${name}.`);
+    } catch (err) {
+      setNote(err instanceof Error ? err.message : 'Could not save that model.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  if (ollama === 'loading') {
+    return <span className="text-xs" style={{ color: 'var(--color-text-tertiary)' }}>Checking Ollama…</span>;
+  }
+  if (ollama === 'unreachable') {
+    return (
+      <span className="text-xs" style={{ color: 'var(--color-text-tertiary)' }}>
+        Ollama isn&apos;t running, so the offline model can&apos;t be chosen yet.
+      </span>
+    );
+  }
+  if (models.length === 0) {
+    return (
+      <span className="text-xs" style={{ color: 'var(--color-text-tertiary)' }}>
+        Ollama is running but has no models. Run <code className="px-1 py-0.5 rounded text-[11px]" style={{ background: 'var(--color-bg-tertiary)' }}>ollama pull qwen3.5:2b</code> first.
+      </span>
+    );
+  }
   return (
-    <div className="flex flex-wrap gap-1">
-      {models.map(m => (
-        <span key={m.name} className="flex items-center gap-1 px-2 py-0.5 rounded text-[10px]"
-          style={{ background: 'var(--color-bg-tertiary)', color: 'var(--color-text)' }}>
-          <span style={{ width: 6, height: 6, borderRadius: '50%', background: 'var(--color-success)', display: 'inline-block' }} />
-          {m.name} ({(m.size / 1e9).toFixed(1)} GB)
-        </span>
-      ))}
+    <div className="flex flex-col items-end gap-1">
+      <select
+        aria-label="Offline model"
+        value={selected}
+        disabled={saving}
+        onChange={e => void choose(e.target.value)}
+        className="text-xs px-2 py-1 rounded-lg outline-none cursor-pointer"
+        style={{ background: 'var(--color-bg-tertiary)', color: 'var(--color-text)', border: '1px solid var(--color-border)' }}
+      >
+        {models.map(name => <option key={name} value={name}>{name}</option>)}
+        {!models.includes(selected) && <option value={selected}>{selected} (not installed)</option>}
+      </select>
+      {note && <span className="text-[11px]" style={{ color: 'var(--color-text-tertiary)' }}>{note}</span>}
     </div>
   );
 }
@@ -670,8 +722,8 @@ export function SettingsPage() {
 
           {/* Models */}
           <Section title="Models">
-            <SettingRow label="Local models (Ollama)" description="Models available for local inference">
-              <OllamaModelList />
+            <SettingRow label="Offline model (Ollama)" description="Answers when the cloud is unreachable">
+              <LocalModelPicker />
             </SettingRow>
             <div className="text-xs mt-2 px-1" style={{ color: 'var(--color-text-tertiary)' }}>
               Run <code className="px-1 py-0.5 rounded text-[11px]" style={{ background: 'var(--color-bg-tertiary)' }}>ollama pull &lt;model-name&gt;</code> in your terminal to add more models
