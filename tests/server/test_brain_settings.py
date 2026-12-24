@@ -110,6 +110,19 @@ def test_post_settings_saves_and_applies_without_restart(
     assert "ULTRON_ALLOW_CLOUD_FALLBACK=true" in env_text
 
 
+def test_a_change_in_the_environment_reaches_a_cached_read(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The doctor (or apply_env) changes the model by exporting it, with no file to
+    touch. Cached on the file's mtime alone, a machine without cloud-keys.env would
+    keep answering with the model the process started with."""
+    monkeypatch.delenv("OMNIROUTE_LOCAL_FALLBACK", raising=False)
+    assert brain_settings.get("local_model") == ""
+    monkeypatch.setenv("OMNIROUTE_LOCAL_FALLBACK", "qwen3:4b")
+    assert brain_settings.get("local_model") == "qwen3:4b"
+    assert b.current_local_model() == "qwen3:4b"
+
+
 def test_api_key_is_write_only_and_never_returned(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
