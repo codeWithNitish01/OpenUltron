@@ -218,6 +218,11 @@ def _stream(messages: list[dict[str, Any]]):  # -> Iterator[str]
 
     from ultron.server import ultron_brain as b
 
+    # Local-only means the screen's text stays on this PC, Pilot included: it went
+    # straight to _endpoint() and out to the cloud. One gate, every caller.
+    if b.local_only_mode():
+        return (yield from b._local_stream(messages))
+
     url, headers, model = b._endpoint(b.BRAIN_MODEL)
     body: dict[str, Any] = {
         "model": model,

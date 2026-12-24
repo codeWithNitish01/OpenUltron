@@ -3,7 +3,6 @@ restart."""
 
 from __future__ import annotations
 
-import json
 import os
 from pathlib import Path
 
@@ -14,7 +13,6 @@ from fastapi.testclient import TestClient
 
 from ultron.server import brain_settings
 from ultron.server import ultron_brain as b
-
 
 _MANAGED_ENV = (
     "ULTRON_PROVIDER",
@@ -33,9 +31,8 @@ _MANAGED_ENV = (
 @pytest.fixture(autouse=True)
 def _isolated_config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(
-        brain_settings, "settings_file", lambda: tmp_path / "brain-settings.json"
+        brain_settings, "keys_file", lambda: tmp_path / "cloud-keys.env"
     )
-    monkeypatch.setattr(brain_settings, "keys_file", lambda: tmp_path / "cloud-keys.env")
     monkeypatch.setattr(
         b, "_installed_local_models", lambda *a: ["qwen3:4b", "gemma3:4b"]
     )
@@ -105,9 +102,7 @@ def test_post_settings_saves_and_applies_without_restart(
     assert b.local_only_mode() is True
     assert b.allow_cloud_fallback() is True
 
-    # Persisted both as JSON and mirrored into cloud-keys.env.
-    saved = json.loads(brain_settings.settings_file().read_text(encoding="utf-8"))
-    assert saved["local_model"] == "qwen3:4b"
+    # Persisted in cloud-keys.env, the same file --setup writes: one store, not two.
     env_text = brain_settings.keys_file().read_text(encoding="utf-8")
     assert "OMNIROUTE_LOCAL_FALLBACK=qwen3:4b" in env_text
     assert "ULTRON_PROVIDER=openrouter" in env_text
@@ -250,3 +245,149 @@ def test_test_endpoint_reports_failure_instead_of_raising(
     data = r.json()
     assert data["ok"] is False
     assert "ConnectError" in data["error"]
+
+
+def test_switching_provider_resets_the_old_api_base(client: TestClient) -> None:
+    """Point 1: the NVIDIA key must not go to the custom provider's address."""
+    r = client.post(
+        "/v1/ultron/settings",
+        json={"provider": "custom", "api_base": "https://api.test/v1"},
+    )
+    assert r.json()["cloud_url"] == "https://api.test/v1/chat/completions"
+
+    r = client.post("/v1/ultron/settings", json={"provider": "nvidia"})
+    assert r.status_code == 200
+    data = r.json()
+    assert data["api_base"] == ""
+    assert data["cloud_url"].startswith("https://integrate.api.nvidia.com")
+
+
+def test_mode_change_keeps_a_provider_that_only_the_environment_sets(
+    client: TestClient,
+) -> None:
+    """Point 4: saving one setting must not drop another."""
+    assert client.get("/v1/ultron/settings").json()["provider"] == "custom"
+    r = client.post("/v1/ultron/settings", json={"mode": "local-only"})
+    assert r.status_code == 200
+    # The environment-only provider survives, though this save did not name it.
+    assert os.environ["ULTRON_PROVIDER"] == "custom"
+    assert b.current_provider() == "custom"
+    assert r.json()["provider"] == "custom"
+
+
+def test_setup_edit_after_a_save_is_not_ignored(client: TestClient) -> None:
+    """Point 5: cloud-keys.env is the store, so --setup's edit is the one used."""
+    client.post("/v1/ultron/settings", json={"cloud_model": "one-model"})
+    keys = brain_settings.keys_file()
+    text = keys.read_text(encoding="utf-8")
+    assert "ULTRON_BRAIN_MODEL=one-model" in text
+    # What Start Ultron.cmd --setup does: a plain edit of the same file.
+    keys.write_text(
+        text.replace("ULTRON_BRAIN_MODEL=one-model", "ULTRON_BRAIN_MODEL=setup-model"),
+        encoding="utf-8",
+    )
+    os.utime(keys, (1, 1))  # a coarser mtime still has to invalidate the cache
+    assert b.current_cloud_model() == "setup-model"
+
+
+def test_a_replaced_key_is_used_without_a_restart(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Point 6: the old copy in the environment must not shadow the new one."""
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-old")
+    r = client.post(
+        "/v1/ultron/settings", json={"provider": "openai", "api_key": "sk-new"}
+    )
+    assert r.status_code == 200
+    assert os.environ["OPENAI_API_KEY"] == "sk-new"
+    url, headers, _model = b._endpoint("gpt-6-luna")
+    assert headers["Authorization"] == "Bearer sk-new"
+
+
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("cloud_model", "x\nOLLAMA_HOST=evil"),
+        ("local_model", "x\rULTRON_PROVIDER=openai"),
+        ("vision_model", "x\x00y"),
+        ("cloud_model", '"quoted"'),
+    ],
+)
+def test_a_value_that_would_add_a_line_is_refused(
+    client: TestClient, field: str, value: str
+) -> None:
+    """Point 7: cloud_model="x\\nOLLAMA_HOST=..." must not write a second setting."""
+    keys = brain_settings.keys_file()
+    before = keys.read_text(encoding="utf-8") if keys.exists() else ""
+    r = client.post("/v1/ultron/settings", json={field: value})
+    assert r.status_code == 400
+    after = keys.read_text(encoding="utf-8") if keys.exists() else ""
+    assert after == before
+    assert "OLLAMA_HOST=evil" not in after
+
+
+def test_an_api_key_with_a_line_break_is_refused(client: TestClient) -> None:
+    """Point 7: the key field is validated too, not only the settings."""
+    r = client.post(
+        "/v1/ultron/settings",
+        json={"provider": "openai", "api_key": "sk-new\nULTRON_PROVIDER=evil"},
+    )
+    assert r.status_code == 400
+    assert "ULTRON_PROVIDER=evil" not in brain_settings.keys_file().read_text(
+        encoding="utf-8"
+    )
+
+
+def test_cloud_fallback_does_not_re_enter_local_only_mode(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Point 3: allow_cloud_fallback used to call _chat_stream, which saw
+    local-only mode and called it again until the stack ran out."""
+    local_calls: list[int] = []
+
+    def broken_local(messages, *args, **kwargs):
+        local_calls.append(1)
+        raise httpx.ConnectError("refused")
+        yield  # pragma: no cover
+
+    cloud_calls: list[str] = []
+
+    def no_cloud(*args, **kwargs):
+        cloud_calls.append("cloud")
+        raise httpx.ConnectError("no cloud either")
+
+    monkeypatch.setattr(b, "_local_stream", broken_local)
+    monkeypatch.setattr(b.httpx, "stream", no_cloud)
+    client.post(
+        "/v1/ultron/settings",
+        json={
+            "mode": "local-only",
+            "local_model": "qwen3:4b",
+            "allow_cloud_fallback": True,
+        },
+    )
+    with pytest.raises(b._NoBrain):
+        list(b._chat_stream([{"role": "user", "content": "hi"}]))
+    assert local_calls == [1]  # the local model is tried once, not in a loop
+    assert cloud_calls == ["cloud"]
+
+
+def test_pilot_keeps_the_screen_local_in_local_only_mode(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Point 2: Pilot called _endpoint() directly and sent the screen to the cloud."""
+    from ultron.server import pilot_mode
+
+    def local(messages, *args, **kwargs):
+        yield "local only"
+
+    def no_cloud(*args, **kwargs):
+        raise AssertionError("Pilot must not reach the cloud in local-only mode")
+
+    monkeypatch.setattr(b, "_local_stream", local)
+    monkeypatch.setattr(b.httpx, "stream", no_cloud)
+    client.post("/v1/ultron/settings", json={"mode": "local-only"})
+    assert b.local_only_mode() is True
+    assert "".join(pilot_mode._stream([{"role": "user", "content": "hi"}])) == (
+        "local only"
+    )
