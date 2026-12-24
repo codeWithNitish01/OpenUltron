@@ -40,6 +40,7 @@ import numpy as np
 
 from ultron import voice_id
 from ultron.core.paths import get_config_dir
+from ultron.system_language import system_language
 
 ROOT = Path(__file__).resolve().parents[2]
 HOME_DIR = get_config_dir()
@@ -177,7 +178,13 @@ def _uses_local_omniroute() -> bool:
 
 
 def _stt_language() -> str:
-    return os.environ.get("ULTRON_STT_LANGUAGE", "").strip().lower() or "en"
+    """ULTRON_STT_LANGUAGE, else the system's language when the speech model can
+    hear more than English."""
+    chosen = os.environ.get("ULTRON_STT_LANGUAGE", "").strip().lower()
+    if chosen:
+        return chosen
+    model = os.environ.get("ULTRON_DESKTOP_STT", "base.en")
+    return "en" if model.endswith(".en") else system_language()
 
 
 def _omniroute_cmd() -> str | None:
