@@ -1370,7 +1370,6 @@ export function UltronPage() {
     pcmRef.current?.stop();
     pcmRef.current = null;
     micAnalyserRef.current = null;
-    pollRef.current?.(); // hand the mic back to the desktop app at once
     if (phaseRef.current === 'listening') go('idle');
   }, [go, stopRecorder]);
 
