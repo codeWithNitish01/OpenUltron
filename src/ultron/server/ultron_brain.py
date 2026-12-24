@@ -33,7 +33,7 @@ from pydantic import BaseModel, Field
 
 from ultron import languages
 from ultron.engine.openai_compat_engines import normalize_openai_base_url
-from ultron.first_run import ollama_host
+from ultron.first_run import ollama_host, ollama_models
 from ultron.server.cloud_router import _int_env
 from ultron.server.ultron_safety import log_action, recent_actions, redact
 
@@ -2621,6 +2621,88 @@ def machine_stats(sample: float | None = None) -> dict[str, Any]:
         except (OSError, IndexError, ValueError, subprocess.SubprocessError):
             pass
     return out
+
+
+# A key in cloud-keys.env or the environment is what makes a cloud answer possible
+# without the OmniRoute gateway: the direct-provider route reads the same keys.
+_CLOUD_KEYS = (
+    "NVIDIA_API_KEY",
+    "OPENROUTER_API_KEY",
+    "OPENAI_API_KEY",
+    "ANTHROPIC_API_KEY",
+    "GEMINI_API_KEY",
+    "GOOGLE_API_KEY",
+    "ZAI_API_KEY",
+    "DEEPSEEK_API_KEY",
+    "ULTRON_API_KEY",
+)
+
+
+def _omniroute_models() -> list[str] | None:
+    """The models the local OmniRoute gateway serves, or None when it does not answer.
+
+    Short timeout and no key: this is a status probe on a loopback port, and the HUD
+    asks for it on every stats refresh, so it must never be the thing that hangs.
+    """
+    try:
+        r = httpx.get(f"{OMNIROUTE}/models", timeout=httpx.Timeout(2.0, connect=0.6))
+        r.raise_for_status()
+        models = [m.get("id", "") for m in r.json()["data"]]
+    except (httpx.HTTPError, ValueError, AttributeError, TypeError, KeyError):
+        return None
+    # Serving no model is the same problem as serving nothing: calling that "cloud"
+    # would promise an answer that always has to fall back locally.
+    return models or None
+
+
+def brain_mode() -> dict[str, Any]:
+    """Which brain answers, in the three shapes the user can actually be in.
+
+    "local" is Ollama only: nothing is reachable in the cloud, so prompts never leave
+    the PC. "cloud" is one provider, named, with no local model to fall back on.
+    "hybrid" is cloud first with a local fallback installed — the documented default.
+    "none" means neither answered, which is a setup problem, not a mode.
+    """
+    has_local = bool(ollama_models(LOCAL_URL))
+    if _uses_direct_cloud_router_for_brain():
+        return {
+            "mode": "cloud",
+            "provider": _provider_name(),
+            "local_model": LOCAL_MODEL,
+        }
+    routed = _omniroute_models()
+    if routed is not None:
+        if has_local:
+            return {
+                "mode": "hybrid",
+                "provider": "OmniRoute",
+                "local_model": LOCAL_MODEL,
+            }
+        return {"mode": "cloud", "provider": "OmniRoute", "local_model": None}
+    if has_local:
+        return {"mode": "local", "provider": "Ollama", "local_model": LOCAL_MODEL}
+    return {"mode": "none", "provider": None, "local_model": None}
+
+
+def _provider_name() -> str:
+    """The provider ULTRON_PROVIDER names, spelled the way the user sees it."""
+    name = os.environ.get("ULTRON_PROVIDER", "").strip().lower()
+    return name.capitalize() if name in PROVIDERS else "custom provider"
+
+
+def _uses_direct_cloud_router_for_brain() -> bool:
+    """Whether a key is configured for a provider the brain can reach without OmniRoute."""
+    from ultron.server.cloud_router import _load_keys
+
+    keys = _load_keys()
+    return any(os.environ.get(name) or keys.get(name) for name in _CLOUD_KEYS)
+
+
+@ultron_router.get("/v1/ultron/brain")
+def ultron_brain_mode(request: Request) -> dict[str, Any]:
+    """Local, cloud or hybrid, plus what answers and what falls back. Read-only."""
+    _check(request)
+    return brain_mode()
 
 
 @ultron_router.get("/v1/ultron/stats")

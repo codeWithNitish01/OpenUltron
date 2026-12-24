@@ -517,6 +517,20 @@ export function UltronPage() {
     actions?: { ts: number; tool: string; args: string; result: string }[];
     health?: { score: number; at: number; items: { name: string; score: number; detail: string }[] } | null;
   };
+  // Which brain answers (local, cloud or hybrid). Privacy depends on it: "local" means
+  // prompts never leave the PC, so it is worth a permanent chip rather than a log line.
+  type BrainMode = { mode: 'local' | 'cloud' | 'hybrid' | 'none'; provider: string | null; local_model: string | null };
+  const [brain, setBrain] = useState<BrainMode | null>(null);
+  useEffect(() => {
+    const load = () =>
+      fetch(hub() + '/v1/ultron/brain', { headers: authHeaders() })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d: BrainMode | null) => d && setBrain(d))
+        .catch(() => undefined);
+    load();
+    const id = setInterval(load, 15000);
+    return () => clearInterval(id);
+  }, []);
   const [stats, setStats] = useState<Stats | null>(null);
   const [cpuHist, setCpuHist] = useState<number[]>([]);
   useEffect(() => {
@@ -1819,6 +1833,20 @@ export function UltronPage() {
           </a>
         </div>
         <div className="jv-top-right">
+          {brain && brain.mode !== 'none' && (
+            <span
+              className={`jv-mode jv-mode-${brain.mode}`}
+              title={
+                brain.mode === 'local'
+                  ? `Local only: prompts stay on this PC, answered by ${brain.local_model ?? 'Ollama'}.`
+                  : brain.mode === 'cloud'
+                    ? `Cloud only: prompts go to ${brain.provider ?? 'your provider'}; there is no local model to fall back on.`
+                    : `Hybrid: ${brain.provider ?? 'cloud'} answers first; ${brain.local_model ?? 'the local model'} answers when it is unreachable.`
+              }
+            >
+              {brain.mode === 'local' ? 'Local' : brain.mode === 'cloud' ? 'Cloud' : 'Hybrid'}
+            </span>
+          )}
           <div className="jv-clock" aria-label="Current time">
             <span>{now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
             <small>{now.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })}</small>
@@ -1952,6 +1980,10 @@ export function UltronPage() {
             </div>
           )}
           <dl>
+            <dt>Mode</dt>
+            <dd title={brain ? brain.provider ?? undefined : undefined}>
+              {!brain ? 'checking…' : brain.mode === 'local' ? 'Local only' : brain.mode === 'cloud' ? `Cloud · ${brain.provider ?? 'provider'}` : brain.mode === 'hybrid' ? `Hybrid · local ${brain.local_model ?? 'fallback'}` : 'No brain reachable'}
+            </dd>
             <dt>Model</dt>
             <dd title={stats?.model}>{stats?.model ? stats.model.split('/').pop() : settings.model === 'ultron-free' ? 'Cloud · auto-fallback' : 'Local only'}</dd>
             {stats?.gpu && <><dt>Graphics</dt><dd>{stats.gpu.name}</dd></>}
@@ -2583,6 +2615,13 @@ const CSS = `
 .jv-clock{display:flex;flex-direction:column;align-items:flex-end;margin-right:8px;font-family:"Cascadia Mono",Consolas,monospace}
 .jv-clock span{font-size:22px;letter-spacing:.06em}
 .jv-clock small{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.15em}
+/* Blue keeps "nothing leaves this PC" distinct from the accent red used for actions;
+   green is a reachable cloud, amber is both (cloud first, local behind it). */
+.jv-mode{--mode:#7aa2ff;padding:6px 10px;border:1px solid color-mix(in srgb,var(--mode) 55%,transparent);
+  border-radius:999px;background:color-mix(in srgb,var(--mode) 12%,transparent);color:var(--mode);
+  font:600 11px/1 "Cascadia Mono",Consolas,monospace;letter-spacing:.18em;text-transform:uppercase;white-space:nowrap}
+.jv-mode-hybrid{--mode:#f0b429}
+.jv-mode-cloud{--mode:#4ade80}
 .jv-icon{display:grid;place-items:center;width:44px;height:44px;border:1px solid var(--line);border-radius:10px;background:transparent;color:var(--text);cursor:pointer;transition:background .2s,border-color .2s}
 .jv-icon:hover:not(:disabled){background:color-mix(in srgb,var(--acc) 14%,transparent);border-color:var(--acc)}
 .jv-icon:disabled{opacity:.4;cursor:default}
