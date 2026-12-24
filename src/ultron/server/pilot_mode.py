@@ -188,6 +188,49 @@ def active() -> bool:
     return STATE["on"]
 
 
+# With Pilot on, every request went to Pilot, so a question ("what am I holding?")
+# came back as "I'm already driving. Press Esc twice to stop me first." (issue #250).
+# Only an order is Pilot's: the brain answers questions, and also anything this
+# can't tell apart, so nothing that used to work stops working.
+_WAKE = re.compile(r"^\s*(?:hey|ok|okay|so|and)?[\s,]*(?:ultron|jarvis)[\s,.:!]*", re.I)
+_WH = re.compile(
+    r"^\s*(?:what|what's|whats|who|who's|whose|where|when|why|how|which)\b", re.I
+)
+_POLITE = re.compile(
+    r"^\s*(?:please|now|just|kindly|quickly|can you|could you|would you|will you|"
+    r"can u|could u|would u|do you mind)\s+",
+    re.I,
+)
+_AUX = re.compile(
+    r"^\s*(?:is|are|was|were|do|does|did|am|have|has|may|shall|should|could|would|"
+    r"will|can)\b",
+    re.I,
+)
+# The things Pilot can do, so "can you open X" is an order and "can you see X" isn't.
+_GO = re.compile(
+    r"^\s*(?:"
+    r"open|launch|start|reopen|click|double.?click|right.?click|tap|press|hold|hit|"
+    r"type|write|enter|scroll|swipe|drag|select|close|quit|exit|kill|switch|focus|"
+    r"minimi[sz]e|maximi[sz]e|restore|move|copy|paste|save|delete|remove|rename|"
+    r"download|upload|install|uninstall|refresh|reload|go(?:\s+to)?|navigate|visit|"
+    r"browse|search|google|look\s+up|play|pause|stop|mute|turn|set|log\s?in|sign\s?in|"
+    r"send|zoom"
+    r")\b",
+    re.I,
+)
+
+
+def is_a_request(text: str) -> bool | None:
+    """True for an order Pilot can carry out ("open Calculator", "can you click Save"),
+    False for a question ("what am I holding?", "are you there?"), None when unsure."""
+    body = _WAKE.sub("", text or "", count=1)
+    if _GO.match(_POLITE.sub("", body, count=1)):
+        return True
+    if _WH.match(body) or _AUX.match(body):  # "where is Save", "is it open?"
+        return False
+    return None
+
+
 def _status(text: str) -> None:
     STATE.update(status=text[:60], at=time.time())
 

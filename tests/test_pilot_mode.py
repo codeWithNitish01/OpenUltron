@@ -3,6 +3,8 @@
 import sys
 import types
 
+import pytest
+
 from tests.desktop_fakes import fake_desktop_control
 from ultron.server import pilot_mode as p
 
@@ -14,6 +16,54 @@ def test_parse_commands():
     assert p.parse("press Ctrl + T") == ("press", {"keys": "ctrl+t"})
     assert p.parse("wait 9000") == ("wait", {"ms": 3000})
     assert p.parse("Sure! I'll click it") is None
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "open Calculator",
+        "Open Calculator and add 12 and 30",
+        "Ultron, open my browser",
+        "can you click Save",
+        "could you scroll down",
+        "please press enter",
+        "go to github.com",
+        "type hello",
+        "minimize this window",
+        "ultron scroll up",
+        "show me the receipts",  # show isn't a verb Pilot knows: unsure, brain decides
+    ],
+)
+def test_a_request_goes_to_pilot(said):
+    assert p.is_a_request(said) is not False
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "what am I holding?",
+        "What can you see?",
+        "who are you",
+        "where is the Save button",
+        "how do I delete a row",
+        "why did that fail",
+        "how are you",
+        "Ultron, what's on my screen?",
+        "is the calculator open?",
+        "are you there",
+        "do you see me",
+        "can you see my hand",
+        "can't you see it",  # an auxiliary verb before any order word: a question
+    ],
+)
+def test_a_question_is_not_a_request(said):
+    assert p.is_a_request(said) is False
+
+
+def test_a_request_is_told_apart_from_a_question_about_it():
+    """Both start with "can you": the order word decides, not the politeness."""
+    assert p.is_a_request("can you open the settings") is True
+    assert p.is_a_request("can you see the settings") is False
 
 
 class _NoStop:  # never stops, never touches the real keyboard or mouse
