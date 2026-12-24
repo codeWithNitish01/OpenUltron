@@ -2513,8 +2513,8 @@ def ultron_bugbounty(request: Request) -> dict[str, Any]:
     return bugbounty.summary()
 
 
-@ultron_router.get("/v1/ultron/diagnostics")
-def ultron_diagnostics(request: Request, lines: int = 40) -> dict[str, Any]:
+@ultron_router.get("/v1/ultron/diagnostics/report")
+def ultron_diagnostics_report(request: Request, lines: int = 40) -> dict[str, Any]:
     """The redacted report behind the HUD's Diagnostics button. Read-only.
 
     The page shows this before anything reaches the clipboard, so the user can drop a

@@ -1,4 +1,4 @@
-"""`/v1/ultron/diagnostics` — what the HUD's Copy diagnostics button receives."""
+"""`/v1/ultron/diagnostics/report` — what the HUD's Copy diagnostics button receives."""
 
 from __future__ import annotations
 
@@ -25,7 +25,7 @@ def test_the_route_returns_a_redacted_report(monkeypatch, tmp_path):
     (tmp_path / "server.log").write_text("key sk-abcdefghijklmnopqrstuvwxyz012345\n")
     web = _client(monkeypatch, tmp_path)
 
-    report = web.get("/v1/ultron/diagnostics").json()["report"]
+    report = web.get("/v1/ultron/diagnostics/report").json()["report"]
 
     assert "version:" in report
     assert "sk-abcdefghijklmnopqrstuvwxyz012345" not in report
@@ -36,7 +36,9 @@ def test_the_lines_parameter_bounds_the_tail(monkeypatch, tmp_path):
     (tmp_path / "desktop.log").write_text("\n".join(f"line {i}" for i in range(100)))
     web = _client(monkeypatch, tmp_path)
 
-    report = web.get("/v1/ultron/diagnostics", params={"lines": 2}).json()["report"]
+    report = web.get("/v1/ultron/diagnostics/report", params={"lines": 2}).json()[
+        "report"
+    ]
 
     assert "line 99" in report
     assert "line 90" not in report
@@ -47,6 +49,6 @@ def test_an_absurd_line_count_cannot_read_the_whole_log(monkeypatch, tmp_path):
     web = _client(monkeypatch, tmp_path)
 
     params = {"lines": 100000}
-    report = web.get("/v1/ultron/diagnostics", params=params).json()["report"]
+    report = web.get("/v1/ultron/diagnostics/report", params=params).json()["report"]
 
     assert len(report.splitlines()) <= 1000

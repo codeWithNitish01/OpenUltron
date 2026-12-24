@@ -89,7 +89,7 @@ def test_strips_a_stripe_restricted_key():
 
 
 def test_strips_a_telegram_token_inside_an_api_url():
-    """The bot id is preceded by `bot`, not a word boundary: `/bot<id>:<secret>/getMe`."""
+    """The bot id is preceded by `bot`, not a word boundary: `/bot<id>:<secret>`."""
     token = "123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsawa"
     _gone(f"GET https://api.telegram.org/bot{token}/getMe", token)
 
