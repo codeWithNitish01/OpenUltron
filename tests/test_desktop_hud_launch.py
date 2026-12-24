@@ -6,6 +6,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.clock_fakes import own_clock
+
 ultron_desktop = pytest.importorskip("ultron.ultron_desktop")
 
 
@@ -65,7 +67,7 @@ def test_open_hud_deduplicates_rapid_clicks(monkeypatch: pytest.MonkeyPatch) -> 
     monkeypatch.setattr(ultron_desktop, "_hud_window", lambda: 0)
     monkeypatch.setattr(ultron_desktop, "EDGE", Path("msedge.exe"))
     monkeypatch.setattr(ultron_desktop, "_is_hud", lambda p: gate.wait(2) and p == 5173)
-    monkeypatch.setattr(ultron_desktop.time, "sleep", lambda _s: None)
+    own_clock(monkeypatch, ultron_desktop, sleep=lambda _s: None)
     monkeypatch.setattr(
         ultron_desktop.subprocess, "Popen", lambda cmd, **_k: calls.append(list(cmd))
     )
