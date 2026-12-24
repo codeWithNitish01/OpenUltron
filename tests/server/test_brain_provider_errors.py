@@ -1,6 +1,8 @@
 """A direct AI provider (ULTRON_PROVIDER): signatures, retries, clear errors."""
 
 import json
+import threading
+import time
 
 import httpx
 import pytest
@@ -51,7 +53,17 @@ def cloud(monkeypatch):
             return client.stream(method, url, **kw)
 
         monkeypatch.setattr(ultron_brain.httpx, "stream", stream)
-        monkeypatch.setattr(ultron_brain.time, "sleep", start.slept.append)
+        real_sleep = time.sleep
+
+        def sleeper(seconds):
+            # Ultron's own daemon threads sleep on their schedule, not this request's:
+            # counting theirs made the retry list depend on when the test ran.
+            if threading.current_thread().name.startswith("ultron-"):
+                real_sleep(seconds)
+            else:
+                start.slept.append(seconds)
+
+        monkeypatch.setattr(ultron_brain.time, "sleep", sleeper)
         monkeypatch.setattr(ultron_brain, "_prefetch", lambda *a: None)
         monkeypatch.setattr(ultron_brain, "_run_tool", lambda *a: "sunny")
         headers = {"Authorization": f"Bearer {key}"}
@@ -101,6 +113,19 @@ def test_a_call_from_another_model_gets_googles_stand_in():
 def test_other_providers_get_no_signature():
     talk = [{"role": "assistant", "tool_calls": [_call()]}]
     assert ultron_brain._signed("https://api.openai.com/v1/chat", talk) == talk
+
+
+def test_a_sleep_on_ultrons_own_thread_is_not_the_requests_retry(cloud):
+    """The server's daemon threads sleep every 15 s. Counted as this request's waits,
+    they turned two retries into three on CI, where a lifespan test had started them."""
+    cloud([503, 503, {"content": "Hello."}], local=404)
+    assert _ask() == "Hello." and cloud.slept == [1, 2]
+    thread = threading.Thread(
+        target=ultron_brain.time.sleep, args=(0,), name="ultron-scheduler"
+    )
+    thread.start()
+    thread.join()
+    assert cloud.slept == [1, 2]
 
 
 @pytest.mark.parametrize("failure", [503, 500, httpx.ReadError("reset")])
