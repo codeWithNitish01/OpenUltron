@@ -1,0 +1,14 @@
+{
+  "code": "tr",
+  "name": "Turkish",
+  "script": "",
+  "tts_voice": "tr-TR-AhmetNeural",
+  "yes": "evet|tamam|olur|aynen|onayl\u0131yorum",
+  "yes_and": "",
+  "no": "hay\u0131r|iptal|dur|yok",
+  "remember": "",
+  "forget": "",
+  "remind": "",
+  "latin_words": [],
+  "checked_by": "a native Turkish speaker (the nine yes and no words)"
+}
