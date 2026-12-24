@@ -54,8 +54,10 @@ TOOLS = [
         "function": {
             "name": "browser_skill_tabs",
             "description": (
-                "List the open tabs (pages) in the user's real browser via BrowserOS/DevTools. "
-                "Returns each page's id, title and URL. Use this first; then pass the page id "
+                "List the open tabs (pages) in the user's real browser via "
+                "BrowserOS/DevTools. "
+                "Returns each page's id, title and URL. Use this first; then pass the "
+                "page id "
                 "to the other browser_skill_* tools."
             ),
             "parameters": {"type": "object", "properties": {}},
@@ -85,8 +87,10 @@ TOOLS = [
         "function": {
             "name": "browser_skill_navigate",
             "description": (
-                "Open a URL in the user's real browser (BrowserOS) or act on the current page. "
-                "Pass action=url (default), back, forward or reload. This changes what is on "
+                "Open a URL in the user's real browser (BrowserOS) or act on the "
+                "current page. "
+                "Pass action=url (default), back, forward or reload. This changes "
+                "what is on "
                 "screen; the user is asked to confirm."
             ),
             "parameters": {
@@ -108,7 +112,8 @@ TOOLS = [
         "function": {
             "name": "browser_skill_act",
             "description": (
-                "Interact with a page in the user's real browser (BrowserOS): click, type, "
+                "Interact with a page in the user's real browser (BrowserOS): click, "
+                "type, "
                 "fill, press, hover, select, scroll, check/uncheck. Use `ref` from "
                 "browser_skill_snapshot (e.g. e12). Read the page first."
             ),
@@ -118,9 +123,23 @@ TOOLS = [
                     "page": {"type": "integer"},
                     "kind": {"type": "string"},
                     "ref": {"type": "string"},
-                    "text": {"type": "string"},
+                    "text": {
+                        "type": "string",
+                        "description": (
+                            "The control's visible name, e.g. 'Send'. Required for "
+                            "click, press, fill and select: the user is asked what "
+                            "gets clicked and must see a name, not just 'e12'."
+                        ),
+                    },
                     "value": {"type": "string"},
                     "key": {"type": "string"},
+                    "page_title": {
+                        "type": "string",
+                        "description": (
+                            "The site or page title, e.g. 'gmail.com'. Shown in the "
+                            "confirmation so the user knows where it happens."
+                        ),
+                    },
                 },
                 "required": ["kind"],
             },
@@ -131,7 +150,8 @@ TOOLS = [
         "function": {
             "name": "browser_skill_snapshot",
             "description": (
-                "Capture the accessibility snapshot of a page in the user's real browser "
+                "Capture the accessibility snapshot of a page in the user's real "
+                "browser "
                 "(BrowserOS) with stable [ref=eN] ids to use with browser_skill_act."
             ),
             "parameters": {
@@ -146,7 +166,8 @@ TOOLS = [
         "function": {
             "name": "browser_skill_grep",
             "description": (
-                "Search the current page in the user's real browser without dumping all of it. "
+                "Search the current page in the user's real browser without dumping "
+                "all of it. "
                 "Pass a case-insensitive regular expression `pattern`."
             ),
             "parameters": {
@@ -164,30 +185,14 @@ TOOLS = [
     {
         "type": "function",
         "function": {
-            "name": "browser_skill_eval",
-            "description": (
-                "Run a JavaScript expression in a page of the user's real browser and return the "
-                "value (CDP Runtime.evaluate). Use for reading page state; do not use it to bypass "
-                "a login or click pay buttons."
-            ),
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "page": {"type": "integer"},
-                    "code": {"type": "string"},
-                },
-                "required": ["code"],
-            },
-        },
-    },
-    {
-        "type": "function",
-        "function": {
             "name": "browser_skill_email_inbox",
             "description": (
-                "List unread emails in the user's Gmail (signed-in real browser) with sender, "
-                "subject, date and preview, plus a summary. Read-only: it never opens a message "
-                "or changes read state. Optionally filter by category (primary, promotions, "
+                "List unread emails in the user's Gmail (signed-in real browser) with "
+                "sender, "
+                "subject, date and preview, plus a summary. Read-only: it never opens "
+                "a message "
+                "or changes read state. Optionally filter by category (primary, "
+                "promotions, "
                 "social, updates, all) or by sender (text or email address)."
             ),
             "parameters": {
@@ -209,8 +214,10 @@ TOOLS = [
         "function": {
             "name": "browser_skill_email_read",
             "description": (
-                "Read one email's subject, sender and body from the user's Gmail. Opening an "
-                "unread email marks it read in Gmail, so an unread target asks the user for "
+                "Read one email's subject, sender and body from the user's Gmail. "
+                "Opening an "
+                "unread email marks it read in Gmail, so an unread target asks the "
+                "user for "
                 "confirmation first; an already-read target is just returned."
             ),
             "parameters": {
@@ -228,8 +235,10 @@ TOOLS = [
         "function": {
             "name": "browser_skill_email_mark",
             "description": (
-                "Mark an email as read or unread in the user's Gmail. Requires the user's "
-                "explicit yes before anything changes (always asks first). Set unread=true to "
+                "Mark an email as read or unread in the user's Gmail. Requires the "
+                "user's "
+                "explicit yes before anything changes (always asks first). Set "
+                "unread=true to "
                 "mark as unread, unread=false to mark as read."
             ),
             "parameters": {
@@ -248,7 +257,8 @@ TOOLS = [
         "function": {
             "name": "browser_skill_email_category",
             "description": (
-                "Switch the Gmail inbox view to a category: primary, promotions, social or "
+                "Switch the Gmail inbox view to a category: primary, promotions, "
+                "social or "
                 "updates. Only changes what the inbox shows; no message is changed."
             ),
             "parameters": {
@@ -269,6 +279,41 @@ NAMES = {t["function"]["name"] for t in TOOLS}
 
 def risky_action(text: str) -> bool:
     return bool(re.search(_RISKY, text or "", re.I))
+
+
+# Fields nothing may write to, whatever the user says yes to.
+SECRET_WRITING_KINDS = ("fill", "type", "select")
+_SECRET_WORDS = re.compile(
+    r"(?i)\b(password|passwd|passphrase|pin|one[- ]?time|otp|cvv|cvc|"
+    r"card ?number|credit ?card|debit ?card|security code|secret|token|"
+    r"ssn|social security|routing number|iban)\b"
+)
+_CARD_NUMBER = re.compile(r"\b(?:\d[ -]?){13,19}\b")
+_SECRET_REF = re.compile(r"password|passwd|pin|otp|cvv|cvc|card", re.I)
+
+
+def _looks_secret(args: dict[str, Any]) -> bool:
+    """True when the action would put a password, PIN or card value in a field.
+
+    Checks the field's own description (ref/text/label/name) and the value: a
+    13-19 digit run is a card number however it is labelled.
+    """
+    for key in ("ref", "text", "label", "name", "placeholder", "aria"):
+        if _SECRET_REF.search(str(args.get(key, "") or "")):
+            return True
+    value = str(args.get("value", "") or "")
+    return bool(_SECRET_WORDS.search(value) or _CARD_NUMBER.search(value))
+
+
+def _describe_target(args: dict[str, Any]) -> str:
+    """'the "Send" button on example.com, ' when we know it, else ''."""
+    name = str(args.get("text") or args.get("ref") or "").strip()
+    page = str(args.get("url") or args.get("page_title") or "").strip()
+    if name and page:
+        return f'the "{name}" control on {page}, '
+    if page:
+        return f"on {page}, "
+    return ""
 
 
 # -- secret scrubbing ---------------------------------------------------------------
@@ -372,7 +417,11 @@ class BrowserOSClient:
     ) -> list[dict[str, Any]]:
         with self._lock:
             self._id += 1
-            payload: dict[str, Any] = {"jsonrpc": "2.0", "id": self._id, "method": method}
+            payload: dict[str, Any] = {
+                "jsonrpc": "2.0",
+                "id": self._id,
+                "method": method,
+            }
             if params is not None:
                 payload["params"] = params
             return self._post(payload)
@@ -397,7 +446,9 @@ class BrowserOSClient:
                 return m["result"]
         return {}
 
-    def call(self, name: str, arguments: dict[str, Any] | None = None) -> dict[str, Any]:
+    def call(
+        self, name: str, arguments: dict[str, Any] | None = None
+    ) -> dict[str, Any]:
         if not self.session_id:
             self.initialize()
         msgs = self._rpc("tools/call", {"name": name, "arguments": arguments or {}})
@@ -620,7 +671,11 @@ const pick = (root, sels) => {
   return null;
 };
 let rows = [...document.querySelectorAll('[role="main"] tr')]
-  .filter(r => r.querySelector('[role="checkbox"]') || r.getAttribute('role') === 'row');
+  .filter(
+    r =>
+      r.querySelector('[role="checkbox"]') ||
+      r.getAttribute('role') === 'row'
+  );
 if (!rows.length) rows = [...document.querySelectorAll('tr.zA')];
 const out = [];
 for (const r of rows) {
@@ -630,7 +685,11 @@ for (const r of rows) {
   let acc = '';
   const lb = r.getAttribute('aria-labelledby');
   if (lb) acc = lb.split(/\s+/).map(id => document.getElementById(id))
-    .filter(Boolean).map(e => e.textContent.trim()).join(' ').replace(/\s+/g, ' ').trim();
+    .filter(Boolean)
+    .map(e => e.textContent.trim())
+    .join(' ')
+    .replace(/\s+/g, ' ')
+    .trim();
   const date = pick(r, ['.xW span', '.xW']);
   const snip = pick(r, ['.y2']);
   out.push({
@@ -649,12 +708,22 @@ return JSON.stringify({title: document.title, rows: out});
 _CLICK_ROW_JS = r"""
 const i = %d;
 let rows = [...document.querySelectorAll('[role="main"] tr')]
-  .filter(r => r.querySelector('[role="checkbox"]') || r.getAttribute('role') === 'row');
+  .filter(
+    r =>
+      r.querySelector('[role="checkbox"]') ||
+      r.getAttribute('role') === 'row'
+  );
 if (!rows.length) rows = [...document.querySelectorAll('tr.zA')];
 const r = rows[i];
 if (!r) return JSON.stringify('no-row');
-const target = r.querySelector('.y6') || r.querySelector('.bog') || r.querySelector('[role="link"]') || r;
-target.dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true, view: window}));
+const target =
+  r.querySelector('.y6') ||
+  r.querySelector('.bog') ||
+  r.querySelector('[role="link"]') ||
+  r;
+target.dispatchEvent(
+  new MouseEvent('click', {bubbles: true, cancelable: true, view: window})
+);
 return JSON.stringify('opened');
 """
 
@@ -670,7 +739,11 @@ return JSON.stringify({
   subject: subj ? subj.textContent.trim() : '',
   sender: g ? g.textContent.trim() : '',
   email: (g && g.getAttribute && g.getAttribute('email')) || '',
-  senders: gs.map(e => (e.textContent.trim() + (e.getAttribute('email') ? ' <' + e.getAttribute('email') + '>' : ''))),
+  senders: gs.map(
+    e =>
+      e.textContent.trim() +
+      (e.getAttribute('email') ? ' <' + e.getAttribute('email') + '>' : '')
+  ),
   body: bodies.join('\n\n')
 });
 """
@@ -678,14 +751,20 @@ return JSON.stringify({
 _SELECT_ROWS_JS = r"""
 const wantUnread = %s;
 let rows = [...document.querySelectorAll('[role="main"] tr')]
-  .filter(r => r.querySelector('[role="checkbox"]') || r.getAttribute('role') === 'row');
+  .filter(
+    r =>
+      r.querySelector('[role="checkbox"]') ||
+      r.getAttribute('role') === 'row'
+  );
 if (!rows.length) rows = [...document.querySelectorAll('tr.zA')];
 let n = 0;
 for (const r of rows) {
   const cb = r.querySelector('[role="checkbox"]');
   if (!cb) continue;
   if (r.classList.contains('zE') !== wantUnread) continue;
-  cb.dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true, view: window}));
+  cb.dispatchEvent(
+  new MouseEvent('click', {bubbles: true, cancelable: true, view: window})
+);
   n++;
 }
 return JSON.stringify(n);
@@ -694,27 +773,48 @@ return JSON.stringify(n);
 _TOOLBAR_JS = r"""
 const label = %s;
 const re = new RegExp(label, 'i');
-const cands = [...document.querySelectorAll('[aria-label], [data-tooltip], [role="button"]')]
-  .filter(e => re.test(e.getAttribute('data-tooltip') || e.getAttribute('aria-label') || (e.innerText || '')));
+const cands = [
+  ...document.querySelectorAll('[aria-label], [data-tooltip], [role="button"]'),
+]
+  .filter(e =>
+    re.test(
+      e.getAttribute('data-tooltip') ||
+        e.getAttribute('aria-label') ||
+        (e.innerText || '')
+    )
+  );
 if (!cands.length) return JSON.stringify('no-button');
-cands[0].dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true, view: window}));
+cands[0].dispatchEvent(
+  new MouseEvent('click', {bubbles: true, cancelable: true, view: window})
+);
 return JSON.stringify('clicked');
 """
 
 _STATE_JS = r"""
 let rows = [...document.querySelectorAll('[role="main"] tr')]
-  .filter(r => r.querySelector('[role="checkbox"]') || r.getAttribute('role') === 'row');
+  .filter(
+    r =>
+      r.querySelector('[role="checkbox"]') ||
+      r.getAttribute('role') === 'row'
+  );
 if (!rows.length) rows = [...document.querySelectorAll('tr.zA')];
 let unread = 0, read = 0;
 for (const r of rows) {
   if (r.classList.contains('zE')) unread++;
   else if (r.querySelector('.y6, .bog')) read++;
 }
-return JSON.stringify({title: document.title, hash: location.hash, unread: unread, read: read});
+return JSON.stringify({
+  title: document.title,
+  hash: location.hash,
+  unread: unread,
+  read: read,
+});
 """
 
 
-def _wait_search(client: Any, page: int, timeout: float | None = None) -> dict[str, Any]:
+def _wait_search(
+    client: Any, page: int, timeout: float | None = None
+) -> dict[str, Any]:
     """Wait until the Gmail search committed and rows hydrated."""
     if timeout is None:
         timeout = _SEARCH_TIMEOUT
@@ -735,9 +835,7 @@ def _wait_search(client: Any, page: int, timeout: float | None = None) -> dict[s
     return data if isinstance(data, dict) else {"title": str(data), "rows": []}
 
 
-def _rows_text(
-    rows: list[dict[str, Any]], args: dict[str, Any], query: str
-) -> str:
+def _rows_text(rows: list[dict[str, Any]], args: dict[str, Any], query: str) -> str:
     """Format Gmail rows as the text the model sees, with a summary."""
     limit = max(1, min(int(args.get("limit") or 15), 50))
     rows = rows[:limit]
@@ -789,7 +887,8 @@ def _email_inbox(args: dict[str, Any], client: Any) -> str:
                     + f"Gmail search: {query} — no unread messages matched."
                 )
             return _scrub(
-                "Gmail search did not finish loading (is Gmail signed in in the browser?). "
+                "Gmail search did not finish loading (is Gmail signed in in the "
+                "browser?). "
                 f"Title: {title or 'unknown'}"
             )
         return _rows_text(rows, args, query)
@@ -803,7 +902,10 @@ def _email_probe(args: dict[str, Any], client: Any) -> dict[str, Any]:
     index = max(1, int(args.get("index") or 1))
     page = _open_tab(client, _gmail_search_url(query))
     if page is None:
-        return {"ok": False, "error": "Could not open a Gmail search tab in the browser."}
+        return {
+            "ok": False,
+            "error": "Could not open a Gmail search tab in the browser.",
+        }
     try:
         data = _wait_search(client, page)
         rows = data.get("rows") or []
@@ -811,7 +913,10 @@ def _email_probe(args: dict[str, Any], client: Any) -> dict[str, Any]:
             return {"ok": False, "error": f"No messages matched {query!r}."}
         idx = index - 1
         if idx >= len(rows):
-            return {"ok": False, "error": f"Only {len(rows)} message(s) matched {query!r}."}
+            return {
+                "ok": False,
+                "error": f"Only {len(rows)} message(s) matched {query!r}.",
+            }
         row = rows[idx]
         return {
             "ok": True,
@@ -836,9 +941,7 @@ def _email_read(args: dict[str, Any], client: Any) -> str:
         data = _wait_search(client, page)
         rows = data.get("rows") or []
         if not rows:
-            return _scrub(
-                _EMAIL_UNTRUSTED + f"No messages matched {query!r}."
-            )
+            return _scrub(_EMAIL_UNTRUSTED + f"No messages matched {query!r}.")
         idx = index - 1
         if idx >= len(rows):
             return _scrub(
@@ -860,7 +963,9 @@ def _email_read(args: dict[str, Any], client: Any) -> str:
         if not isinstance(msg, dict) or not msg.get("body"):
             return _scrub(
                 "The message opened but its body did not load: "
-                + str((msg or {}).get("title", "unknown") if isinstance(msg, dict) else "")
+                + str(
+                    (msg or {}).get("title", "unknown") if isinstance(msg, dict) else ""
+                )
             )
         body = str(msg.get("body", ""))
         if len(body) > 8000:
@@ -917,7 +1022,9 @@ def _email_mark(args: dict[str, Any], client: Any) -> str:
         _eval(
             client,
             page,
-            "location.href = " + json.dumps(_gmail_search_url(query)) + "; return 'ok';",
+            "location.href = "
+            + json.dumps(_gmail_search_url(query))
+            + "; return 'ok';",
         )
         time.sleep(2.5)
         after = _wait_search(client, page)
@@ -946,7 +1053,8 @@ def _email_mark(args: dict[str, Any], client: Any) -> str:
                 f"({len(after_rows)} row(s))."
             )
         return _scrub(
-            f"Marked message {index} of {query!r} as {what} and verified with a fresh search."
+            f"Marked message {index} of {query!r} as {what} and verified with a "
+            f"fresh search."
         )
     finally:
         _close_tab(client, page)
@@ -985,7 +1093,9 @@ def _email_category(args: dict[str, Any], client: Any) -> str:
         label = category.capitalize()
         count = f" ({unread} unread in view)" if isinstance(unread, int) else ""
         return _scrub(
-            f"Switched Gmail inbox to {label} (hash {state.get('hash', '?') if isinstance(state, dict) else '?'}){count}."
+            f"Switched Gmail inbox to {label} "
+            f"(hash {state.get('hash', '?') if isinstance(state, dict) else '?'})"
+            f"{count}."
         )
     except Exception as exc:
         return _scrub(f"Failed to switch Gmail category: {exc}")
@@ -1023,7 +1133,8 @@ def _run_browser(name: str, args: dict[str, Any]) -> Any:
                 return _scrub(
                     f"BrowserOS MCP is not reachable at {browseros_url()} and no local "
                     f"CDP endpoint answered ({exc}). Start BrowserOS (its MCP server "
-                    "listens on port 9200) or open Chrome with --remote-debugging-port=9222."
+                    "listens on port 9200) or open Chrome with "
+                    "--remote-debugging-port=9222."
                 )
         return execute("read", {k: v for k, v in args.items() if v is not None})
 
@@ -1039,7 +1150,10 @@ def _run_browser(name: str, args: dict[str, Any]) -> Any:
         # The user's real browser is signed in to their accounts: never change
         # what is on screen without a yes.
         return {
-            "confirm": f"I'd like to {where} in your browser. Say yes to do it, or cancel.",
+            "confirm": (
+                f"I'd like to {where} in your browser. "
+                "Say yes to do it, or cancel."
+            ),
             "action": "navigate",
             "args": {k: v for k, v in args.items() if v is not None},
         }
@@ -1047,13 +1161,40 @@ def _run_browser(name: str, args: dict[str, Any]) -> Any:
     if name == "browser_skill_act":
         kind = str(args.get("kind", "")).strip()
         if not kind:
-            return "Which action? click, type, fill, press, hover, select, scroll, check or uncheck."
+            return (
+                "Which action? click, type, fill, press, hover, select, scroll, "
+                "check or uncheck."
+            )
         target_text = " ".join(str(args.get(k, "")) for k in ("text", "value", "key"))
-        if kind in ("click", "press") or risky_action(target_text):
+
+        # Anything that puts text into a field can put a password or a card number
+        # there. Refuse outright: a yes cannot make that safe.
+        if kind in SECRET_WRITING_KINDS and _looks_secret(args):
+            return (
+                "I won't fill a password or card field. Type it yourself; the AI "
+                "never needs to see or set those values."
+            )
+
+        # A confirmation that says only "e12" tells the user nothing. The four
+        # kinds below act on one control, so ask the model for its name first.
+        if kind in ("click", "press", "fill", "select") and not str(
+            args.get("text") or ""
+        ).strip():
+            return (
+                f"Which control should I {kind}? Pass `text` with its visible name "
+                "(e.g. 'Send') and `page_title` with the site, so the user can see "
+                "what they are approving."
+            )
+
+        # fill/select change a form without a click, so they always ask. So does
+        # anything whose target reads like a risky action.
+        if kind in ("click", "press", "fill", "select") or risky_action(target_text):
+            where = _describe_target(args)
             return {
                 "confirm": (
-                    f"I'm about to {kind} {target_text.strip() or args.get('ref', '')!s} in "
-                    "your browser. Say yes to do it, or cancel."
+                    f"I'm about to {kind} "
+                    f"{target_text.strip() or args.get('ref', '')!s} "
+                    f"{where}in your browser. Say yes to do it, or cancel."
                 ),
                 "action": "act",
                 "args": {k: v for k, v in args.items() if v is not None},
@@ -1064,17 +1205,6 @@ def _run_browser(name: str, args: dict[str, Any]) -> Any:
         return execute("snapshot", {k: v for k, v in args.items() if v is not None})
     if name == "browser_skill_grep":
         return execute("grep", {k: v for k, v in args.items() if v is not None})
-    if name == "browser_skill_eval":
-        code = str(args.get("code", "")).strip()
-        if not code:
-            return "Which JavaScript should I run?"
-        if risky_action(code):
-            return {
-                "confirm": f"I'm about to run JavaScript on your page: {code[:120]}",
-                "action": "eval",
-                "args": {k: v for k, v in args.items() if v is not None},
-            }
-        return execute("eval", {k: v for k, v in args.items() if v is not None})
     return f"Unknown browser skill {name}"
 
 
@@ -1101,7 +1231,8 @@ def _run_email(name: str, args: dict[str, Any]) -> Any:
             sender = probe.get("sender") or probe.get("email") or "unknown"
             return {
                 "confirm": (
-                    f"Reading the unread email “{who}” from {sender} will mark it read in "
+                    f"Reading the unread email “{who}” from {sender} will mark it "
+                    "read in "
                     "Gmail. Say yes to read it, or cancel."
                 ),
                 "action": "email_read",
@@ -1119,7 +1250,8 @@ def _run_email(name: str, args: dict[str, Any]) -> Any:
         return {
             "confirm": (
                 f"Mark message {index} of “{query}” in Gmail as {what}? "
-                "I will change it in your signed-in browser. Say yes to apply or cancel."
+                "I will change it in your signed-in browser. Say yes to apply or "
+                "cancel."
             ),
             "action": "email_mark",
             "args": {"unread": unread, "query": query, "index": index},
@@ -1198,14 +1330,6 @@ def _execute(client: Any, action: str, args: dict[str, Any]) -> str:
         params.setdefault("over", "ax")
         res = client.call("grep", params)
         return _format_mcp_result(res)
-    if action == "eval":
-        if os.environ.get("ULTRON_BROWSEROS_DISABLE"):
-            raise RuntimeError("BrowserOS MCP disabled")
-        params = {k: v for k, v in args.items() if v is not None}
-        params.setdefault("page", 1)
-        params["code"] = str(params.get("code", ""))
-        res = client.call("evaluate", params)
-        return _format_mcp_result(res)
     if action == "email_inbox":
         return _email_inbox(args, client)
     if action == "email_read":
@@ -1227,7 +1351,7 @@ def execute(action: str, args: dict[str, Any]) -> str:
         return _execute(client, action, args)
     except Exception as exc:
         # CDP fallback for the read-only actions
-        if action in ("tabs", "read", "eval") and not os.environ.get(
+        if action in ("tabs", "read") and not os.environ.get(
             "ULTRON_BROWSEROS_DISABLE"
         ):
             found = find_cdp()
@@ -1247,11 +1371,10 @@ def execute(action: str, args: dict[str, Any]) -> str:
                             target = pages[idx]
                     ws_url = target.get("webSocketDebuggerUrl")
                     if action == "read":
-                        data = cdp_read(
-                            port, int(page) if page is not None else None
-                        )
+                        data = cdp_read(port, int(page) if page is not None else None)
                         return _scrub(
-                            f"Title: {data.get('title', '')}\nURL: {data.get('url', '')}\n"
+                            f"Title: {data.get('title', '')}\n"
+                            f"URL: {data.get('url', '')}\n"
                             f"{data.get('text', '')}"
                         )
                     value = cdp_evaluate(ws_url, str(args.get("code", "")))

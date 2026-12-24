@@ -533,7 +533,7 @@ def _bugbounty_enabled() -> bool:
 _GUARD_BROWSER_SKILLS = (
     "For the user's REAL browser (signed in as them) you also have browser skills: "
     "browser_skill_tabs, browser_skill_read, browser_skill_snapshot, browser_skill_act, "
-    "browser_skill_navigate, browser_skill_grep and browser_skill_eval, powered by BrowserOS MCP "
+    "browser_skill_navigate and browser_skill_grep, powered by BrowserOS MCP "
     "(or CDP). Use browser_skill_tabs first, then read a page before acting on it. "
     "For Gmail you also have browser_skill_email_inbox (list unread with a summary, read-only), "
     "browser_skill_email_read (read one email), browser_skill_email_mark (mark read/unread; always "
@@ -556,8 +556,16 @@ def _guard_prompt() -> str:
 
 
 def browser_skills_enabled() -> bool:
-    """BrowserOS/CDP skills are on unless ULTRON_DISABLE_BROWSER_SKILLS is set."""
-    return not _env_disabled("ULTRON_DISABLE_BROWSER_SKILLS")
+    """BrowserOS/CDP skills are opt-in.
+
+    They drive the browser the user is signed in to, and their ~12 tool
+    definitions ship with every request once enabled, so an install gets none
+    of it until it asks: ULTRON_ENABLE_BROWSER_SKILLS=1. Setting the old
+    ULTRON_DISABLE_BROWSER_SKILLS still forces them off, so existing pins win.
+    """
+    if _env_disabled("ULTRON_DISABLE_BROWSER_SKILLS"):
+        return False
+    return _env_disabled("ULTRON_ENABLE_BROWSER_SKILLS")
 
 
 def _modules() -> tuple[Any, ...]:
