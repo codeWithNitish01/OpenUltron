@@ -81,6 +81,18 @@ names of the buttons on the screen, asks your AI for the next step, and taps, ty
 - **STOP** on the bar stops it at once.
 - It is a helper, not a promise: it can tap the wrong thing. Watch it work.
 
+### Teach it a task
+
+Say or type "let me teach you to turn on dark theme", open the app and do it once, then press
+**Done**. From then on "turn on dark theme" repeats those steps, without asking an AI.
+
+- The bar shows every step it noticed. Some apps (those made with Jetpack Compose) don't tell Android
+  about a tap: go back, press **Tap** on the bar and touch the button again.
+- Use **Back** and **Enter** on the bar too: Android doesn't report the gesture or the keyboard's own key.
+- A button that is missing or could be two things stops the task. Ultron never guesses.
+- It asks before the same taps as Pilot. It never learns passwords, codes or card numbers.
+- Tasks stay on the phone. "What have I taught you" lists them, "forget how to ..." removes one.
+
 It builds on [OpenPhoneUse](https://github.com/joungminsung/OpenPhoneUse) (MIT): see [CREDITS.md](CREDITS.md).
 
 ## Build
