@@ -222,6 +222,51 @@ def test_update_recovers_version_before_reinstall_and_preserves_user_files(
     assert rebuild_versions[0].startswith("v1.0.3-1-g")
 
 
+def test_update_installs_the_hud_only_when_the_update_moved_its_lockfile(
+    tagged_repo: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The decision is read from the two commits, not from what the pull printed."""
+    clone = tmp_path / "hud"
+    _git(tmp_path, "clone", tagged_repo.as_uri(), str(clone))
+    monkeypatch.setattr("ultron.cli.self_update_cmd.sys.prefix", "/managed venv")
+    monkeypatch.setattr(
+        "ultron.cli.self_update_cmd.sys.executable", "/managed venv/bin/python"
+    )
+    npm_calls: list[tuple[list[str], Path]] = []
+
+    def run(command, **kwargs):
+        if command[0] == "npm":
+            npm_calls.append((command, kwargs["cwd"]))
+            return subprocess.CompletedProcess(command, 0)
+        if command[0] == "uv":  # the rebuild itself is covered elsewhere
+            return subprocess.CompletedProcess(command, 0)
+        return _RUN(command, **kwargs)
+
+    monkeypatch.setattr("ultron.cli.self_update_cmd.subprocess.run", run)
+
+    # A release that does not touch the HUD: no install, and no directory for it.
+    _commit(tagged_repo, "docs.txt", "notes\n")
+    assert _update_git_checkout(clone) == 0
+    assert npm_calls == []
+
+    # A release that moves the lockfile: `npm ci`, in the checkout's frontend.
+    (tagged_repo / "frontend").mkdir()
+    _commit(tagged_repo, "frontend/package-lock.json", "{}\n")
+    assert _update_git_checkout(clone) == 0
+    assert npm_calls == [(["npm", "ci", "--no-audit", "--no-fund"], clone / "frontend")]
+
+    # A release that moves only the manifest: a plain install, which keeps the
+    # lockfile's pins for everything unchanged.
+    _commit(tagged_repo, "frontend/package.json", '{"name": "ultron"}\n')
+    assert _update_git_checkout(clone) == 0
+    assert npm_calls[-1] == (
+        ["npm", "install", "--no-audit", "--no-fund"],
+        clone / "frontend",
+    )
+
+
 def test_update_does_not_merge_or_reinstall_diverged_checkout(
     tagged_repo: Path,
     tmp_path: Path,

@@ -474,33 +474,61 @@ def start(
     )
 
 
-@daemon.command()
-def stop() -> None:
-    """Stop the running Ultron server daemon."""
-    console = Console(stderr=True)
+def stop_server() -> dict:
+    """Stop the daemon and its frontend; report what was stopped and where.
+
+    The result is empty when neither was running. When the daemon was, it carries
+    ``pid`` and, if the state file recorded them, ``host`` and ``port``: a caller
+    that starts the server again needs the address the user chose, not the config
+    default.
+
+    A self-update replaces the files the daemon runs from, so it has to stop it
+    first. That is why this is a function rather than the body of `ultron stop`.
+    """
     # Stop the graphical frontend too. It is a sibling process, not a child of
     # the daemon, so it otherwise outlives `stop` and keeps holding its port —
     # leaving both a GUI that serves pages but fails every request, and a next
     # `ultron gui` that dies on "Frontend port 5173 is unavailable".
     # Imported here rather than at module scope: gui_cmd is a sibling CLI
-    # module and only `stop` needs it.
+    # module and only the stop path needs it.
     from ultron.cli.gui_cmd import stop_frontend
 
+    stopped: dict = {}
     frontend_pid = stop_frontend()
     if frontend_pid is not None:
-        console.print(f"[green]Frontend stopped[/green] (PID {frontend_pid}).")
+        stopped["frontend_pid"] = frontend_pid
 
     pid = _read_pid()
     if pid is None:
-        console.print("[yellow]No running server found.[/yellow]")
-        sys.exit(0 if frontend_pid is not None else 1)
+        return stopped
+
+    state = _read_state()
+    if state.get("pid") == pid:
+        stopped["host"] = state.get("host")
+        stopped["port"] = state.get("port")
 
     # Graceful shutdown (SIGTERM / taskkill), escalating to a forced kill after
     # 10s if still running. Cross-platform — no POSIX-only os.kill/SIGKILL.
     terminate_process(pid, grace_seconds=10.0)
 
     clear_server_state(pid)
-    console.print(f"[green]Server stopped[/green] (PID {pid}).")
+    stopped["pid"] = pid
+    return stopped
+
+
+@daemon.command()
+def stop() -> None:
+    """Stop the running Ultron server daemon."""
+    console = Console(stderr=True)
+    stopped = stop_server()
+    if "frontend_pid" in stopped:
+        console.print(
+            f"[green]Frontend stopped[/green] (PID {stopped['frontend_pid']})."
+        )
+    if "pid" not in stopped:
+        console.print("[yellow]No running server found.[/yellow]")
+        sys.exit(0 if "frontend_pid" in stopped else 1)
+    console.print(f"[green]Server stopped[/green] (PID {stopped['pid']}).")
 
 
 @daemon.command()
