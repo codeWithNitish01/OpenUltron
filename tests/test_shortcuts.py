@@ -220,9 +220,7 @@ def test_main_reports_failure(monkeypatch, tmp_path, capsys):
 
 def test_launcher_shortcuts_flag_calls_shortcuts(monkeypatch):
     calls = []
-    monkeypatch.setattr(
-        shortcuts, "main", lambda argv=None: (calls.append(argv), 0)[1]
-    )
+    monkeypatch.setattr(shortcuts, "main", lambda argv=None: (calls.append(argv), 0)[1])
     assert launcher.main(["--shortcuts"]) == 0
     assert calls == [["--desktop", "--start-menu"]]
 

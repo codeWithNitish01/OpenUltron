@@ -153,9 +153,7 @@ def create_shortcut(
     )
     if proc.returncode != 0:
         detail = (proc.stderr or proc.stdout or "").strip()
-        raise RuntimeError(
-            f"Could not create shortcut {shortcut_path}: {detail[:200]}"
-        )
+        raise RuntimeError(f"Could not create shortcut {shortcut_path}: {detail[:200]}")
     return shortcut_path
 
 
@@ -216,9 +214,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"[INFO] Target: {paths['target']}")
         return 0
     try:
-        created = create_windows_shortcuts(
-            desktop=desktop, start_menu=start_menu
-        )
+        created = create_windows_shortcuts(desktop=desktop, start_menu=start_menu)
     except (RuntimeError, OSError) as exc:
         print(f"[X] Couldn't create shortcuts: {exc}")
         return 1
