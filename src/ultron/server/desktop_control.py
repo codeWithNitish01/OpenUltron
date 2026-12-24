@@ -882,7 +882,9 @@ def _locate(win: Any, target: str) -> tuple[int, int] | None:
     return hit.x, hit.y
 
 
-def _picture(win: Any) -> tuple[Any, tuple[int, int, int, int]] | None:
+def _picture(
+    win: Any, hide: bool = True
+) -> tuple[Any, tuple[int, int, int, int]] | None:
     """The window as it shows on any monitor, and where that is on the desktop."""
     from PIL import ImageGrab
 
@@ -903,14 +905,14 @@ def _picture(win: Any) -> tuple[Any, tuple[int, int, int, int]] | None:
     time.sleep(0.3)
     try:
         img = ImageGrab.grab(bbox=box, all_screens=True).convert("RGB")
-        return screen_privacy.cover(img, box[0], box[1]), box
+        return screen_privacy.cover(img, box[0], box[1]) if hide else img, box
     finally:
         CURSOR["hidden"] = False
 
 
-def _read(win: Any) -> tuple[list[list[list]] | None, int, int]:
+def _read(win: Any, hide: bool = True) -> tuple[list[list[list]] | None, int, int]:
     """The words written in the window (None: couldn't read), and its corner."""
-    shot = _picture(win)
+    shot = _picture(win, hide)
     if shot is None:
         return None, 0, 0
     img, box = shot
@@ -1241,7 +1243,9 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
                 return "A password field is on screen, so I won't type. Please type it yourself."
             if not any(e.type in _TEXT_BOXES for e in items):
                 # no text boxes to ask Windows about: read the labels instead
-                lines = _read(win)[0]
+                # the whole picture: a blacked-out one would hide the very label
+                # looked for. It is read on this PC and only says yes or no.
+                lines = _read(win, hide=False)[0]
                 if lines is None or screen_text.asks_for_secret(lines):
                     return (
                         "I can't rule out a password field in this window, so I won't "
