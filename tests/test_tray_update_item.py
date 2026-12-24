@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import sys
+import types
+
 import pytest
 
 fastapi = pytest.importorskip("fastapi")
@@ -146,13 +149,34 @@ def test_an_updater_that_cannot_start_says_so(monkeypatch):
     assert "could not start the update" in ultron_desktop.update()
 
 
-def test_the_tray_menu_has_the_update_item(monkeypatch):
-    from pystray import MenuItem as Item
+class _MenuItem:
+    """pystray's MenuItem, as far as the menu builder uses it: a label and an action."""
 
+    def __init__(self, text, action=None, **_kwargs):
+        self.text = text
+        self.action = action
+
+
+class _Menu:
+    SEPARATOR = _MenuItem("- - - -")
+
+    def __init__(self, *items):
+        self.items = list(items)
+
+
+def test_the_tray_menu_has_the_update_item(monkeypatch):
+    """pystray is not installed on every runner, and the menu is a pure function of
+    it, so the module is stubbed rather than the menu skipped: a skip here would let
+    the item disappear unnoticed."""
+    monkeypatch.setitem(
+        sys.modules,
+        "pystray",
+        types.SimpleNamespace(Menu=_Menu, MenuItem=_MenuItem),
+    )
     monkeypatch.setattr(ultron_desktop, "list_mics", lambda: [])
     app = object.__new__(ultron_desktop.UltronApp)
     app.s = dict(ultron_desktop._DEFAULTS)
-    labels = [i.text for i in app.menu().items if isinstance(i, Item)]
+    labels = [i.text for i in app.menu().items if isinstance(i, _MenuItem)]
     assert "Update Ultron" in labels
     assert labels.index("Update Ultron") < labels.index("Quit Ultron")
 
