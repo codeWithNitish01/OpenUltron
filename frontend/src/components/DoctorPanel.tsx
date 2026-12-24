@@ -169,8 +169,7 @@ export const DoctorPanel = (): ReactElement => {
     lines.push('-'.repeat(40));
     if (answer) lines.push(`Answer: ${answer}`);
     if (answerError) lines.push(`Error: ${answerError}`);
-    const blob = new Blob([lines.join('
-')], { type: 'text/plain' });
+    const blob = new Blob([lines.join('\r\n')], { type: 'text/plain' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
@@ -237,17 +236,18 @@ export const DoctorPanel = (): ReactElement => {
       )}
 
       <h3>Local model</h3>
-      <Tooltip text="Test local model pings the current local Ollama model with a fixed one-word probe. It does not change which model the HUD uses. Test Local (in Settings) queries the model the HUD is actually running on.">
-        <button
-          type="button"
-          className="jv-reset"
-          onClick={testLocal}
-          disabled={testing}
-          aria-label={testing ? 'Testing local model…' : 'Test local model'}
-        >
-          {testing ? 'Testing local model…' : 'Test local model'}
-        </button>
-      </Tooltip>
+      {/* A native title, as every other button here uses (ApprovalBell, VisionMode): there
+          is no shared Tooltip component — the one in AgentsPage is local to that page. */}
+      <button
+        type="button"
+        className="jv-reset"
+        onClick={testLocal}
+        disabled={testing}
+        title="Test local model pings the current local Ollama model with a fixed one-word probe. It does not change which model the HUD uses. Test Local (in Settings) queries the model the HUD is actually running on."
+        aria-label={testing ? 'Testing local model…' : 'Test local model'}
+      >
+        {testing ? 'Testing local model…' : 'Test local model'}
+      </button>
       {answer && (
         <p className="doctor-answer" role="status" aria-live="polite">
           Answer: {answer}
