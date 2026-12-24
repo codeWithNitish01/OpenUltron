@@ -85,8 +85,26 @@ def test_the_last_model_is_waited_for(ai):
     assert list(pm._stream([])) == ["done"]
 
 
-def test_when_every_model_fails_the_reason_is_worded_for_the_user(ai):
+def test_when_every_model_fails_the_reason_is_worded_for_the_user(ai, monkeypatch):
+    monkeypatch.delenv("ULTRON_PROVIDER", raising=False)
     ai.lines["own"] = [httpx.ReadTimeout("x")]
     ai.lines["brain"] = [httpx.ConnectError("refused")]
-    with pytest.raises(b._NoBrain, match="I can't reach my AI brain"):
+    ai.lines[b.LOCAL_MODEL] = [httpx.ConnectError("no local")]
+    with pytest.raises(b._NoBrain, match="I can't reach my AI brain") as excinfo:
         list(pm._stream([]))
+    # the raw failure stays out of what the user hears
+    assert "no local" not in str(excinfo.value)
+    assert "refused" not in str(excinfo.value)
+
+
+def test_cloud_failure_falls_back_to_the_local_model(ai, monkeypatch):
+    """Pilot answers with the local Ollama model when every cloud model fails."""
+    monkeypatch.setattr(b, "LOCAL_MODEL", "qwen3:4b")
+    ai.lines["own"] = [httpx.ReadTimeout("x")]
+    ai.lines["brain"] = [httpx.ConnectError("refused")]
+    ai.lines["qwen3:4b"] = [
+        json.dumps({"message": {"content": 'done "ok"'}, "done": True})
+    ]
+    assert list(pm._stream([])) == ['done "ok"']
+    assert ai.asked == ["own", "brain", "qwen3:4b"]
+    assert "Using local qwen3:4b" in pm.STATE["status"]
