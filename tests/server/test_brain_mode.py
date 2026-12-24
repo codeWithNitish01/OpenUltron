@@ -5,6 +5,8 @@ decide it — can a cloud answer, and is a local model installed — never from 
 that merely looks right in one setup.
 """
 
+import logging
+
 import httpx
 import pytest
 from fastapi import FastAPI
@@ -179,3 +181,68 @@ def test_a_microphone_problem_is_its_own_field(app, monkeypatch):
     body = _health(app, monkeypatch, omni=None, local=["q"], keys={}, mic="error")
 
     assert body["mic"]["status"] == "problem"
+
+
+# -- route transitions in the log ------------------------------------------------
+#
+# A mode that moves on its own is the hardest thing to see from a bug report: the user
+# set up cloud, they are silently on the local model, and nothing said so. Each switch
+# is written once, when it happens, at a level that shows in the console too.
+
+
+@pytest.fixture(autouse=True)
+def _fresh_route(monkeypatch, caplog):
+    monkeypatch.setattr(ultron_brain, "_ROUTE", {"mode": "", "why": ""})
+    # The module logger inherits the root's WARNING, and the cloud switch is an INFO
+    # line: without this the test would only ever see the warnings.
+    caplog.set_level(logging.INFO, logger=ultron_brain.__name__)
+
+
+def test_the_first_switch_into_the_cloud_is_worth_one_line(caplog):
+    ultron_brain._say_route("cloud")
+    ultron_brain._say_route("cloud")
+
+    lines = [r for r in caplog.records if "Brain route" in r.message]
+    assert len(lines) == 1
+    assert lines[0].levelname == "INFO"
+
+
+def test_leaving_the_cloud_is_a_warning_with_the_reason(caplog):
+    ultron_brain._say_route("cloud")
+    ultron_brain._say_route("local", "cloud failed (401); qwen3.5:2b without tools")
+    ultron_brain._say_route("local", "cloud failed (401); qwen3.5:2b without tools")
+
+    lines = [r for r in caplog.records if "Brain route" in r.message]
+    assert len(lines) == 2
+    assert lines[-1].levelname == "WARNING"
+    assert "401" in lines[-1].message and "local" in lines[-1].message
+
+
+def test_a_different_reason_is_a_different_line(caplog):
+    """Two different failures in a row are two different things to fix, so the second
+    one must not be swallowed as "still local"."""
+    ultron_brain._say_route("local", "cloud refused a moment ago")
+    ultron_brain._say_route("local", "cloud failed (429); qwen3.5:2b without tools")
+
+    lines = [r for r in caplog.records if "Brain route" in r.message]
+    assert len(lines) == 2
+    assert "429" in lines[-1].message
+
+
+def test_no_brain_at_all_says_so(caplog):
+    ultron_brain._say_route("none", "cloud failed (401) and qwen3.5:2b isn't pulled")
+
+    line = next(r for r in caplog.records if "Brain route" in r.message)
+    assert line.levelname == "WARNING"
+    assert "isn't pulled" in line.message
+
+
+def test_a_cloud_reply_that_then_falls_back_is_one_line_each_way(caplog):
+    ultron_brain._say_route("cloud")
+    ultron_brain._say_route("local", "cloud failed (502); qwen3.5:2b without tools")
+    ultron_brain._say_route("cloud")
+
+    lines = [r.message for r in caplog.records if "Brain route" in r.message]
+    assert len(lines) == 3
+    assert lines[0].startswith("Brain route: cloud")
+    assert lines[-1].startswith("Brain route: cloud")

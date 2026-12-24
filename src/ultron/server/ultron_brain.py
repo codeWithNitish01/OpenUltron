@@ -797,6 +797,30 @@ class _NoLocalModel(_NoBrain):
     """Ollama is running, but LOCAL_MODEL was never pulled."""
 
 
+# Which ear answered last, and why it changed. A mode that quietly moves — a dead key,
+# a refused gateway, a local model that was pulled yesterday and is gone today — is the
+# single hardest thing to see from a bug report, so the switch is written once, when it
+# happens, rather than re-said on every reply.
+_ROUTE: dict[str, str] = {"mode": "", "why": ""}
+
+
+def _say_route(mode: str, why: str = "") -> None:
+    """Record which brain answered, and log it only when that answer changed.
+
+    "cloud" is the normal state, so it goes in at INFO; the others mean the user is
+    getting something other than what they set up, so they go in at WARNING, where the
+    console as well as desktop.log will show them.
+    """
+    if _ROUTE["mode"] == mode and _ROUTE["why"] == why:
+        return
+    _ROUTE.update(mode=mode, why=why)
+    text = f"Brain route: {mode}" + (f" — {why}" if why else "")
+    if mode == "cloud":
+        logger.info(text)
+    else:
+        logger.warning(text)
+
+
 def _check_local(r: httpx.Response) -> None:
     """raise_for_status, but a missing model (Ollama's 404) says how to get it."""
     try:
@@ -859,6 +883,7 @@ def _chat(messages: list[dict[str, Any]], tools: bool) -> dict[str, Any]:
     global _OMNIROUTE_DOWN_UNTIL
     url, headers, model = _endpoint(CLOUD_MODEL)
     if _skip_dead_omniroute(url, headers):
+        _say_route("local", "cloud refused a moment ago; not asking it again yet")
         return _local(messages)
     body: dict[str, Any] = {
         "model": model,
@@ -879,6 +904,7 @@ def _chat(messages: list[dict[str, Any]], tools: bool) -> dict[str, Any]:
             _OMNIROUTE_DOWN_UNTIL = 0.0
         data = r.json()
         _BRAIN.update(model=data.get("model", ""), ms=int((time.time() - t) * 1000))
+        _say_route("cloud")
         return data["choices"][0]["message"]
     except Exception as exc:
         if (
@@ -887,9 +913,7 @@ def _chat(messages: list[dict[str, Any]], tools: bool) -> dict[str, Any]:
             and isinstance(exc, _UNREACHABLE)
         ):
             _OMNIROUTE_DOWN_UNTIL = time.monotonic() + 30.0
-        logger.warning(
-            "Cloud brain failed (%s); using local %s without tools", exc, LOCAL_MODEL
-        )
+        _say_route("local", f"cloud failed ({exc}); {LOCAL_MODEL} without tools")
         return _local(messages)
 
 
@@ -958,6 +982,7 @@ def _chat_stream(  # -> Generator[str, None, dict]
     global _OMNIROUTE_DOWN_UNTIL
     url, headers, model_id = _endpoint(model)
     if _skip_dead_omniroute(url, headers):
+        _say_route("local", "cloud refused a moment ago; not asking it again yet")
         return (yield from _local_stream(messages))
     body = {
         "model": model_id,
@@ -1003,6 +1028,7 @@ def _chat_stream(  # -> Generator[str, None, dict]
                 if chunk.get("model") == "keepalive":  # OmniRoute's wait-ping
                     continue
                 if not _BRAIN.get("t") or _BRAIN["t"] != t:  # first chunk
+                    _say_route("cloud")
                     _BRAIN.update(
                         t=t,
                         model=chunk.get("model", ""),
@@ -1034,7 +1060,7 @@ def _chat_stream(  # -> Generator[str, None, dict]
         if content or calls:
             raise
         if model != CLOUD_MODEL:
-            logger.warning("Brain %s failed (%s); using %s", model, exc, CLOUD_MODEL)
+            _say_route("cloud", f"{model} failed ({exc}); asking {CLOUD_MODEL}")
             return (
                 yield from _chat_stream(
                     _unsigned(messages), own_browser, CLOUD_MODEL, effort
@@ -1047,15 +1073,13 @@ def _chat_stream(  # -> Generator[str, None, dict]
         ):
             _OMNIROUTE_DOWN_UNTIL = time.monotonic() + 30.0
         if not local_down:
-            logger.warning(
-                "Cloud brain stream failed (%s); using local %s without tools",
-                exc,
-                LOCAL_MODEL,
-            )
+            _say_route("local", f"cloud failed ({exc}); {LOCAL_MODEL} without tools")
             try:
                 return (yield from _local_stream(messages))
             except _NoLocalModel:
-                logger.warning("Local %s isn't installed", LOCAL_MODEL)
+                _say_route(
+                    "none", f"cloud failed ({exc}) and {LOCAL_MODEL} isn't pulled"
+                )
                 # OmniRoute isn't running (an offline setup): the missing model is
                 # the problem to fix. Otherwise the cloud's own error says more.
                 if url == f"{OMNIROUTE}/v1/chat/completions" and isinstance(
@@ -1063,7 +1087,9 @@ def _chat_stream(  # -> Generator[str, None, dict]
                 ):
                     raise
             except (httpx.ConnectError, httpx.ConnectTimeout, httpx.HTTPStatusError):
-                logger.warning("Local %s isn't available", LOCAL_MODEL)
+                _say_route(
+                    "none", f"cloud failed ({exc}) and local {LOCAL_MODEL} is down"
+                )
         # Nothing answered. OmniRoute (with a key or not) retries by itself.
         busy = isinstance(exc, (httpx.ReadError, httpx.RemoteProtocolError)) or (
             isinstance(exc, httpx.HTTPStatusError)
