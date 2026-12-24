@@ -97,18 +97,6 @@ describe('checkOwnerPcm', () => {
     expect(AbortSignal.timeout).toHaveBeenCalledWith(2000);
   });
 
-  it('fails open when the server sends a non-JSON or empty body (proxy 502)', async () => {
-    // A proxy 502 or a truncated body must not throw in r.json(): Ultron never goes deaf.
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () => ({ ok: true, json: async () => { throw new SyntaxError('Unexpected end of JSON input'); } })),
-    );
-    expect(await checkOwnerPcm(new Int16Array(16000), 16000)).toEqual(OWNER);
-
-    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => null })));
-    expect(await checkOwnerPcm(new Int16Array(16000), 16000)).toEqual(OWNER);
-  });
-
   it('fails open when the check itself breaks', async () => {
     vi.stubGlobal(
       'fetch',

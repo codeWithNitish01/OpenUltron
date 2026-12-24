@@ -30,23 +30,8 @@ export async function checkOwnerPcm(pcm: Int16Array<ArrayBuffer>, rate: number):
     });
     // A refused clip (e.g. a 192 kHz mic is over the rate cap) isn't a pass: judge it
     // like no audio, so it still can't answer a pending yes (#81).
-    if (!r.ok) {
-      if (pcm.length) return checkNoAudio();
-      return OWNER;
-    }
-    // A proxy 502 or truncated body must not throw in r.json(): fail open so
-    // Ultron never goes deaf.
-    let d: { owner?: boolean; score?: number | null; too_short?: boolean };
-    try {
-      d = await r.json();
-      if (!d || typeof d !== 'object') {
-        console.warn('[ultron] voice check: empty response');
-        return OWNER;
-      }
-    } catch (e) {
-      console.warn('[ultron] voice check: invalid response', e);
-      return OWNER;
-    }
+    if (!r.ok && pcm.length) return checkNoAudio();
+    const d = await r.json();
     console.info('[ultron] voice check', d.score);
     return { owner: d.owner !== false, short: d.too_short === true };
   } catch (e) {

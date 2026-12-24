@@ -206,14 +206,16 @@ def test_hotwords_reach_the_model_only_when_set(monkeypatch):
 
 
 def test_faster_whisper_falls_back_to_cpu_when_gpu_load_fails():
-    """A CUDA device that fails to load (e.g. missing cublas64_12.dll) retries on CPU."""
+    """A CUDA device that fails to load (no cublas64_12.dll) retries on CPU."""
     mock_model = MagicMock()
     calls = []
 
     def fake_whisper(model_size, device=None, compute_type=None):
         calls.append((device, compute_type))
         if device != "cpu":
-            raise RuntimeError("Library cublas64_12.dll is not found or cannot be loaded")
+            raise RuntimeError(
+                "Library cublas64_12.dll is not found or cannot be loaded"
+            )
         return mock_model
 
     with patch("ultron.speech.faster_whisper.WhisperModel", side_effect=fake_whisper):
@@ -238,13 +240,54 @@ def test_faster_whisper_falls_back_to_cpu_when_transcribe_fails_on_gpu():
 
     with patch(
         "ultron.speech.faster_whisper.WhisperModel",
-        side_effect=lambda *a, **k: gpu_model if k.get("device") != "cpu" else cpu_model,
+        side_effect=lambda *a, **k: (
+            gpu_model if k.get("device") != "cpu" else cpu_model
+        ),
     ):
         backend = FasterWhisperBackend(model_size="base", device="cuda")
         result = backend.transcribe(b"fake audio bytes")
 
     assert result.text == "hello"
     assert backend._device == "cpu"
+
+
+def test_a_broken_clip_keeps_the_gpu():
+    """Only a CUDA error moves the session to the CPU.
+
+    A clip CTranslate2 cannot decode fails the same way on either device, so
+    falling back for it would leave a working graphics card unused until Ultron
+    restarts.
+    """
+    gpu_model = MagicMock()
+    gpu_model.transcribe.side_effect = RuntimeError(
+        "Failed to read audio file: Invalid data found when processing input"
+    )
+
+    with patch("ultron.speech.faster_whisper.WhisperModel", return_value=gpu_model):
+        backend = FasterWhisperBackend(model_size="base", device="cuda")
+        with pytest.raises(RuntimeError, match="Invalid data"):
+            backend.transcribe(b"fake audio bytes")
+
+    assert gpu_model.transcribe.call_count == 1
+    assert backend._device == "cuda"
+
+
+def test_a_gpu_transcribe_error_still_reports_if_the_cpu_retry_fails():
+    """The CPU retry's own error surfaces, not the CUDA one it replaced."""
+    gpu_model = MagicMock()
+    gpu_model.transcribe.side_effect = RuntimeError("CUDA failed with error 209")
+    cpu_model = MagicMock()
+    cpu_model.transcribe.side_effect = RuntimeError("CPU decode also failed")
+
+    with patch(
+        "ultron.speech.faster_whisper.WhisperModel",
+        side_effect=lambda *a, **k: (
+            gpu_model if k.get("device") != "cpu" else cpu_model
+        ),
+    ):
+        backend = FasterWhisperBackend(model_size="base", device="cuda")
+        with pytest.raises(RuntimeError, match="CPU decode also failed"):
+            backend.transcribe(b"fake audio bytes")
 
 
 def test_faster_whisper_does_not_retry_on_cpu_when_already_on_cpu():

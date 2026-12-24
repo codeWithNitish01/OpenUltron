@@ -22,6 +22,21 @@ except ImportError:
 
 logger = logging.getLogger(__name__)
 
+#: Words that identify a CUDA runtime problem in a CTranslate2 exception message.
+#: Only these move the session to the CPU: a clip that cannot be decoded fails
+#: the same way on either device, and retrying it on the CPU would leave a
+#: working GPU unused for the rest of the session.
+_CUDA_ERROR_MARKERS = ("cublas", "cudnn", "cuda")
+
+#: Device names that may resolve to a GPU, so a CUDA failure can still fall back.
+_GPU_DEVICES = ("auto", "cuda", "gpu")
+
+
+def _is_cuda_error(exc: BaseException) -> bool:
+    """Whether *exc* is about the CUDA runtime rather than the audio."""
+    message = str(exc).lower()
+    return any(marker in message for marker in _CUDA_ERROR_MARKERS)
+
 
 @SpeechRegistry.register("faster-whisper")
 class FasterWhisperBackend(SpeechBackend):
@@ -77,6 +92,10 @@ class FasterWhisperBackend(SpeechBackend):
         )
         return fallback
 
+    def _on_gpu(self) -> bool:
+        """Whether the configured device may resolve to a GPU."""
+        return self._device in _GPU_DEVICES
+
     def _load_model(self, device: str, compute_type: str) -> WhisperModel:
         return WhisperModel(
             self._model_size,
@@ -102,9 +121,10 @@ class FasterWhisperBackend(SpeechBackend):
             try:
                 self._model = self._load_model(self._device, compute_type)
             except Exception as exc:
-                if self._device in ("auto", "cuda", "gpu"):
+                if self._on_gpu() and _is_cuda_error(exc):
                     logger.warning(
-                        "Faster-Whisper could not start on device=%r (%s); falling back to CPU",
+                        "Faster-Whisper could not load on device=%r (%s); "
+                        "falling back to CPU",
                         self._device,
                         exc,
                     )
@@ -149,8 +169,10 @@ class FasterWhisperBackend(SpeechBackend):
                     segments_list = list(segments_iter)
                 except Exception as exc:
                     # CUDA libraries often fail at transcribe time, not load time
-                    # (e.g. "Library cublas64_12.dll is not found or cannot be loaded").
-                    if self._device not in ("auto", "cuda", "gpu"):
+                    # (e.g. "Library cublas64_12.dll is not found or cannot be
+                    # loaded"). An unreadable clip fails on any device, so it must
+                    # not cost the session its GPU.
+                    if not (self._on_gpu() and _is_cuda_error(exc)):
                         raise
                     logger.warning(
                         "Faster-Whisper failed on device=%r (%s); retrying on CPU",
