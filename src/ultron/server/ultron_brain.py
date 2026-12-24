@@ -1770,6 +1770,17 @@ _HEARD_FIXES = [
         re.compile(r"\b(?:sentinal|centinel|centennial|sentinel's)\b(?=\s+mode)", re.I),
         "sentinel",
     ),
+    # A spoken file name: the recognizer writes "config dot ts" or "config period ts",
+    # and no tool can act on either (#237).
+    (
+        re.compile(
+            r"\b([a-z_][\w-]*)\s+(?:dot|period|point)\s+"
+            r"(ts|tsx|js|jsx|py|json|md|txt|html|css|ya?ml|toml|cfg|ini|sh|rs|go|java|cs)"
+            r"\b",
+            re.I,
+        ),
+        r"\1.\2",
+    ),
 ]
 
 

@@ -80,9 +80,82 @@ def test_a_risky_click_waits_for_yes(monkeypatch):
 
 
 def test_websites_open_in_the_browser(monkeypatch):
-    calls, run_tool = _setup(monkeypatch, ['open "github.com"\n', 'done "Opened."'])
+    calls, run_tool = _setup(
+        monkeypatch,
+        ['open "github.com"\n', 'done "Opened."'],
+        {"desktop_click": "I couldn't find “github.com” in Edge."},  # not on the page
+    )
     list(p.run("t", "show me github", run_tool))
     assert ("open_website", {"url_or_search": "github.com"}) in calls
+
+
+def test_a_file_name_on_the_page_is_clicked_not_opened_as_a_site(monkeypatch):
+    # "go to config.ts" in a file list names what is on screen; a name with a dot is
+    # not proof of a web address (#237).
+    calls, run_tool = _setup(monkeypatch, [], {"desktop_click": "Clicked config.ts."})
+
+    assert list(p.run("t", "go to config.ts", run_tool)) == ["Clicked config.ts."]
+    assert calls == [("desktop_click", {"name": "config.ts", "app": ""})]
+
+
+def test_a_file_named_with_an_article_is_clicked_by_its_name(monkeypatch):
+    calls, run_tool = _setup(monkeypatch, [], {"desktop_click": "Clicked config.ts."})
+
+    list(p.run("t", "open the file config.ts", run_tool))
+    assert ("desktop_click", {"name": "config.ts", "app": ""}) in calls
+    assert not [c for c in calls if c[0] == "open_app"]
+
+    calls, run_tool = _setup(monkeypatch, [])  # "file" alone is part of an app's name
+    list(p.run("t", "open File Manager", run_tool))
+    assert calls == [("open_app", {"name": "File Manager"})]
+
+
+def test_a_site_is_still_opened_when_the_page_does_not_have_it(monkeypatch):
+    calls, run_tool = _setup(
+        monkeypatch,
+        [],
+        {"desktop_click": "I couldn't find “github.com” in Edge."},
+    )
+
+    list(p.run("t", "open github.com", run_tool))
+    assert ("open_website", {"url_or_search": "github.com"}) in calls
+
+
+def test_a_position_in_the_list_is_read_before_anything_is_opened(monkeypatch):
+    # "the 6th item in the list" is on the screen, not an app to launch (#237).
+    calls, run_tool = _setup(
+        monkeypatch,
+        ['click "config.ts"\n', 'done "Opened config.ts."'],
+        {"desktop_click": "Clicked config.ts."},
+    )
+
+    assert list(p.run("t", "go to the 6th item in the list", run_tool)) == [
+        "Opened config.ts."
+    ]
+    assert calls[0] == ("desktop_elements", {"app": ""})  # the screen, then the click
+    assert ("desktop_click", {"name": "config.ts", "app": "Calculator"}) in calls
+
+
+def test_a_risky_name_waits_for_yes_instead_of_opening_a_site(monkeypatch):
+    # The page does have it, and clicking it needs a yes: hold that, don't go to a site.
+    calls, run_tool = _setup(
+        monkeypatch,
+        [],
+        {"desktop_click": "Prepared but NOT done yet; the user must confirm."},
+    )
+    from ultron.server import ultron_brain
+
+    ultron_brain._DRAFTS["t"] = {
+        "kind": "pc",
+        "say": "I'm about to click “install.ts”.",
+    }
+    try:
+        said = list(p.run("t", "go to install.ts", run_tool))
+    finally:
+        ultron_brain._DRAFTS.pop("t", None)
+
+    assert said == ["I'm about to click “install.ts”."]
+    assert not [c for c in calls if c[0] == "open_website"]
 
 
 def test_moving_the_mouse_between_actions_stops(monkeypatch):

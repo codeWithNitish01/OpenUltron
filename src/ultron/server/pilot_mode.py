@@ -60,9 +60,10 @@ say "short reply"               tell the user something (one sentence)
 done "summary"                  the request is finished: one short sentence
 
 Rules: type numbers and text rather than clicking keys one by one. Only act on what is
-in the list or clearly on screen. Write every step you can
-do on this screen at once. After one that opens a new window or page, stop: you then
-get the new screen.
+in the list or clearly on screen. The list is in the order the items appear, top to
+bottom, so "the 6th item" is the sixth one in it, headings included. Write every step
+you can do on this screen at once. After one that opens a new window or page, stop: you
+then get the new screen.
 Never repeat a step that already worked. done is only accepted once you have seen the
 result on the screen: after acting, just stop, and you get the new screen to check.
 
@@ -352,6 +353,17 @@ def _lines(chunks):  # -> Iterator[str]
         yield held + buf
 
 
+def _page_item(conv: str, text: str, run_tool, said: str) -> str:  # noqa: ANN001
+    """Click what *text* names on the page in front; "" when the page doesn't have it
+    (an app to launch, a site to open). A click that needs the user's yes is held, and
+    the hold is reported like any other, so a risky name is never silently skipped."""
+    got = run_tool(conv, "desktop_click", {"name": text, "app": ""}, said)
+    if isinstance(got, str) and not got.startswith(("I couldn't", "I can't")):
+        # Clicked, or held for the user's yes: not a site to open either way.
+        return got
+    return ""
+
+
 def _do(  # noqa: ANN001
     conv: str, cmd: str, a: dict[str, Any], said: str, stop: _Stop, run_tool, app: str
 ) -> str:
@@ -360,9 +372,15 @@ def _do(  # noqa: ANN001
         time.sleep(a["ms"] / 1000)
         return f"waited {a['ms']} ms"
     if cmd == "open":
-        if _SITE.match(a["text"]):
-            return run_tool(conv, "open_website", {"url_or_search": a["text"]}, said)
-        return run_tool(conv, "open_app", {"name": a["text"]}, said)
+        name = _FILE_SAID.sub("", a["text"])
+        if _SITE.match(name):
+            # "go to config.ts" in a file list names what is on screen, and a name with
+            # a dot is not proof of a web address: click it there first, and the site
+            # only when the page in front doesn't have it (issue #237).
+            if got := _page_item(conv, name, run_tool, said):
+                return got
+            return run_tool(conv, "open_website", {"url_or_search": name}, said)
+        return run_tool(conv, "open_app", {"name": name}, said)
     if cmd == "click":
         args = {k: v for k, v in a.items() if v not in (None, "", False)}
         return run_tool(conv, "desktop_click", {**args, "app": app}, said)
@@ -387,6 +405,28 @@ _OPEN_FIRST = re.compile(
     re.I,
 )
 _NUMS = re.compile(r"\d[\d,.]*\d|\d")
+
+
+# "open the file config.ts": the article names nothing, so it is dropped before the
+# page is asked for it. Only before a name with a dot: "open File Manager" is an app
+# (#237).
+_FILE_SAID = re.compile(r"^(?:the\s+)?file\s+(?=\S*\.\w)", re.I)
+
+# "the 6th item in the list", "the last file": a position on the screen, not an app
+# or a site, so the open shortcut must not turn it into "launch '6th item'" (#237).
+_POSITION = re.compile(
+    r"\b(?:\d+(?:st|nd|rd|th)|first|second|third|fourth|fifth|sixth|seventh|eighth"
+    r"|ninth|tenth|last)\b",
+    re.I,
+)
+_IN_A_LIST = re.compile(
+    r"\b(?:items?|lines?|lists?|files?|links?|results?|entries)\b", re.I
+)
+
+
+def _in_a_list(text: str) -> bool:
+    """Does *text* name a position on the screen ("the 6th item in the list")?"""
+    return bool(_POSITION.search(text) and _IN_A_LIST.search(text))
 
 
 def _opened_name(text: str) -> str:
@@ -473,7 +513,10 @@ def run(conv: str, said: str, run_tool=None):  # noqa: ANN001, PLR0912, PLR0915 
                 pilot_cursor.start()
             except Exception:
                 logger.warning("Pilot cursor failed to start", exc_info=True)
-        if first := _OPEN_FIRST.match(said.strip()):  # no model for the open itself
+        first = _OPEN_FIRST.match(said.strip())
+        if first and _in_a_list(first[1]):  # a position on screen: read it first
+            first = None
+        if first:  # no model for the open itself
             _status(f'open "{first[1]}"')
             STATE["step"] = 1
             _cursor(state="flying", verb="open", label=first[1][:40], step=1)
