@@ -114,8 +114,10 @@ describe('redaction of real provider keys', () => {
   }
 
   it('redacts a key inside JSON, where a quote follows the name', () => {
-    const out = redactSecrets('{"api_key": "sk-live-not-a-real-value", "model": "ultron-free"}');
-    expect(out).not.toContain('sk-live-not-a-real-value');
+    // No provider prefix in the value: the quote after `api_key` is the only thing
+    // the name-based rule would stop at, so this fails if the JSON rule is missing.
+    const out = redactSecrets('{"api_key": "plainmadeupvalue123", "model": "ultron-free"}');
+    expect(out).not.toContain('plainmadeupvalue123');
     expect(out).toContain('"model": "ultron-free"'); // the rest of the JSON survives
   });
 
