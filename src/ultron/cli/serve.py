@@ -152,6 +152,56 @@ def _safe_list_models(engine: object) -> list[str]:
         return []
 
 
+def _resolve_local_only_model(
+    requested_model: str | None,
+    *,
+    config: object,
+    engine_name: str,
+    engine: object,
+    all_models: dict[str, list[str]],
+) -> str:
+    """Resolve a local-only model request to an actually installed model.
+
+    Order of preference:
+      1. *requested_model* when it is available on a local engine;
+      2. ``OMNIROUTE_LOCAL_FALLBACK`` (or ``ULTRON_VISION_MODEL``) when installed;
+      3. the first model of the local ``ollama`` engine (or the engine itself);
+      4. the first model of any non-cloud engine;
+      5. ``""`` (nothing local exists — the caller prints its error).
+    Never returns a cloud-catalog model.
+    """
+    import os
+
+    available: list[str] = []
+    for key, models in all_models.items():
+        if key != "cloud":
+            available.extend(models)
+    available.extend(_safe_list_models(engine))
+    available = _unique_model_ids(available)
+
+    def _local_models() -> list[str]:
+        ids: list[str] = []
+        for key in ("ollama",):
+            ids.extend(all_models.get(key, []))
+        engine_id = getattr(engine, "engine_id", "")
+        if engine_id == "ollama":
+            ids.extend(_safe_list_models(engine))
+        return _unique_model_ids(ids)
+
+    local = _local_models()
+    if not local:
+        # Fall back to any non-cloud model (e.g. a local vllm/llamacpp server).
+        local = available
+
+    if requested_model and requested_model in local:
+        return requested_model
+    for env_key in ("OMNIROUTE_LOCAL_FALLBACK", "ULTRON_VISION_MODEL"):
+        cand = os.environ.get(env_key, "").strip()
+        if cand and cand in local:
+            return cand
+    return local[0] if local else ""
+
+
 def _resolve_server_model(
     requested_model: str | None,
     *,
@@ -165,8 +215,8 @@ def _resolve_server_model(
     CLI ``--model`` remains authoritative. For config-driven startup, prefer the
     configured server/default model only when the active engine can actually
     serve it; otherwise use ``intelligence.fallback_model`` or the first
-    reachable model. This prevents MLX-preferred configs from hiding a healthy
-    Ollama fallback behind an empty/incorrect model map.
+    reachable model, and finally a local-only resolution (installed Ollama
+    models) so a saved cloud model id never strands a local-only install.
     """
     if requested_model:
         return requested_model
@@ -181,10 +231,19 @@ def _resolve_server_model(
     )
 
     for candidate in candidates:
-        if candidate and (not available or candidate in available):
+        if candidate and candidate in available:
             return candidate
 
-    return available[0] if available else ""
+    if available:
+        return available[0]
+
+    return _resolve_local_only_model(
+        None,
+        config=config,
+        engine_name=engine_name,
+        engine=engine,
+        all_models=all_models,
+    )
 
 
 def _load_cloud_env() -> None:

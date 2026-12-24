@@ -102,7 +102,41 @@ def _endpoint(model: str) -> tuple[str, dict[str, str], str]:
 
 
 LOCAL_URL = ollama_host()
-LOCAL_MODEL = os.environ.get("OMNIROUTE_LOCAL_FALLBACK", "qwen3.5:2b")
+
+
+
+def _installed_ollama_models() -> list[str]:
+    """Model names currently installed in the local Ollama ([] when unreachable)."""
+    try:
+        r = httpx.get(
+            f"{LOCAL_URL}/api/tags",
+            timeout=httpx.Timeout(2.0, connect=1.0),
+        )
+        r.raise_for_status()
+        return [
+            m.get("name", "") for m in r.json().get("models", []) if m.get("name")
+        ]
+    except Exception:
+        return []
+
+
+def _pick_local_model(preferred: str) -> str:
+    """Pick an installed Ollama model: *preferred* or OMNIROUTE_LOCAL_FALLBACK
+    if installed, else the first installed one, else *preferred* (so the error
+    names a real model when Ollama is down)."""
+    preferred = (preferred or "").strip()
+    installed = _installed_ollama_models()
+    if not installed:
+        return preferred or "qwen3.5:2b"
+    for cand in (preferred, os.environ.get("OMNIROUTE_LOCAL_FALLBACK", "").strip()):
+        if cand and cand in installed:
+            return cand
+    return installed[0]
+
+
+LOCAL_MODEL = _pick_local_model(
+    os.environ.get("OMNIROUTE_LOCAL_FALLBACK", "").strip()
+)
 
 # The yes and no words come from the language packs (src/ultron/languages).
 _YES = re.compile(
@@ -755,14 +789,68 @@ _STARTED = time.time()
 _OMNIROUTE_DOWN_UNTIL = 0.0
 
 
-def _local_payload(messages: list[dict[str, Any]], *, stream: bool) -> dict[str, Any]:
-    return {
+def _local_messages(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Messages for Ollama's native /api/chat, which wants tool messages shaped its
+    own way: assistant tool calls with arguments as an object (not a JSON string)
+    and tool results carrying ``tool_name`` (not the OpenAI ``tool_call_id``)."""
+    out: list[dict[str, Any]] = []
+    call_names: dict[str, str] = {}  # tool_call id -> tool name, from the assistant
+    last_tool = ""
+    for m in messages:
+        role = m.get("role")
+        if role == "tool":
+            item: dict[str, Any] = {
+                "role": "tool",
+                "content": m.get("content") or "",
+            }
+            name = (
+                call_names.get(str(m.get("tool_call_id") or ""))
+                or m.get("tool_name")
+                or last_tool
+            )
+            if name:
+                item["tool_name"] = name
+            out.append(item)
+            continue
+        calls = m.get("tool_calls") or []
+        if role == "assistant" and calls:
+            native = []
+            for c in calls:
+                fn = c.get("function") or {}
+                name = fn.get("name") or ""
+                raw_args = fn.get("arguments")
+                if isinstance(raw_args, str):
+                    try:
+                        args = json.loads(raw_args or "{}")
+                    except json.JSONDecodeError:
+                        args = {}
+                else:
+                    args = raw_args or {}
+                native.append({"function": {"name": name, "arguments": args}})
+                if c.get("id"):
+                    call_names[str(c["id"])] = name
+                last_tool = name or last_tool
+            out.append(
+                {
+                    "role": "assistant",
+                    "content": m.get("content") or "",
+                    "tool_calls": native,
+                }
+            )
+            continue
+        out.append({"role": role, "content": m.get("content") or ""})
+    return out
+
+
+def _local_payload(
+    messages: list[dict[str, Any]],
+    *,
+    stream: bool,
+    tools: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    payload: dict[str, Any] = {
         "model": LOCAL_MODEL,
-        "messages": [
-            {"role": m["role"], "content": m.get("content") or ""}
-            for m in messages
-            if m.get("role") != "tool"
-        ],
+        "messages": _local_messages(messages),
         "stream": stream,
         # Qwen3.5 spends 20-30s thinking silently on CPU unless think=False;
         # native /api/chat also honors num_ctx and num_predict.
@@ -774,6 +862,9 @@ def _local_payload(messages: list[dict[str, Any]], *, stream: bool) -> dict[str,
             "num_predict": _int_env("ULTRON_LOCAL_MAX_TOKENS", 300),
         },
     }
+    if tools:
+        payload["tools"] = tools
+    return payload
 
 
 # Nothing is listening. Windows takes about 2.3 s to refuse a closed local port, longer
@@ -833,27 +924,70 @@ def _check_local(r: httpx.Response) -> None:
         ) from exc
 
 
-def _local(messages: list[dict[str, Any]]) -> dict[str, Any]:
+def _native_tool_calls(raw: Any) -> list[dict[str, Any]]:
+    """Ollama's tool_calls ({function: {name, arguments: {...}}}) -> the OpenAI shape
+    the rest of Ultron uses ({id, type, function: {name, arguments: "<json>"}})."""
+    out: list[dict[str, Any]] = []
+    used: set[str] = set()
+    for i, call in enumerate(raw or []):
+        if not isinstance(call, dict):
+            continue
+        fn = call.get("function") or {}
+        args = fn.get("arguments")
+        if not isinstance(args, str):
+            args = json.dumps(args or {}, ensure_ascii=False)
+        call_id = str(call.get("id") or "")
+        if not call_id or call_id in used:
+            call_id = f"call_local_{i}"
+            while call_id in used:
+                call_id += "_"
+        used.add(call_id)
+        out.append(
+            {
+                "id": call_id,
+                "type": "function",
+                "function": {"name": fn.get("name") or "", "arguments": args},
+            }
+        )
+    return out
+
+
+def _local(
+    messages: list[dict[str, Any]],
+    tools: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
     t = time.time()
     r = httpx.post(
         f"{LOCAL_URL}/api/chat",
-        json=_local_payload(messages, stream=False),
+        json=_local_payload(messages, stream=False, tools=tools),
         timeout=httpx.Timeout(120, connect=2.0),
     )
     _check_local(r)
     _BRAIN.update(model=LOCAL_MODEL, ms=int((time.time() - t) * 1000))
-    content = (r.json().get("message") or {}).get("content") or ""
+    message = r.json().get("message") or {}
+    content = message.get("content") or ""
+    calls = _native_tool_calls(message.get("tool_calls"))
+    if calls:
+        return {"role": "assistant", "content": content, "tool_calls": calls}
     return {"role": "assistant", "content": content}
 
 
-def _local_stream(messages: list[dict[str, Any]]):
-    """Stream tokens from Ollama's native /api/chat so speech starts fast."""
+def _local_stream(
+    messages: list[dict[str, Any]],
+    tools: list[dict[str, Any]] | None = None,
+):
+    """Stream tokens from Ollama's native /api/chat so speech starts fast.
+
+    Tool calls arrive in the final chunk as Ollama's ``message.tool_calls`` and are
+    returned (in the OpenAI shape) in the generator's return value, like _chat_stream.
+    """
     content, t = "", time.time()
     marked = False
+    raw_calls: list[dict[str, Any]] = []
     with httpx.stream(
         "POST",
         f"{LOCAL_URL}/api/chat",
-        json=_local_payload(messages, stream=True),
+        json=_local_payload(messages, stream=True, tools=tools),
         timeout=httpx.Timeout(120, connect=2.0, read=60),
     ) as r:
         _check_local(r)
@@ -864,27 +998,38 @@ def _local_stream(messages: list[dict[str, Any]]):
                 chunk = json.loads(line)
             except json.JSONDecodeError:
                 continue
-            delta = (chunk.get("message") or {}).get("content") or ""
+            message = chunk.get("message") or {}
+            delta = message.get("content") or ""
             if delta:
                 if not marked:
                     _BRAIN.update(model=LOCAL_MODEL, ms=int((time.time() - t) * 1000))
                     marked = True
                 content += delta
                 yield delta
+            if message.get("tool_calls"):
+                raw_calls.extend(message["tool_calls"])
             if chunk.get("done"):
                 break
     if not marked:
         _BRAIN.update(model=LOCAL_MODEL, ms=int((time.time() - t) * 1000))
+    calls = _native_tool_calls(raw_calls)
+    if calls:
+        return {"role": "assistant", "content": content, "tool_calls": calls}
     return {"role": "assistant", "content": content}
 
 
-def _chat(messages: list[dict[str, Any]], tools: bool) -> dict[str, Any]:
+def _chat(
+    messages: list[dict[str, Any]], tools: bool, *, local_only: bool = False
+) -> dict[str, Any]:
     """One non-streamed completion: cloud combo first, local model as backup."""
     global _OMNIROUTE_DOWN_UNTIL
     url, headers, model = _endpoint(CLOUD_MODEL)
+    local_tools = _tools() if tools else None
+    if local_only:
+        return _local(messages, local_tools)
     if _skip_dead_omniroute(url, headers):
         _say_route("local", "cloud refused a moment ago; not asking it again yet")
-        return _local(messages)
+        return _local(messages, local_tools)
     body: dict[str, Any] = {
         "model": model,
         "messages": _signed(url, _unsigned(messages)),
@@ -914,7 +1059,7 @@ def _chat(messages: list[dict[str, Any]], tools: bool) -> dict[str, Any]:
         ):
             _OMNIROUTE_DOWN_UNTIL = time.monotonic() + 30.0
         _say_route("local", f"cloud failed ({exc}); {LOCAL_MODEL} without tools")
-        return _local(messages)
+        return _local(messages, local_tools)
 
 
 # Gemini 3 answers 400 when a tool call comes back without the signature it was sent
@@ -999,16 +1144,38 @@ def _chat_stream(  # -> Generator[str, None, dict]
     effort: str | None = None,
     waits: tuple[int, ...] = (1, 2),
     local_down: bool = False,
+    local_only: bool = False,
 ):
     """Streamed completion with tools: yields text deltas, returns the full
     message (content + tool_calls). The combo, then the local model, if it fails first.
     A busy provider is asked again, after each of `waits` seconds, only when neither
-    answers: silence is worse than a backup model."""
+    answers: silence is worse than a backup model.
+
+    With *local_only* True the local Ollama model (with tools) is used directly."""
     global _OMNIROUTE_DOWN_UNTIL
     url, headers, model_id = _endpoint(model)
+    local_tools = _tools(own_browser)
+    if local_only:
+        local_gen = _local_stream(messages, local_tools)
+        began = False
+        try:
+            while True:
+                try:
+                    piece = next(local_gen)
+                except StopIteration as done:
+                    return done.value
+                began = True
+                yield piece
+        except (httpx.ConnectError, httpx.ConnectTimeout, httpx.HTTPStatusError) as exc:
+            if began:
+                raise
+            raise _NoBrain(
+                f"Can't reach the local model {LOCAL_MODEL} at {LOCAL_URL} ({exc}). "
+                "Start Ollama (https://ollama.com/download) or run: ultron doctor --try."
+            ) from exc
     if _skip_dead_omniroute(url, headers):
         _say_route("local", "cloud refused a moment ago; not asking it again yet")
-        return (yield from _local_stream(messages))
+        return (yield from _local_stream(messages, local_tools))
     body = {
         "model": model_id,
         "messages": _signed(url, messages),
@@ -1100,7 +1267,7 @@ def _chat_stream(  # -> Generator[str, None, dict]
         if not local_down:
             _say_route("local", f"cloud failed ({exc}); {LOCAL_MODEL} without tools")
             try:
-                return (yield from _local_stream(messages))
+                return (yield from _local_stream(messages, local_tools))
             except _NoLocalModel:
                 _say_route(
                     "none", f"cloud failed ({exc}) and {LOCAL_MODEL} isn't pulled"
@@ -2050,20 +2217,27 @@ def hud_listening() -> bool:
     return time.time() - assistant_tools._HUD_LISTENING["at"] < HUD_LISTENING_S
 
 
-def reply_stream(conv: str, messages: list[dict[str, Any]]):
+def reply_stream(
+    conv: str, messages: list[dict[str, Any]], *, local_only: bool = False
+):
     """Answer the conversation, yielding text as it is generated."""
-    for item in reply_events(conv, messages):
+    for item in reply_events(conv, messages, local_only=local_only):
         if isinstance(item, str):
             yield item
 
 
-def reply_events(conv: str, messages: list[dict[str, Any]]):
+def reply_events(
+    conv: str, messages: list[dict[str, Any]], *, local_only: bool = False
+):
     """Like reply_stream, but also yields small status dicts for the HUD orb.
 
     Text comes as str. Status comes as dicts:
     {"type": "effort", "level": "easy" | "normal" | "hard", "round": n} as the
     work grows (no tools = easy, 1-2 tool rounds = normal, 3+ = hard), and
     {"type": "tool", "name": ..., "phase": "start" | "end"} around each tool.
+
+    With *local_only* True every model call goes to the local Ollama model (with
+    tools), instead of the cloud brain.
     """
     messages = [
         {**m, "content": _fix_heard(m["content"])}
@@ -2206,7 +2380,10 @@ def reply_events(conv: str, messages: list[dict[str, Any]]):
     ):  # bounded tool rounds (the model often does one click per round)
         gen = _without_thinking(  # before the "<" hold-back below, or it eats the reply
             _chat_stream(
-                convo, own_browser, effort="low" if page_task and rounds == 0 else None
+                convo,
+                own_browser,
+                effort="low" if page_task and rounds == 0 else None,
+                local_only=local_only,
             )
         )
         buf, live, muted = "", False, False
@@ -2360,7 +2537,7 @@ def reply_events(conv: str, messages: list[dict[str, Any]]):
         if conv in _FINAL:
             yield (" " if shown else "") + _FINAL.pop(conv)
             return
-    msg = _chat(convo, tools=False)
+    msg = _chat(convo, tools=False, local_only=local_only)
     # Out of rounds: never show raw "<tool_call>" text to the user.
     text = re.sub(
         r"<tool_call>.*?(</tool_call>|$)", "", msg.get("content") or "", flags=re.S
@@ -2388,6 +2565,8 @@ class _ReplyRequest(BaseModel):
     image: str | None = Field(None, max_length=3_000_000)
     # Heard rather than typed: answering a pending action then needs a voice match.
     spoken: bool = False
+    # Use only the local Ollama model (with tools), as the HUD's "Local only" choice.
+    local_only: bool = False
 
 
 # A status frame in the reply stream: ASCII record separator, one JSON line.
@@ -2513,7 +2692,9 @@ def ultron_reply_stream(req: _ReplyRequest, request: Request) -> StreamingRespon
                     yield event_frame({"type": "tool", "name": "look", "phase": "end"})
                 logger.info("Vision mode saw: %s", seen[:160])
                 messages = vision_mode.with_view(messages, seen)
-            for item in reply_events(req.conversation_id, messages):
+            for item in reply_events(
+                req.conversation_id, messages, local_only=req.local_only
+            ):
                 if isinstance(item, str):
                     said += item
                     if re.search(r"[.!?।]\s*$", said):

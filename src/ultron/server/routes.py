@@ -161,6 +161,20 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
     engine = request.app.state.engine
     agent = getattr(request.app.state, "agent", None)
     model = request_body.model
+    # "local" (and any model the engine doesn't know) resolves to an installed
+    # local Ollama model when one is reachable, instead of failing with
+    # "Model '...' not found in any engine".
+    known = model != "local" and await asyncio.to_thread(_engine_knows_model, engine, model)
+    if not known:
+        local_id = await asyncio.to_thread(
+            _resolve_local_model, engine, model if model != "local" else ""
+        )
+        if local_id:
+            logging.getLogger("ultron.server").info(
+                "Resolved model %r to local model %r", model, local_id
+            )
+            model = local_id
+            request_body.model = local_id
     use_server_agent = (
         agent is not None
         and not request_body.tools
@@ -426,6 +440,70 @@ def _remember_exchange(
         bus=bus,
         source=source,
     )
+
+
+def _engine_knows_model(engine: Any, model: str) -> bool:
+    """Whether *engine* (or a wrapped engine) lists *model* right now."""
+    try:
+        return model in engine.list_models()
+    except Exception:
+        return False
+
+
+def _installed_ollama_models(engine: Any) -> list[str]:
+    """Ollama model names known to *engine*: the ollama entry in a MultiEngine, or
+    the engine itself when it is an OllamaEngine; never cloud models."""
+    from ultron.engine.multi import MultiEngine
+    from ultron.security.guardrails import GuardrailsEngine
+    from ultron.telemetry.instrumented_engine import InstrumentedEngine
+
+    current = engine
+    while current is not None:
+        if isinstance(current, InstrumentedEngine):
+            current = current._inner
+            continue
+        if isinstance(current, GuardrailsEngine):
+            current = current._engine
+            continue
+        if isinstance(current, MultiEngine):
+            out: list[str] = []
+            for key, eng in current._engines:
+                if key == "cloud" or getattr(eng, "is_cloud", False):
+                    continue
+                if key == "ollama" or getattr(eng, "engine_id", "") == "ollama":
+                    try:
+                        out.extend(eng.list_models())
+                    except Exception:
+                        pass
+            return out
+        break
+    if getattr(current, "engine_id", "") == "ollama":
+        try:
+            return list(current.list_models())
+        except Exception:
+            return []
+    return []
+
+
+def _resolve_local_model(engine: Any, requested: str = "") -> str:
+    """Pick an installed local model id to serve a local-only request.
+
+    Order: *requested* if it is installed; OMNIROUTE_LOCAL_FALLBACK if installed;
+    else the first installed Ollama model. Returns "" when no local model exists.
+    """
+    import os
+
+    installed = _installed_ollama_models(engine)
+    if not installed:
+        return ""
+    requested = (requested or "").strip()
+    if requested and requested in installed:
+        return requested
+    for env_key in ("OMNIROUTE_LOCAL_FALLBACK", "ULTRON_VISION_MODEL"):
+        cand = os.environ.get(env_key, "").strip()
+        if cand and cand in installed:
+            return cand
+    return installed[0]
 
 
 def _engine_key_for_model(engine: Any, model: str) -> str | None:

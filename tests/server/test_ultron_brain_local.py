@@ -38,7 +38,7 @@ def _exhaust(gen) -> tuple[list[str], dict[str, Any]]:
             return chunks, stop.value
 
 
-def test_local_payload_disables_thinking_sets_cpu_bounds_and_strips_tools(
+def test_local_payload_disables_thinking_sets_cpu_bounds_and_passes_tools(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.delenv("ULTRON_NUM_CTX", raising=False)
@@ -54,15 +54,24 @@ def test_local_payload_disables_thinking_sets_cpu_bounds_and_strips_tools(
         {"role": "tool", "content": '{"ok": true}'},
         {"role": "user", "content": "hi"},
     ]
-    payload = b._local_payload(messages, stream=True)
+    tools = [{"type": "function", "function": {"name": "status", "parameters": {}}}]
+    payload = b._local_payload(messages, stream=True, tools=tools)
 
     assert payload["model"] == b.LOCAL_MODEL
     assert payload["stream"] is True
     assert payload["think"] is False
     assert payload["options"] == {"num_ctx": 8192, "num_predict": 300}
+    assert payload["tools"] == tools
     assert payload["messages"] == [
         {"role": "system", "content": "Be concise."},
-        {"role": "assistant", "content": "Checking status."},
+        {
+            "role": "assistant",
+            "content": "Checking status.",
+            "tool_calls": [
+                {"function": {"name": "status", "arguments": {}}}
+            ],
+        },
+        {"role": "tool", "content": '{"ok": true}', "tool_name": "status"},
         {"role": "user", "content": "hi"},
     ]
 

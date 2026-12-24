@@ -48,7 +48,35 @@ logger = logging.getLogger(__name__)
 logging.getLogger("httpx").setLevel(logging.WARNING)
 
 LOCAL_URL = ollama_host()
-VISION_MODEL = os.environ.get("ULTRON_VISION_MODEL", "qwen3.5:2b")
+
+
+def _pick_vision_model() -> str:
+    """The vision model: ULTRON_VISION_MODEL if installed in Ollama, else an
+    installed model, else the configured value (never a missing hardcoded id
+    when Ollama answers)."""
+    preferred = os.environ.get("ULTRON_VISION_MODEL", "").strip()
+    try:
+        r = httpx.get(
+            f"{LOCAL_URL}/api/tags",
+            timeout=httpx.Timeout(2.0, connect=1.0),
+        )
+        r.raise_for_status()
+        installed = [
+            m.get("name", "") for m in r.json().get("models", []) if m.get("name")
+        ]
+    except Exception:
+        installed = []
+    if installed:
+        if preferred and preferred in installed:
+            return preferred
+        env_fallback = os.environ.get("OMNIROUTE_LOCAL_FALLBACK", "").strip()
+        if env_fallback and env_fallback in installed:
+            return env_fallback
+        return installed[0]
+    return preferred or "qwen3.5:2b"
+
+
+VISION_MODEL = _pick_vision_model()
 # Loading the model takes ~17-50 s; kept loaded it answers in ~5 s. It holds
 # ~2.7 GB of the GPU's 4 GB while loaded. ponytail: "-1" (always loaded) by
 # default; set ULTRON_VISION_KEEP=30m to free the GPU for games after 30 idle minutes.
