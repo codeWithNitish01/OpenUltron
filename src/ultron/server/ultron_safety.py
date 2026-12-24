@@ -64,18 +64,63 @@ def _luhn(digits: str) -> bool:
     return total % 10 == 0
 
 
-# Words that make a key name (env var, env-file line, JSON field, query param) secret.
-_SECRET_WORDS = (
-    "KEY",
-    "TOKEN",
-    "PASSWORD",
-    "PASSWD",
-    "SECRET",
-    "COOKIE",
-    "SESSION",
-    "AUTH",
+# A name part (env var, env-file line, JSON field, query param) that makes its value
+# secret. These are matched as whole parts, never as substrings: "monkey", "author",
+# "keyboard" and "primary_key" contain KEY, AUTH or KEY but name no secret.
+_STRONG_PARTS = frozenset(
+    {
+        "PASSWORD",
+        "PASSWD",
+        "PASSPHRASE",
+        "PASSCODE",
+        "SECRET",
+        "SECRETS",
+        "TOKEN",
+        "CREDENTIAL",
+        "CREDENTIALS",
+        "AUTHORIZATION",
+        "BEARER",
+        "ICS",  # a calendar's private address
+        "APIKEY",
+    }
 )
-_SECRET_WORDS_ENV = ("KEY", "TOKEN", "PASSWORD", "SECRET", "_ICS")
+# "KEY" alone is too weak (primary_key, sort_key); with one of these in front it is
+# not (API_KEY, SECRET_KEY, ACCESS_KEY).
+_KEY_QUALIFIERS = frozenset(
+    {
+        "API",
+        "SECRET",
+        "PRIVATE",
+        "ACCESS",
+        "CLIENT",
+        "SIGNING",
+        "ENCRYPTION",
+        "MASTER",
+        "AUTH",
+        "ACCOUNT",
+    }
+)
+_NAME_SPLIT = re.compile(r"[^A-Za-z0-9]+|(?<=[a-z])(?=[A-Z])")
+
+
+def _name_parts(name: str) -> list[str]:
+    """OPENAI_API_KEY -> [OPENAI, API, KEY]; connect.sid -> [CONNECT, SID]."""
+    return [p.upper() for p in _NAME_SPLIT.split(name or "") if p]
+
+
+def _name_is_secret(name: str) -> bool:
+    """Whether *name* names a secret, by whole parts only."""
+    parts = _name_parts(name)
+    if any(p in _STRONG_PARTS for p in parts):
+        return True
+    for i, part in enumerate(parts):
+        if part == "KEY" and i and parts[i - 1] in _KEY_QUALIFIERS:
+            return True
+        if part in ("ID", "COOKIE", "SESSION") and i and parts[i - 1] == "SESSION":
+            return True  # SESSION_ID, SESSION_COOKIE
+    return False
+
+
 # JSON / env-file / query names that are secret when their value looks like one.
 _JSON_SECRET = re.compile(
     r"(?i)(\"[A-Za-z0-9_.-]*(?:api[_-]?key|access[_-]?token|refresh[_-]?token|"
@@ -83,20 +128,38 @@ _JSON_SECRET = re.compile(
     r"session[_-]?token|secret|password|passwd|cookie|set-cookie|bearer|token|"
     r"authorization)\"\s*:\s*\")((?:\\.|[^\"\\]){4,})(\")"
 )
-# KEY=value lines (env files, logs): any key that names a secret.
-_ENV_LINE = re.compile(
-    r"(?im)^([ \t]*(?:export[ \t]+)?[A-Za-z0-9_.-]*"
-    r"(?:KEY|TOKEN|PASSWORD|PASSWD|SECRET|COOKIE|SESSION|AUTH)[A-Za-z0-9_.-]*[ \t]*=)"
-    r"([^\r\n]*)"
-)
+# KEY=value lines (env files, logs). Parsed, not matched: the pattern that did this
+# had an open-ended ``[A-Za-z0-9_.-]*`` on both sides of the word, so a line of
+# "KEYa" repeated made it try every split (a 40 KB line took 7.4 s, 4x per doubling).
+_ENV_LINE = re.compile(r"^([ \t]*(?:export[ \t]+)?)([A-Za-z0-9_.-]+)([ \t]*=)(.*)$")
 # Cookie / Set-Cookie headers and common session cookie pairs.
 _COOKIE_HEADER = re.compile(r"(?im)^([ \t]*(?:set-)?cookie[ \t]*:[ \t]*).*$")
+# Session cookie pairs outside a Cookie: header. The names stay (xs and sid are real
+# Google cookies and a test pins xs=abc123def456), but the value must look like a
+# cookie, not a number or a literal: "s = 5" and "xs = [1,2,3]" keep their values.
 _COOKIE_PAIR = re.compile(
     r"(?i)\b(sessionid|session_id|sid|hsid|ssid|apisid|sapisid|__secure-[a-z0-9_-]+|"
     r"xs|s|nid|launch_token|connect\.sid|csrf_token|csrftoken|_gh_sess|"
     r"__requestverificationtoken)(\s*=\s*)([^;&\s\"']+)"
 )
-# "Bearer <anything>" (any length >= 8) and Authorization headers.
+_COOKIE_TOKEN = re.compile(r"^[A-Za-z0-9._~+/=-]+$")
+
+
+def _is_cookie_value(value: str) -> bool:
+    """A cookie's value is a token with letters and digits, or long and opaque.
+
+    "5", "-1", "[1,2,3]" and "US" are values of variables, not of cookies; without
+    this, "s = 5" and "xs = [1,2,3]" lost their values to a short cookie name.
+    """
+    if not _COOKIE_TOKEN.match(value):
+        return False
+    has_digit = any(ch.isdigit() for ch in value)
+    has_alpha = any(ch.isalpha() for ch in value)
+    return (has_digit and has_alpha) or len(value) >= 16
+
+
+# "Bearer <token>" and Authorization headers. "bearer certificates are bonds" must
+# stay readable, so the value has to look like a credential, not just be long.
 _BEARER = re.compile(r"(?i)\b(bearer[ \t]+)([A-Za-z0-9._~+/=-]{8,})")
 _AUTH_HEADER = re.compile(r"(?im)^([ \t]*authorization[ \t]*:[ \t]*)(.+)$")
 # URL query params that are secret.
@@ -111,7 +174,7 @@ def _env_secrets() -> list[str]:
         {
             v.strip()
             for k, v in os.environ.items()
-            if any(w in k.upper() for w in _SECRET_WORDS_ENV) and len(v.strip()) >= 8
+            if _name_is_secret(k) and len(v.strip()) >= 8
         },
         key=len,
         reverse=True,
@@ -152,10 +215,7 @@ def _file_secrets() -> list[str]:
                 continue
             k, v = line.split("=", 1)
             v = v.strip().strip("\"'")
-            if (
-                any(w in k.strip().upper() for w in _SECRET_WORDS_ENV)
-                and len(v) >= 8
-            ):
+            if _name_is_secret(k) and len(v) >= 8:
                 values.append(v)
         values = sorted(set(values), key=len, reverse=True)
         _FILE_SECRETS_CACHE.update(path=path, stamp=mtime, values=values)
@@ -165,15 +225,31 @@ def _file_secrets() -> list[str]:
 
 
 def _redact_lines(text: str) -> str:
-    """Per-line key=value redaction: keep the key, hide the value."""
+    """Per-line KEY=value redaction: keep the key, hide the value, when the key
+    names a secret. One pass with no backtracking, so a long line is linear."""
+    if "=" not in text:
+        return text
     out: list[str] = []
     for line in text.split("\n"):
         m = _ENV_LINE.match(line)
-        if m:
-            out.append(f"{m.group(1)}{HIDDEN}")
+        if m and _name_is_secret(m.group(2)):
+            out.append(f"{m.group(1)}{m.group(2)}{m.group(3)}{HIDDEN}")
         else:
             out.append(line)
     return "\n".join(out)
+
+
+def _looks_like_credential(value: str) -> bool:
+    """A token, not a word: a digit, mixed case, or long enough to be nothing else.
+
+    "certificates" and "abcdefghijkl" are words; "abc123def456ghi" and "sk-live-..."
+    are not. Used where the name cannot give the answer away.
+    """
+    if any(ch.isdigit() for ch in value):
+        return True
+    if value != value.lower() and value != value.upper():
+        return True
+    return len(value) >= 32
 
 
 def redact(text: str) -> str:
@@ -186,8 +262,22 @@ def redact(text: str) -> str:
     text = _JSON_SECRET.sub(lambda m: f"{m.group(1)}{HIDDEN}{m.group(3)}", text)
     text = _redact_lines(text)
     text = _COOKIE_HEADER.sub(lambda m: f"{m.group(1)}{HIDDEN}", text)
-    text = _COOKIE_PAIR.sub(lambda m: f"{m.group(1)}{m.group(2)}{HIDDEN}", text)
-    text = _BEARER.sub(lambda m: f"{m.group(1)}{HIDDEN}", text)
+    text = _COOKIE_PAIR.sub(
+        lambda m: (
+            f"{m.group(1)}{m.group(2)}{HIDDEN}"
+            if _is_cookie_value(m.group(3))
+            else m.group(0)
+        ),
+        text,
+    )
+    text = _BEARER.sub(
+        lambda m: (
+            f"{m.group(1)}{HIDDEN}"
+            if _looks_like_credential(m.group(2))
+            else m.group(0)
+        ),
+        text,
+    )
     text = _LABELLED.sub(lambda m: f"{m.group(1)}{m.group(2)}{HIDDEN}", text)
     text = _OTP.sub(lambda m: f"{m.group(1)}{m.group(2)}{HIDDEN}", text)
     # Authorization headers and URL query params run last: the labelled pattern
