@@ -51,6 +51,8 @@ def _run_app(
 
     app = object.__new__(ultron_desktop.UltronApp)
     app.done = False
+    app.icon = None
+    app.s = {**ultron_desktop._DEFAULTS}
     app._image = lambda _color: None
     app.menu = lambda: None
     app.run()

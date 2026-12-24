@@ -64,6 +64,7 @@ _DEFAULTS = {
     "wake_threshold": 0.5,
     "follow_up_s": 8,
     "pause_s": 1.1,
+    "tray_icon": True,
 }
 _HALLUCINATION = re.compile(
     r"^\W*(thank you|thanks for watching|you|bye|\.+|okay)\W*$", re.I
@@ -1419,12 +1420,56 @@ class UltronApp:
 
     def _toggle(self, key: str):
         def fn(_icon, _item):
-            self.s[key] = not self.s[key]
+            self.s[key] = not self.s.get(key, _DEFAULTS.get(key, False))
             save_settings(self.s)
             if key == "listening" and not self.s[key]:
                 self.mouth.stop()
+            elif key == "tray_icon":
+                self._apply_tray_icon()
 
         return fn
+
+    def _apply_tray_icon(self) -> None:
+        """Hide the tray icon when `tray_icon` is turned off, or start it when on."""
+        if self.s.get("tray_icon", True):
+            self._start_tray()
+            return
+        icon, self.icon = self.icon, None
+        if icon is not None:
+            try:
+                icon.stop()
+            except Exception:
+                log.exception("Tray icon failed to stop")
+
+    def _start_tray(self) -> None:
+        """Start the tray icon in the background: idempotent, never raises."""
+        if getattr(self, "icon", None) is not None:
+            return
+        if not self.s.get("tray_icon", True):
+            log.warning("Tray icon disabled in settings (tray_icon=false)")
+            return
+        icon = None
+        try:
+            import pystray
+
+            icon = pystray.Icon(
+                "ultron",
+                self._image(self.COLORS["starting"]),
+                "Ultron: starting up",
+                self.menu(),
+            )
+            # The tray runs in the background; the widget owns the main thread.
+            icon.run_detached()
+        except Exception:
+            log.exception("Tray icon failed to start")
+            if icon is not None:
+                try:
+                    icon.stop()
+                except Exception:
+                    pass
+            return
+        self.icon = icon
+        log.info("Tray icon started")
 
     def _set_mic(self, name: str):
         def fn(_icon, _item):
@@ -1453,6 +1498,11 @@ class UltronApp:
                 "Floating widget",
                 lambda *_: self.toggle_widget(),
                 checked=lambda _i: self.s.get("widget", True),
+            ),
+            Item(
+                "Tray icon",
+                self._toggle("tray_icon"),
+                checked=lambda _i: bool(self.s.get("tray_icon", True)),
             ),
             Item(
                 'Listening ("Ultron")',
@@ -1555,16 +1605,8 @@ class UltronApp:
         self.mouth.say("Ultron online.")
 
     def run(self) -> None:
-        import pystray
-
-        self.icon = pystray.Icon(
-            "ultron",
-            self._image(self.COLORS["starting"]),
-            "Ultron: starting up",
-            self.menu(),
-        )
+        self._start_tray()
         threading.Thread(target=self._boot, daemon=True, name="ultron-boot").start()
-        self.icon.run_detached()  # tray runs in the background; the widget needs the main thread
         Widget(self).run()
         if self.done:
             # Daemon threads still hold native PortAudio/ctranslate2/COM state; Py_FinalizeEx

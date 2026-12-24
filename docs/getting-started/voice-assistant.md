@@ -139,6 +139,23 @@ curl -fsS http://127.0.0.1:8000/health
 
 ---
 
+## Tray icon missing / hide tray icon
+
+On Windows the tray icon is controlled by the `"tray_icon"` key in
+`%USERPROFILE%\.openjarvis\desktop.json` (default `true`):
+
+- **Tray icon missing**: check that the file contains `"tray_icon": true`. Then
+  quit and restart Ultron from `Start Ultron.cmd`. The desktop log at
+  `%USERPROFILE%\.openjarvis\desktop.log` says whether the tray icon started,
+  was disabled in settings (`tray_icon=false`), or failed to start.
+- **Hide the tray icon**: uncheck **Tray icon** in the tray menu, or set
+  `"tray_icon": false` in `desktop.json` and restart. The orb, HUD window and
+  voice wake word keep running. To show it again, set `"tray_icon": true` in
+  `desktop.json` and restart from `Start Ultron.cmd`. While the icon is hidden,
+  quit the desktop app from Task Manager.
+
+---
+
 ## Security defaults
 
 - **Loopback-only binding**: Ultron binds `127.0.0.1` by default and refuses non-loopback binds without `OPENJARVIS_API_KEY`.
