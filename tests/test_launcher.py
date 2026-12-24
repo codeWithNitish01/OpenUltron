@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import time
+from types import SimpleNamespace
+
 import pytest
 
 from ultron import first_run, launcher
@@ -9,8 +12,16 @@ from ultron import first_run, launcher
 
 @pytest.fixture(autouse=True)
 def quiet(monkeypatch):
+    # launcher gets a clock of its own. Patching the stdlib `time` module would
+    # reach every thread in the session, and this suite starts daemons that
+    # outlive a test: a 15 s wait of the assistant-tools scheduler then lands in a
+    # fake clock and moves a test's `now` by 15 s behind its back.
     monkeypatch.setattr(launcher, "say", lambda text="": None)
-    monkeypatch.setattr(launcher.time, "sleep", lambda s: None)
+    monkeypatch.setattr(
+        launcher,
+        "time",
+        SimpleNamespace(time=time.time, monotonic=time.monotonic, sleep=lambda s: None),
+    )
 
 
 def texts(checks):
@@ -336,7 +347,10 @@ def test_server_up_is_false_when_nothing_listens(monkeypatch):
 
 @pytest.fixture
 def clock(monkeypatch):
-    """A fake time.time that moves on 1 s with each sleep."""
+    """A fake time.time that moves on with each sleep.
+
+    It replaces launcher's own clock object, set up by `quiet`, so nothing outside
+    this test can advance it."""
     now = {"s": 1000.0}
     monkeypatch.setattr(launcher.time, "time", lambda: now["s"])
     monkeypatch.setattr(launcher.time, "sleep", lambda s: now.update(s=now["s"] + s))
