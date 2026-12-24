@@ -2515,10 +2515,12 @@ def ultron_bugbounty(request: Request) -> dict[str, Any]:
 
 @ultron_router.get("/v1/ultron/diagnostics")
 def ultron_diagnostics(request: Request, lines: int = 40) -> dict[str, Any]:
-    """The redacted report behind the HUD's Copy diagnostics button. Read-only.
+    """The redacted report behind the HUD's Diagnostics button. Read-only.
 
-    No engine probes: this is served synchronously to a page that is waiting for it, and
-    a report that takes a minute is one nobody copies.
+    The page shows this before anything reaches the clipboard, so the user can drop a
+    line they would rather not publish. No engine probes: this is served synchronously
+    to a page that is waiting for it, and a report that takes a minute is one nobody
+    reads.
     """
     _check(request)
     from ultron.core import diagnostics
