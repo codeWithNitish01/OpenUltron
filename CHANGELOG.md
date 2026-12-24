@@ -10,6 +10,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+**Reverse engineering with Ghidra.** `re_overview` and `re_decompile` study a
+program file statically; it is never run. Needs Ghidra and a JDK under `re/` in the
+data folder. `ULTRON_DISABLE_REVERSE=1` removes the tools.
+
 **Accessibility: ADHD mode.** Settings, then **Accessibility**. Ultron answers with
 the next step first, in a few short sentences, one step at a time. Off by default.
 The switch is kept on the PC, so it also applies to the desktop voice and Telegram.

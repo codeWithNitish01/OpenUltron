@@ -567,6 +567,10 @@ def _modules() -> tuple[Any, ...]:
         from ultron.server import bugbounty
 
         modules.append(bugbounty)
+    if not _env_disabled("ULTRON_DISABLE_REVERSE"):
+        from ultron.server import reverse_tool
+
+        modules.append(reverse_tool)
     return tuple(modules)
 
 
