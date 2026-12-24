@@ -380,6 +380,25 @@ export function UltronPage() {
   const [supporter, setSupporter] = useSupporter();
   const [supKey, setSupKey] = useState('');
   const [supError, setSupError] = useState('');
+  // The Update button: the server only asks the desktop app, so the answer is
+  // what that app will do, not what a download already did.
+  const [updateSaid, setUpdateSaid] = useState('');
+  const [updating, setUpdating] = useState(false);
+  const askUpdate = async () => {
+    setUpdating(true);
+    setUpdateSaid('');
+    try {
+      const r = await fetch(`${hub()}/v1/ultron/update`, { method: 'POST', headers: authHeaders() });
+      const d = r.ok ? await r.json() : null;
+      const said = d?.say ?? 'Could not reach Ultron. Is it still running?';
+      setUpdateSaid(said);
+      if (d?.ok) void announce(said);
+    } catch {
+      setUpdateSaid('Could not reach Ultron. Is it still running?');
+    } finally {
+      setUpdating(false);
+    }
+  };
   const addKey = async (key: string): Promise<boolean> => {
     const lic = await checkKey(key);
     if (!lic) return (setSupError('That key is not valid, or it has run out.'), false);
@@ -2504,6 +2523,18 @@ export function UltronPage() {
                 </>
               )}
             </fieldset>
+            {!onPhone() && (
+            <fieldset>
+              <legend>Version</legend>
+              <button className="jv-reset" disabled={updating} onClick={() => void askUpdate()}>
+                {updating ? 'Asking Ultron...' : 'Update Ultron'}
+              </button>
+              <p className="jv-hint">
+                {updateSaid ||
+                  'Installs the newest version and restarts Ultron. The app has to be running: it is what stops Ultron, installs the new files and starts it again.'}
+              </p>
+            </fieldset>
+            )}
             <button className="jv-reset" onClick={() => (setShowSettings(false), setTour(0))}>
               Replay the setup tour
             </button>
