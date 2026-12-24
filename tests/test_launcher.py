@@ -638,3 +638,130 @@ def test_start_ultron_cmd_runs_the_module(monkeypatch, tmp_path):
         with pytest.raises(SystemExit) as exit_info:
             runpy.run_module("ultron.launcher", run_name="__main__")
     assert exit_info.value.code == 0
+
+
+# -- Desktop and Start Menu shortcuts -------------------------------------------------
+#
+# Windows writes the .lnk because its format is undocumented, so these tests check what
+# is asked of Windows, that a failure is reported instead of swallowed, and that the
+# user is told where the shortcut went rather than just "done".
+
+
+@pytest.fixture
+def profile(tmp_path, monkeypatch):
+    """A Windows profile with both folders; APPDATA and USERPROFILE are all it reads."""
+    appdata, home = tmp_path / "appdata", tmp_path / "home"
+    monkeypatch.setenv("APPDATA", str(appdata))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    monkeypatch.setattr(launcher, "ROOT", tmp_path)
+    (tmp_path / launcher.TARGET_NAME).write_text("@echo off\n", encoding="utf-8")
+    return appdata, home
+
+
+@pytest.fixture
+def cscript(monkeypatch):
+    """A stand-in cscript that writes the .lnk it was told to, like Windows' does."""
+    state = {"calls": [], "script": "", "fail": ""}
+
+    def run(cmd, **kwargs):
+        state["calls"].append(cmd)
+        script = open(cmd[-1], encoding="utf-8").read()
+        state["script"] += script
+
+        class Done:
+            returncode = 0 if not state["fail"] else 1
+            stdout = ""
+            stderr = state["fail"]
+
+        if not state["fail"]:
+            raw = script.split('CreateShortcut("', 1)[1].split('")\n', 1)[0]
+            open(raw.replace('""', '"'), "w", encoding="utf-8").write("")
+        return Done()
+
+    monkeypatch.setattr(launcher.subprocess, "run", run)
+    return state
+
+
+def test_both_shortcuts_are_written(profile, cscript):
+    made = launcher.install_shortcuts()
+
+    appdata, home = profile
+    assert made == [
+        appdata / "Microsoft" / "Windows" / "Start Menu" / "Programs" / "Ultron.lnk",
+        home / "Desktop" / "Ultron.lnk",
+    ]
+    assert all(p.exists() for p in made)
+
+
+def test_the_shortcut_starts_the_console_script_in_its_own_folder(profile, cscript):
+    launcher.write_shortcut(profile[1] / "Desktop" / "Ultron.lnk")
+
+    assert (
+        f'lnk.TargetPath = "{profile[0].parent / launcher.TARGET_NAME}"'
+        in (cscript["script"])
+    )
+    assert "lnk.WorkingDirectory = " in cscript["script"]
+    assert "lnk.Save" in cscript["script"]
+    # VBScript runs from the command line, not a window of its own.
+    assert cscript["calls"][0][:2] == ["cscript", "//nologo"]
+
+
+def test_a_quote_in_a_path_cannot_break_the_script(profile, cscript, tmp_path):
+    odd = tmp_path / 'a "quoted" folder'
+    odd.mkdir()
+    launcher.write_shortcut(odd / "Ultron.lnk")
+
+    assert 'a ""quoted"" folder' in cscript["script"]
+
+
+def test_a_missing_install_is_reported_not_guessed(profile, cscript, tmp_path):
+    (tmp_path / launcher.TARGET_NAME).unlink()
+
+    with pytest.raises(OSError, match="isn't installed"):
+        launcher.install_shortcuts()
+    assert cscript["calls"] == []
+
+
+def test_what_windows_said_is_what_the_user_reads(profile, cscript):
+    cscript["fail"] = "Cannot create the shortcut: access is denied."
+
+    with pytest.raises(OSError, match="access is denied"):
+        launcher.install_shortcuts()
+
+
+def test_without_cscript_the_reason_is_windows(profile, monkeypatch):
+    def missing(*a, **k):
+        raise FileNotFoundError(2, "The system cannot find the file specified")
+
+    monkeypatch.setattr(launcher.subprocess, "run", missing)
+
+    with pytest.raises(OSError, match="need Windows"):
+        launcher.install_shortcuts()
+
+
+def test_the_flag_makes_the_shortcuts_and_starts_nothing(profile, cscript, monkeypatch):
+    """--shortcut is a setup action on its own: it must not start a second Ultron."""
+    monkeypatch.setattr(
+        launcher, "start_app", lambda: pytest.fail("--shortcut must not start Ultron")
+    )
+    lines = []
+    monkeypatch.setattr(launcher, "say", lines.append)
+
+    assert launcher.main(["--shortcut"]) == 0
+    assert any("Ultron.lnk" in line for line in lines)
+
+
+def test_a_profile_with_neither_folder_says_why(
+    profile, cscript, monkeypatch, tmp_path
+):
+    monkeypatch.delenv("APPDATA")
+    monkeypatch.delenv("USERPROFILE")
+
+    assert launcher.main(["--shortcut"]) == 1
+    assert cscript["calls"] == []
+
+
+def test_a_failed_shortcut_exits_nonzero_with_the_reason(profile, cscript):
+    cscript["fail"] = "denied"
+
+    assert launcher.main(["--shortcut"]) == 1

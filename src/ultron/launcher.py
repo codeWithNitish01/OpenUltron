@@ -21,6 +21,7 @@ import shutil
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -44,6 +45,24 @@ _PROGRESS = {
 _LINE = re.compile(r"^\S+ \S+ (?P<level>[A-Z]+) (?P<name>[\w.]+): (?P<msg>.*)$")
 _PORTS = re.compile(r"Ultron uses API (\d+), HUD (\d+)")
 _FAILED = ("Ultron isn't running", "keeps crashing", "Ultron desktop crashed")
+
+
+# The shortcut Windows users look for, and the console script it starts. The console is
+# deliberate: on a first start it is what shows the setup questions and, if Ultron can't
+# start, the reason — a shortcut that opens nothing and says nothing is worse than none.
+SHORTCUT_NAME = "Ultron"
+TARGET_NAME = "Start Ultron.cmd"
+
+# Windows' .lnk format is undocumented and pywin32 is not one of this app's extras, so
+# the shortcut is written by asking Windows to write it: four lines of VBScript and
+# cscript, which every supported Windows has. One escaping rule, applied by _vbs().
+_VBS = """Set sh = CreateObject("WScript.Shell")
+Set lnk = sh.CreateShortcut("{lnk}")
+lnk.TargetPath = "{target}"
+lnk.WorkingDirectory = "{workdir}"
+lnk.Description = "Start Ultron: the tray icon, the floating orb and the Ultron window"
+lnk.Save
+"""
 
 
 @dataclass
@@ -333,16 +352,91 @@ def show_log_tail(log: Path, offset: int) -> None:
 # -- main ---------------------------------------------------------------------------
 
 
+# -- shortcuts ------------------------------------------------------------------------
+
+
+def _vbs(text: str) -> str:
+    """A string literal for VBScript: quotes double, and nothing else is special."""
+    return text.replace('"', '""')
+
+
+def shortcut_dirs() -> list[Path]:
+    """Where Windows puts the shortcuts a user can find Ultron by: Start Menu, Desktop.
+
+    Both come from the environment rather than a Windows API so this is testable, and a
+    missing variable just drops that location: a profile without a Desktop folder still
+    gets the Start Menu entry.
+    """
+    out: list[Path] = []
+    appdata = os.environ.get("APPDATA")
+    if appdata:
+        out.append(Path(appdata) / "Microsoft" / "Windows" / "Start Menu" / "Programs")
+    profile = os.environ.get("USERPROFILE")
+    if profile:
+        out.append(Path(profile) / "Desktop")
+    return out
+
+
+def write_shortcut(lnk: Path) -> Path:
+    """Write one .lnk that starts ROOT's console script, and return it.
+
+    Raises OSError with what Windows said, because the caller has a console to print it
+    on and "couldn't create the shortcut" alone would send the user looking in the wrong
+    place.
+    """
+    target = ROOT / TARGET_NAME
+    if not target.exists():
+        raise OSError(f"{target} is missing: Ultron isn't installed in {ROOT}")
+    lnk.parent.mkdir(parents=True, exist_ok=True)
+    script = _VBS.format(
+        lnk=_vbs(str(lnk)), target=_vbs(str(target)), workdir=_vbs(str(ROOT))
+    )
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "shortcut.vbs"
+        path.write_text(script, encoding="utf-8")
+        try:
+            done = subprocess.run(
+                ["cscript", "//nologo", str(path)],
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+        except FileNotFoundError as e:
+            raise OSError("cscript is missing: shortcuts need Windows") from e
+        except subprocess.TimeoutExpired as e:
+            raise OSError("cscript took too long to write the shortcut") from e
+    if done.returncode != 0 or not lnk.exists():
+        said = (done.stderr or done.stdout or "").strip()
+        raise OSError(said or f"cscript exited {done.returncode}")
+    return lnk
+
+
+def install_shortcuts() -> list[Path]:
+    """Put Ultron on the Desktop and in the Start Menu, replacing earlier shortcuts.
+
+    Both carry the same name, so a user who moves or deletes one is not surprised by a
+    second Ultron entry appearing somewhere else later; writing again is harmless.
+    """
+    return [write_shortcut(d / f"{SHORTCUT_NAME}.lnk") for d in shortcut_dirs()]
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="Start Ultron.cmd")
     ap.add_argument(
         "--setup", action="store_true", help="ask the setup questions again"
     )
     ap.add_argument("--no-start", action="store_true", help="setup and checks only")
+    ap.add_argument(
+        "--shortcut",
+        action="store_true",
+        help="add Ultron to the Desktop and the Start Menu, then exit",
+    )
     args = ap.parse_args(argv)
 
     say("Ultron")
     say("------")
+    if args.shortcut:
+        return create_shortcuts()
     interactive = sys.stdin is not None and sys.stdin.isatty()
     try:
         first_run.ensure(force=args.setup, interactive=interactive, say=say)
@@ -397,6 +491,25 @@ def main(argv: list[str] | None = None) -> int:
     say("")
     say('[OK] Ultron is running. Say "Ultron", or click the orb.')
     say("     The tray icon (near the clock) has Quit and other options.")
+    return 0
+
+
+def create_shortcuts() -> int:
+    """The --shortcut action: say where each shortcut went, or why none did."""
+    try:
+        made = install_shortcuts()
+    except OSError as e:
+        say(f"[X] Couldn't create the shortcuts: {e}")
+        return 1
+    if not made:
+        say("[!] No Desktop or Start Menu folder was found: shortcuts need Windows.")
+        return 1
+    for link in made:
+        say(f"  [OK] {link}")
+    say("")
+    say(
+        f'Double-click {SHORTCUT_NAME} to start it, or say "Ultron" once it is running.'
+    )
     return 0
 
 
