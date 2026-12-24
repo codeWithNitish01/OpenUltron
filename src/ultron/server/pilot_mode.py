@@ -282,10 +282,12 @@ def _stream(messages: list[dict[str, Any]]):  # -> Iterator[str]
             # Every cloud model failed before any text: the local Ollama model can
             # still answer, as it does for normal chat. Only if that fails too does
             # the user hear why (key-free words, nothing of the raw error).
-            logger.warning(
-                "Pilot cloud failed (%s); using local %s", exc, b.LOCAL_MODEL
-            )
-            _status(f"Using local {b.LOCAL_MODEL} (cloud failed)")
+            # Asked once, here, so the log and the status name the model the
+            # request below actually carries: it is resolved against what Ollama
+            # has installed, and LOCAL_MODEL is only the import-time fallback.
+            local_name = b.current_local_model()
+            logger.warning("Pilot cloud failed (%s); using local %s", exc, local_name)
+            _status(f"Using local {local_name} (cloud failed)")
             try:
                 for piece in b._local_stream(messages):
                     yield piece
@@ -299,14 +301,12 @@ def _stream(messages: list[dict[str, Any]]):  # -> Iterator[str]
                     raise
                 # A provider answered and rejected us (401, 429, ...): that reason is
                 # what the user needs, not "ollama pull".
-                logger.warning("Local %s isn't installed", b.LOCAL_MODEL)
+                logger.warning("Local %s isn't installed", local_name)
                 raise b._NoBrain(b._why_no_brain(exc, headers)) from exc
             except b._NoBrain:  # already worded for the user
                 raise
             except (httpx.HTTPError, TimeoutError) as local_exc:
-                logger.warning(
-                    "Pilot local %s failed too (%s)", b.LOCAL_MODEL, local_exc
-                )
+                logger.warning("Pilot local %s failed too (%s)", local_name, local_exc)
                 raise b._NoBrain(b._why_no_brain(exc, headers)) from exc
 
 

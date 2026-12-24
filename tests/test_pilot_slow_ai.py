@@ -19,6 +19,7 @@ def text(s: str) -> str:
 
 
 KEEPALIVE = 'data: {"model": "keepalive"}'
+LOCAL = "qwen3:4b"  # the model this Ollama has installed, so the one resolved on use
 
 
 @pytest.fixture
@@ -63,6 +64,9 @@ def ai(monkeypatch):
     monkeypatch.setattr(pm, "MODEL", "own")
     monkeypatch.setattr(pm, "FIRST_S", 0.1)
     monkeypatch.setitem(pm._SLOW, "until", 0.0)
+    # The local model is resolved on use (installed models first), so it is pinned
+    # here: the fallback must ask for, and name, the model this stub answers.
+    monkeypatch.setattr(b, "current_local_model", lambda: LOCAL)
     fake.lines["brain"] = [text("done")]
     return fake
 
@@ -106,7 +110,7 @@ def test_when_every_model_fails_the_reason_is_worded_for_the_user(ai, monkeypatc
     monkeypatch.delenv("ULTRON_PROVIDER", raising=False)
     ai.lines["own"] = [httpx.ReadTimeout("x")]
     ai.lines["brain"] = [httpx.ConnectError("refused")]
-    ai.lines[b.LOCAL_MODEL] = [httpx.ConnectError("no local")]
+    ai.lines[LOCAL] = [httpx.ConnectError("no local")]
     with pytest.raises(b._NoBrain, match="I can't reach my AI brain") as excinfo:
         list(pm._stream([]))
     # the raw failure stays out of what the user hears
@@ -114,17 +118,14 @@ def test_when_every_model_fails_the_reason_is_worded_for_the_user(ai, monkeypatc
     assert "refused" not in str(excinfo.value)
 
 
-def test_cloud_failure_falls_back_to_the_local_model(ai, monkeypatch):
+def test_cloud_failure_falls_back_to_the_local_model(ai):
     """Pilot answers with the local Ollama model when every cloud model fails."""
-    monkeypatch.setattr(b, "LOCAL_MODEL", "qwen3:4b")
     ai.lines["own"] = [httpx.ReadTimeout("x")]
     ai.lines["brain"] = [httpx.ConnectError("refused")]
-    ai.lines["qwen3:4b"] = [
-        json.dumps({"message": {"content": 'done "ok"'}, "done": True})
-    ]
+    ai.lines[LOCAL] = [json.dumps({"message": {"content": 'done "ok"'}, "done": True})]
     assert list(pm._stream([])) == ['done "ok"']
-    assert ai.asked == ["own", "brain", "qwen3:4b"]
-    assert "Using local qwen3:4b" in pm.STATE["status"]
+    assert ai.asked == ["own", "brain", LOCAL]
+    assert f"Using local {LOCAL}" in pm.STATE["status"]
 
 
 @pytest.mark.parametrize(
@@ -146,7 +147,7 @@ def test_a_rejected_key_is_not_worded_as_a_missing_offline_model(
     monkeypatch.delenv("ULTRON_PROVIDER", raising=False)
     ai.lines["own"] = [httpx.ReadTimeout("x")]
     ai.status["brain"] = code
-    ai.status[b.LOCAL_MODEL] = 404  # Ollama's "model not found"
+    ai.status[LOCAL] = 404  # Ollama's "model not found"
     with pytest.raises(b._NoBrain, match=expected) as excinfo:
         list(pm._stream([]))
     assert "ollama pull" not in str(excinfo.value)
@@ -157,6 +158,6 @@ def test_an_unreachable_cloud_keeps_the_missing_model_message(ai, monkeypatch):
     monkeypatch.delenv("ULTRON_PROVIDER", raising=False)
     ai.lines["own"] = [httpx.ReadTimeout("x")]
     ai.lines["brain"] = [httpx.ConnectError("refused")]
-    ai.status[b.LOCAL_MODEL] = 404
+    ai.status[LOCAL] = 404
     with pytest.raises(b._NoBrain, match="offline model isn't installed"):
         list(pm._stream([]))
