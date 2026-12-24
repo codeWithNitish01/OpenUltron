@@ -1353,6 +1353,9 @@ export function UltronPage() {
       streamRef.current = stream;
       micAnalyserRef.current = mic;
       vadRef.current.floor = 0.01;
+      // Say so now rather than on the next 4 s poll: until the server knows, the
+      // desktop app's own mic may take this same sentence and answer it twice (#227).
+      pollRef.current?.();
       if (phaseRef.current === 'idle') resume();
     } catch (e) {
       orbBeat('errorAt');
@@ -1367,6 +1370,7 @@ export function UltronPage() {
     pcmRef.current?.stop();
     pcmRef.current = null;
     micAnalyserRef.current = null;
+    pollRef.current?.(); // hand the mic back to the desktop app at once
     if (phaseRef.current === 'listening') go('idle');
   }, [go, stopRecorder]);
 

@@ -1975,6 +1975,19 @@ def _thought_out(text: str) -> str:
     return text.split("</think>")[-1].lstrip()
 
 
+# A HUD page with its mic on says so every 4 s (see ultron_events). Twice that is
+# "still listening": one missed poll must not make the desktop orb answer as well.
+HUD_LISTENING_S = 8.0
+
+
+def hud_listening() -> bool:
+    """Is a HUD page listening right now? The desktop app pauses its own mic then, so
+    one question gets one answer, spoken once (#227)."""
+    from ultron.server import assistant_tools
+
+    return time.time() - assistant_tools._HUD_LISTENING["at"] < HUD_LISTENING_S
+
+
 def reply_stream(conv: str, messages: list[dict[str, Any]]):
     """Answer the conversation, yielding text as it is generated."""
     for item in reply_events(conv, messages):
@@ -2004,6 +2017,9 @@ def reply_events(conv: str, messages: list[dict[str, Any]]):
 
     if assistant_tools.is_own_echo(last):  # the mic caught Ultron (either app)
         logger.info("Ignored Ultron's own voice: %s", last[:80])
+        return
+    if conv == "desktop" and hud_listening():  # two mics, one answer
+        logger.info("Ignored the desktop mic: the HUD page is listening: %s", last[:80])
         return
     draft = _DRAFTS.pop(conv, None)
     if draft and time.time() - draft.get("ts", time.time()) > PENDING_SECONDS:
@@ -2980,7 +2996,7 @@ def ultron_events(
 
     return {
         "events": assistant_tools.pop_events() if take else [],
-        "hud_listening": _time.time() - assistant_tools._HUD_LISTENING["at"] < 8,
+        "hud_listening": hud_listening(),
         "look": sentinel_mode.look(),
         "restart_at": _RESTART["at"],
         "voice_setup_at": _VOICE_SETUP["at"],
