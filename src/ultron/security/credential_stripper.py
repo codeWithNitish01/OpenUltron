@@ -22,10 +22,33 @@ _CREDENTIAL_PATTERNS: List[Tuple[str, re.Pattern[str]]] = [
     ("nvidia_api_key", re.compile(r"\bnvapi-[0-9A-Za-z_-]{20,}")),
     ("groq_api_key", re.compile(r"\bgsk_[0-9A-Za-z]{20,}")),
     ("huggingface_token", re.compile(r"\bhf_[0-9A-Za-z]{20,}")),
-    # A Telegram bot token is the bot id, a colon, and 35 characters of secret.
-    ("telegram_bot_token", re.compile(r"\b\d{8,10}:[A-Za-z0-9_-]{35}\b")),
+    # Stripe's own prefixes, which do not fit `sk-[a-zA-Z0-9]` because the live/test
+    # marker is followed by an underscore: sk_live_/sk_test_/rk_live_/pk_live_.
+    ("stripe_key", re.compile(r"\b[rsp]k_(?:live|test)_[0-9A-Za-z]{10,}")),
+    # A Telegram bot token is the bot id, a colon, and 35 characters of secret. The
+    # `bot` prefix API URLs use (``/bot<id>:<secret>/getMe``) has to match too, so this
+    # is not anchored on a word boundary on the left.
+    ("telegram_bot_token", re.compile(r"(?:bot)?\d{8,10}:[A-Za-z0-9_-]{35}")),
     # `"api_key": "…"` — the field name and the closing quote stay, the value does not.
-    ("api_key", re.compile(r'("(?:api_?key|apiKey)"\s*:\s*")[^"]*(")')),
+    # Any casing and any vendor prefix/suffix on the field name: `x-api-key`, `API_KEY`,
+    # `api-key`, `X-Auth-Token` are the same shape in a header or a config dump.
+    (
+        "api_key",
+        re.compile(
+            r'("(?:[A-Za-z0-9]+[-_])*(?:api[-_]?key|apikey|auth[-_]?token|access[-_]?token)'
+            r'"[ \t]*:[ \t]*")[^"]*(")',
+            re.IGNORECASE,
+        ),
+    ),
+    # `NAME_KEY=value` in an env dump or a shell history: the variable name says it is a
+    # secret, and this is the form that most often gets pasted into a bug report.
+    (
+        "api_key",
+        re.compile(
+            r"(\b(?:[A-Z0-9]+_)*(?:API_?KEY|KEY|TOKEN|SECRET|PASSWORD|PASSWD)"
+            r"\s*=\s*)(?!\[REDACTED)[^\s\"']+",
+        ),
+    ),
     # `?key=…` and `&key=…` in a URL, with or without the api_ prefix.
     ("api_key", re.compile(r"([?&](?:api_)?key=)[^&\s\"'<>\[\]]+")),
     ("aws_key", re.compile(r"AKIA[0-9A-Z]{16}")),

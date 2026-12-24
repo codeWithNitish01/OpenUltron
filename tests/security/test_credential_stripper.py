@@ -79,6 +79,55 @@ def test_strips_a_camel_case_json_api_key():
     _gone('{"apiKey": "abc123SECRETvalue456"}', "abc123SECRET")
 
 
+def test_strips_a_stripe_live_key():
+    """`sk_live_` has an underscore after the marker, so `sk-[...]` never saw it."""
+    _gone("stripe sk_live_abcd1234efgh", "sk_live_abcd1234")
+
+
+def test_strips_a_stripe_restricted_key():
+    _gone("rk_live_abcd1234efgh", "rk_live_abcd1234")
+
+
+def test_strips_a_telegram_token_inside_an_api_url():
+    """The bot id is preceded by `bot`, not a word boundary: `/bot<id>:<secret>/getMe`."""
+    token = "123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsawa"
+    _gone(f"GET https://api.telegram.org/bot{token}/getMe", token)
+
+
+def test_strips_a_prefixed_json_api_key_field():
+    _gone('{"x-api-key": "abc123SECRETvalue456"}', "abc123SECRET")
+
+
+def test_strips_an_upper_case_json_api_key_field():
+    _gone('{"API_KEY": "abc123SECRETvalue456"}', "abc123SECRET")
+
+
+def test_strips_a_hyphenated_json_api_key_field():
+    _gone('{"api-key": "abc123SECRETvalue456"}', "abc123SECRET")
+
+
+def test_strips_a_json_auth_token_field():
+    _gone('{"X-Auth-Token": "abc123SECRETvalue456"}', "abc123SECRET")
+
+
+def test_strips_a_key_from_an_env_dump():
+    _gone("OPENAI_API_KEY=abc123SECRETvalue456", "abc123SECRET")
+
+
+def test_strips_a_key_from_a_shell_export():
+    _gone("export GROQ_API_KEY=abc123SECRETvalue456", "abc123SECRET")
+
+
+def test_strips_a_password_from_an_env_dump():
+    _gone("DB_PASSWORD=abc123SECRETvalue456", "abc123SECRET")
+
+
+def test_an_env_line_already_redacted_is_left_alone():
+    """A second pass must not eat the marker it just wrote."""
+    once = stripper.strip("API_KEY=abc123SECRETvalue456")
+    assert stripper.strip(once) == once
+
+
 def test_strips_an_email_address():
     _gone("owner: someone.else@example.com wrote back", "someone.else@example.com")
 
