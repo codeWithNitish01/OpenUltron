@@ -60,11 +60,14 @@ def test_set_local_model_posts_model():
 def test_model_menu_lists_modes_and_installed_models():
     from ultron import ultron_desktop as d
 
-    with mock.patch.object(
-        d,
-        "tray_brain_state",
-        return_value={"mode": "local-only", "local_model": "qwen3:4b"},
-    ), mock.patch.object(d, "tray_models", return_value=["qwen3:4b", "gemma3:4b"]):
+    with (
+        mock.patch.object(
+            d,
+            "tray_brain_state",
+            return_value={"mode": "local-only", "local_model": "qwen3:4b"},
+        ),
+        mock.patch.object(d, "tray_models", return_value=["qwen3:4b", "gemma3:4b"]),
+    ):
         menu = d._build_model_menu()
         items = list(menu.items)
         texts = [i.text for i in items]
@@ -81,8 +84,9 @@ def test_model_menu_lists_modes_and_installed_models():
 def test_model_menu_without_installed_models_shows_disabled_note():
     from ultron import ultron_desktop as d
 
-    with mock.patch.object(d, "tray_brain_state", return_value={}), mock.patch.object(
-        d, "tray_models", return_value=[]
+    with (
+        mock.patch.object(d, "tray_brain_state", return_value={}),
+        mock.patch.object(d, "tray_models", return_value=[]),
     ):
         items = list(d._build_model_menu().items)
         note = next(i for i in items if "No local models" in i.text)
@@ -92,11 +96,12 @@ def test_model_menu_without_installed_models_shows_disabled_note():
 def test_model_menu_actions_call_setters():
     from ultron import ultron_desktop as d
 
-    with mock.patch.object(d, "tray_brain_state", return_value={}), mock.patch.object(
-        d, "tray_models", return_value=["qwen3:4b"]
-    ), mock.patch.object(d, "set_brain_mode") as set_mode, mock.patch.object(
-        d, "set_local_model"
-    ) as set_model:
+    with (
+        mock.patch.object(d, "tray_brain_state", return_value={}),
+        mock.patch.object(d, "tray_models", return_value=["qwen3:4b"]),
+        mock.patch.object(d, "set_brain_mode") as set_mode,
+        mock.patch.object(d, "set_local_model") as set_model,
+    ):
         items = list(d._build_model_menu().items)
         next(i for i in items if i.text == "Local only (private)")(None)
         next(i for i in items if i.text == "qwen3:4b")(None)
@@ -110,10 +115,11 @@ def test_app_menu_includes_model_submenu():
     app = d.UltronApp.__new__(d.UltronApp)
     app.s = dict(d._DEFAULTS)
     app.pilot = ""
-    with mock.patch.object(d, "list_mics", return_value=["Mic 1"]), mock.patch.object(
-        d, "autostart_on", return_value=False
-    ), mock.patch.object(d, "tray_brain_state", return_value={}), mock.patch.object(
-        d, "tray_models", return_value=["qwen3:4b"]
+    with (
+        mock.patch.object(d, "list_mics", return_value=["Mic 1"]),
+        mock.patch.object(d, "autostart_on", return_value=False),
+        mock.patch.object(d, "tray_brain_state", return_value={}),
+        mock.patch.object(d, "tray_models", return_value=["qwen3:4b"]),
     ):
         items = list(app.menu().items)
         model_item = next(i for i in items if i.text == "Model")
