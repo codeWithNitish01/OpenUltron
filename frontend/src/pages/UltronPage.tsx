@@ -20,6 +20,7 @@ import { PhoneSettings, pageBefore, WhatsNew, type SettingsPage } from '../compo
 import { UpdateSheet, useUpdate } from '../components/PhoneUpdate';
 import { LinkQr, PhoneScan } from '../components/PhoneLink';
 import { PhoneSetup, type SetupStep } from '../components/PhoneSetup';
+import { AdvancedPanel } from '../components/AdvancedPanel';
 import { answer, cloudNames, forgetPcKeys, gemmaState, pcKeys, routes as phoneRoutes, warmGemma, why } from '../lib/brain';
 import { hydrateVault } from '../lib/vault';
 import { parseCommand, runCommand } from '../lib/commands';
@@ -278,6 +279,7 @@ export function UltronPage() {
   settingsRef.current = settings;
   const [showSettings, setShowSettings] = useState(false);
   const [settingsPage, setSettingsPage] = useState<SettingsPage>('menu'); // phone
+  const [showAdvanced, setShowAdvanced] = useState(false);
   // First run: the setup tour (step VOICE records the owner's voice). null = closed.
   const [tour, setTour] = useState<number | null>(() =>
     // The tour is about the PC (and records your voice in the browser): not on the phone.
@@ -2261,6 +2263,24 @@ export function UltronPage() {
               </div>
             </fieldset>
 
+            <fieldset className="jv-adv-toggle">
+              <legend>Advanced</legend>
+              <p className="jv-hint">
+                Everything that is normally buried in settings: which models are in use, every
+                tool with an on/off switch, where each setting lives, and the runtime files on
+                disk (keys and tokens are hidden).
+              </p>
+              <button
+                type="button"
+                className="jv-reset"
+                onClick={() => setShowAdvanced((v) => !v)}
+                aria-expanded={showAdvanced}
+              >
+                {showAdvanced ? 'Hide advanced details' : 'Show advanced details'}
+              </button>
+              {showAdvanced && <AdvancedPanel />}
+            </fieldset>
+
             <label>
               Look
               <select value={look} onChange={(e) => setLook(e.target.value as Look)}>
@@ -2798,6 +2818,31 @@ const CSS = `
 .jv-voice li.next{border-color:color-mix(in srgb,var(--acc) 60%,transparent)}
 .jv-voice li.rec{border-color:var(--acc);box-shadow:0 0 16px color-mix(in srgb,var(--acc) 35%,transparent)}
 .jv-voice li.ok .jv-icon{color:#4ade80}
+.jv-adv{display:flex;flex-direction:column;gap:14px!important;margin-top:10px!important;padding:12px!important;border:1px solid var(--line)!important;border-radius:12px!important}
+.jv-adv-block{display:flex;flex-direction:column;gap:6px}
+.jv-adv-block h3{margin:0;font:600 12px/1.2 "Cascadia Mono",Consolas,monospace;letter-spacing:.12em;text-transform:uppercase;color:var(--acc)}
+.jv-adv-block h4{margin:6px 0 2px;font-size:13px;color:var(--text)}
+.jv-adv-block dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:4px 10px;font-size:13px}
+.jv-adv-block dt{color:var(--muted)}
+.jv-adv-block dd{margin:0;color:var(--text);overflow-wrap:anywhere}
+.jv-adv-block code,.jv-adv-path code{font:12px/1.4 "Cascadia Mono",Consolas,monospace;color:var(--text);overflow-wrap:anywhere}
+.jv-adv-tool-group ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.jv-adv-tool-group li{display:flex;flex-direction:column;gap:2px;padding:6px 8px;border:1px solid var(--line);border-radius:8px}
+.jv-adv-tool-group li.off{opacity:.55}
+.jv-adv-tool-group li b{font-size:13px}
+.jv-adv-tool-group li span{font-size:12px}
+.jv-adv-locations{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px;font-size:13px}
+.jv-adv-file-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px}
+.jv-adv-file-list li{display:flex;flex-direction:column;gap:4px;padding:8px 10px;border:1px solid var(--line);border-radius:9px}
+.jv-adv-file-list li.on{border-color:var(--acc)}
+.jv-adv-file-btn{display:flex;justify-content:space-between;align-items:baseline;gap:8px;width:100%;padding:0;border:0;background:none;color:var(--text);font:inherit;text-align:left;cursor:pointer}
+.jv-adv-file-btn b{font-size:13px}
+.jv-adv-file-btn span{font-size:12px;color:var(--muted);white-space:nowrap}
+.jv-adv-path{margin:0;font-size:12px}
+.jv-adv-viewer{display:flex;flex-direction:column;gap:6px;padding:10px;border:1px solid var(--acc);border-radius:9px;background:rgba(0,0,0,.25)}
+.jv-adv-viewer-head{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.jv-adv-viewer-head .jv-reset{height:30px;padding:0 10px;font-size:12px}
+.jv-adv-pre{margin:0;max-height:320px;overflow:auto;padding:10px;border-radius:8px;background:#03080c;border:1px solid var(--line);color:var(--text);font:12px/1.45 "Cascadia Mono",Consolas,monospace;white-space:pre-wrap;word-break:break-all}
 .jv-voice-line{flex:1;min-width:0;color:var(--text)}
 .jv-voice-rec{width:100%;color:var(--acc);animation:jv-blink 1s infinite}
 .jv-voice-actions{display:flex;gap:10px}

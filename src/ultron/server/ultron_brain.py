@@ -33,7 +33,7 @@ from pydantic import BaseModel, Field
 
 from ultron import languages
 from ultron.engine.openai_compat_engines import normalize_openai_base_url
-from ultron.first_run import ollama_host
+from ultron.first_run import ollama_host, ollama_models
 from ultron.server.cloud_router import _int_env
 from ultron.server.ultron_safety import log_action, recent_actions, redact
 
@@ -2564,6 +2564,74 @@ def ultron_tool_switch(req: _ToolSwitch, request: Request) -> dict[str, bool]:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(sorted(off)), encoding="utf-8")
     return {"on": req.on}
+
+
+@ultron_router.get("/v1/ultron/advanced")
+def ultron_advanced(request: Request) -> dict[str, Any]:
+    """Everything the HUD's Advanced section shows: models, tools, and the files on disk.
+
+    No secrets: tool descriptions only, and runtime file metadata only (reads go
+    through /v1/ultron/advanced/files/{name}, which redacts).
+    """
+    _check(request)
+    from ultron.server import config_files
+
+    try:
+        installed_local = ollama_models(LOCAL_URL) or []
+    except Exception:
+        installed_local = []
+    off = _tools_off()
+    groups = {
+        t["function"]["name"]: m.__name__.rsplit(".", 1)[-1]
+        for m in _modules()
+        for t in m.TOOLS
+    }
+    return {
+        "models": {
+            "cloud_model": BRAIN_MODEL,
+            "cloud_model_env": os.environ.get("ULTRON_BRAIN_MODEL", ""),
+            "cloud_provider": os.environ.get("ULTRON_PROVIDER", ""),
+            "api_base": os.environ.get("ULTRON_API_BASE", ""),
+            "local_model": LOCAL_MODEL,
+            "local_url": LOCAL_URL,
+            "installed_local": installed_local,
+            "vision_model": os.environ.get("ULTRON_VISION_MODEL", ""),
+            "ollama_host_env": os.environ.get("OLLAMA_HOST"),
+        },
+        "tools": [
+            {
+                "name": (name := t["function"]["name"]),
+                "description": t["function"].get("description", ""),
+                "group": groups.get(name, "assistant"),
+                "on": name not in off,
+            }
+            for t in _all_tools()
+        ],
+        "files": config_files.list_files(),
+        "config_dir": str(config_files.config_dir()),
+        "settings": {
+            "hud_storage": "localStorage key 'ultron.settings' (browser)",
+            "server_settings_file": str(
+                config_files.config_dir() / "cloud-keys.env"
+            ),
+            "server_config_file": str(config_files.config_dir() / "config.toml"),
+            "desktop_settings_file": str(
+                config_files.config_dir() / "desktop.json"
+            ),
+        },
+    }
+
+
+@ultron_router.get("/v1/ultron/advanced/files/{name}")
+def ultron_advanced_file(name: str, request: Request) -> dict[str, Any]:
+    """Read one of the known runtime files (redacted, size-capped). Unknown names 404."""
+    _check(request)
+    from ultron.server import config_files
+
+    try:
+        return config_files.read_file(name)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="Unknown file") from exc
 
 
 @ultron_router.post("/v1/ultron/pilot")
