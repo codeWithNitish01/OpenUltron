@@ -11,13 +11,14 @@ object PilotRules {
     }
 
     private val RESULT = Regex("""(?:=|\b(?:is|equals|shows?))\s*(-?\d[\d,.]*)""", RegexOption.IGNORE_CASE)
-    private val KEY = Regex("""^(#\d+ )?(button|switch) """)
+    private val NOT_SHOWN = Regex("""^(switch |button "-?\d[\d,.]*")""") // a switch, or a key named a number
+    private val INDEX = Regex("""^#\d+ """) // our own numbering, not something on the screen
     private fun number(t: String) = t.replace(",", "").trimEnd('.')
 
-    /** "5 + 4 = 9", but the display says 55: the 9 nobody can see, or null. The key 9 on a keypad doesn't count. */
+    /** "5 + 4 = 9", but the display says 55: the 9 nobody can see, or null. The key 9 on a keypad doesn't count; a result shown as a button, "= 9", does. */
     fun unproved(summary: String, screen: String): String? {
         val said = RESULT.findAll(summary).lastOrNull()?.groupValues?.get(1)?.let(::number) ?: return null
-        val shown = screen.lines().filterNot { KEY.containsMatchIn(it.trim()) }.flatMap { l -> Regex("""-?\d[\d,.]*""").findAll(l).map { number(it.value) } }
+        val shown = screen.lines().map { it.trim().replace(INDEX, "") }.filterNot { NOT_SHOWN.containsMatchIn(it) }.flatMap { l -> Regex("""-?\d[\d,.]*""").findAll(l).map { number(it.value) } }
         return said.takeIf { it !in shown }
     }
 
