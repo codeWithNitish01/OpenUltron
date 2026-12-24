@@ -79,6 +79,7 @@ def test_only_the_widget_loop_touches_the_menu_bar(as_mac, monkeypatch):
     monkeypatch.setattr(ultron_desktop, "report_state", lambda _s: None)
     app = ultron_desktop.UltronApp.__new__(ultron_desktop.UltronApp)
     app.state, app.pilot, app.tray_look, app.icon = "", "", (), _Icon()
+    app.mode = ""
     app._image = lambda rgb: rgb  # the real one needs Pillow
     app.set_state("hearing")  # from the ears thread
     assert app.icon.title is None
@@ -86,6 +87,22 @@ def test_only_the_widget_loop_touches_the_menu_bar(as_mac, monkeypatch):
     assert app.icon.title == app.TIPS["hearing"] and app.icon.menus == 1
     app.sync_tray()
     assert app.icon.menus == 1  # nothing changed: nothing drawn
+    # the poll thread learns where answers come from: still only the loop draws it
+    monkeypatch.setattr(
+        ultron_desktop.httpx, "get", lambda *a, **k: _Reply({"mode": "local"})
+    )
+    app._read_mode()
+    assert app.icon.title == app.TIPS["hearing"]
+    app.sync_tray()
+    assert app.icon.title.endswith(app.MODES["local"]) and app.icon.menus == 2
+
+
+class _Reply:
+    def __init__(self, data):
+        self.data = data
+
+    def json(self):
+        return self.data
 
 
 def test_a_closed_hud_window_is_opened_again(as_mac, monkeypatch):

@@ -41,7 +41,7 @@ from urllib.parse import urlparse
 import httpx
 import numpy as np
 
-from ultron import voice_id
+from ultron import first_run, voice_id
 from ultron.core.paths import get_config_dir
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -70,6 +70,7 @@ log = logging.getLogger("ultron.desktop")
 
 _DEFAULTS = {
     "listening": True,
+    "ollama_autostart": False,
     "private_voice": False,
     "mic": "",
     "voice": "",  # "" = Ultron voice
@@ -211,6 +212,60 @@ def _omniroute_cmd() -> str | None:
     return shutil.which("omniroute")
 
 
+_LOOPBACK = ("127.0.0.1", "localhost", "::1", "0.0.0.0")
+
+
+def _ollama_cmd() -> str | None:
+    """Ollama's launcher: on PATH, or in the folder its installer picks by default —
+    that installer does not always add PATH, and a switch that silently does nothing
+    because of that is worse than no switch."""
+    if found := shutil.which("ollama"):
+        return found
+    local = os.environ.get("LOCALAPPDATA")
+    if local:
+        exe = Path(local) / "Programs" / "Ollama" / "ollama.exe"
+        if exe.exists():
+            return str(exe)
+    return None
+
+
+def _is_local_ollama(url: str) -> bool:
+    """An Ollama on this PC, which is the only one this program can start."""
+    return urlparse(url).hostname in _LOOPBACK
+
+
+def _ollama_answers(url: str) -> bool:
+    try:
+        return httpx.get(f"{url}/api/tags", timeout=1.5).is_success
+    except httpx.HTTPError:
+        return False
+
+
+def ensure_ollama(url: str, enabled: bool, out) -> str | None:  # noqa: ANN001
+    """Start Ollama for the local model, when the user asked for it. Returns a plain
+    problem for the tray, or None.
+
+    Off unless desktop.json says so: Ultron starting a service nobody asked for is
+    indistinguishable from a fault. It is already on for most Windows installs —
+    Ollama's own installer adds itself to the Run key — so this matters for the PCs
+    where it was turned off, or installed from a zip."""
+    if not enabled or _ollama_answers(url):
+        return None
+    if not _is_local_ollama(url):
+        log.info("Ollama is at %s, another machine: not starting it here", url)
+        return None
+    cmd = _ollama_cmd()
+    if cmd is None:
+        log.warning("Ollama isn't installed, so the local model can't be started")
+        return (
+            "Ollama isn't installed: the local model needs https://ollama.com/download"
+        )
+    log.info("Starting Ollama")
+    if _spawn("Ollama", [cmd, "serve"], out, Path.home()) is None:
+        return "Ollama didn't start: the local model stays off until it does"
+    return None
+
+
 def _spawn(what: str, cmd: list[str], out, cwd: Path) -> subprocess.Popen | None:  # noqa: ANN001
     """Start a hidden background service. A failure is logged and returns None: one
     service that can't start must not stop the others (or the tray) from coming up."""
@@ -257,6 +312,12 @@ def ensure_services() -> list[str]:
                     "OmniRoute didn't start: answering from the local model"
                 )
                 want_omni = False
+    # Before the server, so the first reply already has a model to fall back to.
+    problem = ensure_ollama(
+        first_run.ollama_url(), bool(load_settings().get("ollama_autostart")), out
+    )
+    if problem:
+        problems.append(problem)
     port = _api_port()
     API = f"http://127.0.0.1:{port}"
     HUD_PORT = _pick_port(5173, _is_hud, "ULTRON_HUD_PORT")
@@ -1461,6 +1522,15 @@ class UltronApp:
         "starting": (110, 110, 110),
         "failed": (180, 0, 200),
     }
+    # One line per brain mode from /v1/ultron/brain, for the tray tooltip and menu. What
+    # "local" proves is who answers, not that nothing at all leaves: a vision question
+    # still posts its frame to a cloud key when one is set, so the words claim only this.
+    MODES = {
+        "local": "local (this PC answers)",
+        "hybrid": "hybrid (cloud, then local)",
+        "cloud": "cloud",
+        "none": "no brain (see desktop.log)",
+    }
     TIPS = {
         "idle": 'Ultron: say "Ultron"',
         "follow": "Ultron: listening for your follow-up",
@@ -1484,6 +1554,8 @@ class UltronApp:
         self.pilot_info = {"step": 0, "since": 0.0, "took": 0.0}
         self.conversing = False
         self.state = ""
+        self.mode = ""  # "local" / "hybrid" / "cloud" / "none", from the server
+        self.mode_checked = 0.0
         self.icon = None
         self.tray_look: tuple = ()  # macOS: what the tray icon shows now
         self.done = False
@@ -1507,16 +1579,36 @@ class UltronApp:
 
     def _paint_tray(self) -> None:
         self.icon.icon = self._image(self.COLORS[self.state or "starting"])
-        self.icon.title = self.TIPS[self.state or "starting"]
+        self._retitle()
 
     def sync_tray(self) -> None:
         """macOS crashes an app that touches its menu bar from another thread, so the
         tray icon follows the state from the widget's loop, on the main thread."""
-        look = (self.state, bool(self.pilot))
+        look = (self.state, bool(self.pilot), self.mode)
         if self.icon is not None and look != self.tray_look:
             self.tray_look = look
             self._paint_tray()
             self.icon.update_menu()
+
+    def _retitle(self) -> None:
+        """The tooltip says both what it is doing and where the answers come from: the
+        second half is what tells a user with a dead key that the PC is answering."""
+        if self.icon is None:
+            return
+        tip = self.TIPS.get(self.state or "starting", "Ultron")
+        word = self.MODES.get(self.mode)
+        self.icon.title = f"{tip} · {word}" if word else tip
+
+    def _read_mode(self) -> None:
+        try:
+            d = httpx.get(f"{API}/v1/ultron/brain", timeout=5).json()
+        except Exception:
+            return
+        mode = d.get("mode") if isinstance(d, dict) else None
+        if mode in self.MODES and mode != self.mode:
+            self.mode = mode
+            if not IS_MAC:  # there sync_tray retitles it, on the main thread
+                self._retitle()
 
     def _events(self) -> None:
         """Speak reminders / morning brief and pause while the HUD listens."""
@@ -1537,6 +1629,9 @@ class UltronApp:
                 }
                 if d.get("restart_at", 0) > self.started:  # "Ultron, restart yourself"
                     self._restart()
+                if self.mode_checked < time.time() - 30:
+                    self.mode_checked = time.time()
+                    self._read_mode()
                 for ev in d.get("events", []):
                     if (
                         time.time() - ev.get("ts", 0) < 600
@@ -1616,11 +1711,21 @@ class UltronApp:
                 self._toggle("private_voice"),
                 checked=lambda _i: self.s["private_voice"],
             ),
+            Item(
+                lambda _i: f"Brain: {self.MODES.get(self.mode, 'checking…')}",
+                lambda *_: None,
+                enabled=False,
+            ),
             Item("Microphone", pystray.Menu(*mics)),
             Item(
                 "Start with Windows" if IS_WIN else "Start at login",
                 lambda *_: set_autostart(not autostart_on()),
                 checked=lambda _i: autostart_on(),
+            ),
+            Item(
+                "Start Ollama with Ultron",
+                lambda *_: self._toggle_ollama(),
+                checked=lambda _i: bool(self.s.get("ollama_autostart", False)),
             ),
             Item(
                 "Pilot mode (I drive the PC)",
@@ -1636,6 +1741,23 @@ class UltronApp:
             ),
             Item("Quit Ultron", self.quit),
         )
+
+    def _toggle_ollama(self) -> None:
+        """Keep the local model's server running while Ultron runs.
+
+        Switching it on starts Ollama at once: a switch that says yes and then does
+        nothing until the next restart is a worse answer than no switch at all."""
+        self.s["ollama_autostart"] = not self.s.get("ollama_autostart", False)
+        save_settings(self.s)
+        if not self.s["ollama_autostart"]:
+            return
+        url = first_run.ollama_url()
+        if _ollama_answers(url):
+            self.notify(f"Ollama is already running at {url}.")
+            return
+        with open(HOME_DIR / "desktop-services.log", "ab") as out:
+            problem = ensure_ollama(url, True, out)
+        self.notify(problem or f"Starting Ollama at {url}.")
 
     def toggle_widget(self) -> None:
         self.s["widget"] = not self.s.get("widget", True)
