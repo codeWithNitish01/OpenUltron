@@ -21,6 +21,7 @@ if sys.platform != "darwin" or not os.environ.get("GITHUB_ACTIONS"):
     pytest.skip("takes over a whole Mac: GitHub's only", allow_module_level=True)
 
 import numpy as np
+import psutil
 
 from ultron import ultron_desktop as d
 from ultron.server import mac_desktop as mac
@@ -270,6 +271,9 @@ def test_starts_at_login(monkeypatch, tmp_path):
     launcher.chmod(0o755)
     monkeypatch.setattr(d, "MAC_LAUNCHER", launcher)
     me = f"gui/{os.getuid()}"
+    terminals = {
+        p.pid for p in psutil.process_iter(["name"]) if p.info["name"] == "Terminal"
+    }
     d.set_autostart(True)
     try:
         subprocess.run(["launchctl", "bootstrap", me, str(d.AUTOSTART)], check=True)
@@ -277,7 +281,9 @@ def test_starts_at_login(monkeypatch, tmp_path):
     finally:
         subprocess.run(["launchctl", "bootout", f"{me}/{d.AUTOSTART.stem}"])
         d.set_autostart(False)
-        subprocess.run(["pkill", "-x", "Terminal"])
+        for p in psutil.process_iter(["name"]):  # only the Terminal the login opened
+            if p.info["name"] == "Terminal" and p.pid not in terminals:
+                p.terminate()
 
 
 def test_hud_window_opens_comes_back_and_reopens(monkeypatch, tmp_path):
@@ -304,7 +310,8 @@ def test_hud_window_opens_comes_back_and_reopens(monkeypatch, tmp_path):
         assert _until(lambda: d._HUD_PROC, 20)
         pid = d._HUD_PROC[0].pid
         assert _until(lambda: d._raise_mac_hud(pid), 40)
-        assert _until(lambda: mac._front() == pid, 5)
+        # mac._apps(), not mac._front(): _front skips Ultron's own windows, the HUD too
+        assert _until(lambda: mac._apps()[0][0] == pid, 5)
         mac.press("cmd+w")
         assert _until(lambda: not d._raise_mac_hud(pid), 10), "still has a window"
         d.open_hud()

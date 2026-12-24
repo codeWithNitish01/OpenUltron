@@ -1216,6 +1216,19 @@ def _photo(img):  # noqa: ANN001, ANN202
     return AppKit.NSImage.alloc().initWithData_(png.getvalue())
 
 
+def _find_tcl() -> None:
+    """uv's Python (python-build-standalone 3.12.11) looks for Tcl inside the venv, where
+    there is none, so the orb failed with "Can't find a usable init.tcl". Point Tcl and
+    Tk at the copies next to the Python the venv was made from."""
+    lib = Path(sys.base_prefix) / "lib"
+    for var, folder, marker in (
+        ("TCL_LIBRARY", "tcl8.6", "init.tcl"),
+        ("TK_LIBRARY", "tk8.6", "tk.tcl"),
+    ):
+        if not os.environ.get(var) and (lib / folder / marker).exists():
+            os.environ[var] = str(lib / folder)
+
+
 class Widget:
     """Small always-on-top orb: dim when idle, bright while you talk to Ultron. Click = open Ultron, drag = move."""
 
@@ -1238,6 +1251,7 @@ class Widget:
         import tkinter as tk
 
         self.app = app
+        _find_tcl()
         self.root = tk.Tk()
         self.root.withdraw()
         if IS_MAC:  # Tk works in points there; the system scales them for Retina
