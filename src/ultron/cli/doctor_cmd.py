@@ -515,9 +515,14 @@ def _check_local_model_problems() -> List[CheckResult]:
                     "~/.openjarvis/cloud-keys.env)"
                 )
             else:
+                # OLLAMA_HOST=0.0.0.0 in the Windows user environment is how a
+                # machine shares Ollama with its network, so the fix is not to
+                # rewrite it: Ultron normalizes the value itself, and the saved
+                # client form is enough for every other key reader.
                 fix = (
-                    "ultron doctor --fix  (sets OLLAMA_HOST in the Windows user "
-                    "environment)"
+                    "ultron doctor --fix  (saves the client form in "
+                    "~/.openjarvis/cloud-keys.env; the Windows variable is left as "
+                    "it is)"
                 )
             results.append(
                 CheckResult(
@@ -869,19 +874,6 @@ def _try_section(
     return results
 
 
-def _set_user_env(name: str, value: str) -> None:
-    """Set a Windows user environment variable without a shell.
-
-    A command line built from the value would end at the first quote in it and run
-    the rest as a command, so the value goes straight into the registry."""
-    import winreg
-
-    with winreg.OpenKey(
-        winreg.HKEY_CURRENT_USER, "Environment", 0, winreg.KEY_SET_VALUE
-    ) as key:
-        winreg.SetValueEx(key, name, 0, winreg.REG_SZ, value)
-
-
 def _model_capabilities(url: str) -> Dict[str, List[str]]:
     """What each model in this Ollama can do ('completion', 'embedding', 'vision'), as
     far as this Ollama reports it: {} when it says nothing or nothing answers."""
@@ -898,10 +890,12 @@ def _model_capabilities(url: str) -> Dict[str, List[str]]:
 
 def _chat_models(models: List[str], caps: Dict[str, List[str]]) -> List[str]:
     """The installed models that can hold a conversation: every model whose reported
-    capabilities allow 'completion', or whose capabilities are not reported at all."""
-    return [
-        name for name in models if caps.get(name) is None or "completion" in caps[name]
-    ]
+    capabilities allow 'completion', or whose capabilities are not reported at all.
+
+    An empty list counts as not reported: ``_model_capabilities`` yields ``[]`` for a
+    model whose entry carries no ``capabilities`` key (an older Ollama does not send
+    one at all), and treating that as "reports nothing" left every such model out."""
+    return [name for name in models if not caps.get(name) or "completion" in caps[name]]
 
 
 def _resolve_ollama_host(raw: str) -> str:
@@ -921,8 +915,8 @@ def _apply_fixes(checks: List[CheckResult]) -> List[CheckResult]:
 
     Only touches:
       - OLLAMA_HOST with a non-client value (e.g. 0.0.0.0): saved as the
-        resolved URL in ~/.openjarvis/cloud-keys.env and in the Windows user
-        environment (when it was set there).
+        resolved URL in ~/.openjarvis/cloud-keys.env. The Windows user
+        environment keeps whatever it had.
       - A configured local chat model that isn't installed: switch
         OMNIROUTE_LOCAL_FALLBACK to an installed model.
     """
@@ -952,33 +946,18 @@ def _apply_fixes(checks: List[CheckResult]) -> List[CheckResult]:
             if keys.get("OLLAMA_HOST", "").strip().rstrip("/") != resolved:
                 keys["OLLAMA_HOST"] = resolved
                 first_run.write_keys(keys)
+            # The process's own environment, not the Windows one: a bind address
+            # there is a deliberate choice (it shares Ollama with the network) and
+            # rewriting it from a diagnostic command would silently stop that.
             os.environ["OLLAMA_HOST"] = resolved
-            if os.name == "nt":
-                try:
-                    _set_user_env("OLLAMA_HOST", resolved)
-                    applied.append(
-                        CheckResult(
-                            "OLLAMA_HOST env",
-                            "ok",
-                            f"Set to {resolved} in the Windows user environment "
-                            "and cloud-keys.env",
-                        )
-                    )
-                except Exception as exc:
-                    applied.append(
-                        CheckResult(
-                            "OLLAMA_HOST env",
-                            "warn",
-                            f"Saved {resolved} in cloud-keys.env; could not update "
-                            f"the Windows environment: {exc}",
-                        )
-                    )
-            else:
-                applied.append(
-                    CheckResult(
-                        "OLLAMA_HOST env", "ok", f"Saved {resolved} in cloud-keys.env"
-                    )
+            applied.append(
+                CheckResult(
+                    "OLLAMA_HOST env",
+                    "ok",
+                    f"Saved {resolved} in cloud-keys.env; the Windows variable is "
+                    "unchanged",
                 )
+            )
 
     keys = first_run.read_keys()
     url = first_run.ollama_url(keys.get("OLLAMA_HOST") or raw_env)
@@ -1031,14 +1010,10 @@ def doctor(as_json: bool, probe_remote: bool, try_out: bool, fix_yes: bool) -> N
     """Run diagnostic checks on your Ultron installation."""
     checks = _run_all_checks(probe_remote=probe_remote)
 
-    if as_json and not try_out:
-        click.echo(json.dumps(_results_to_dicts(checks), indent=2))
-        return
-
-    console = Console()
-    console.print()
-    console.print("[bold]Ultron Doctor[/bold]")
-    console.print()
+    # --json is for a program reading the result: it prints the checks and nothing
+    # else, so it never writes to a terminal (`console` is the silent one). A fix
+    # still runs first, or the checks would describe a state already replaced.
+    console = Console(stderr=True) if as_json else Console()
 
     if fix_yes:
         applied = _apply_fixes(checks)
@@ -1049,6 +1024,14 @@ def doctor(as_json: bool, probe_remote: bool, try_out: bool, fix_yes: bool) -> N
             console.print("  Re-checking after fixes...")
             console.print()
             checks = _run_all_checks(probe_remote=probe_remote)
+
+    if as_json and not try_out:
+        click.echo(json.dumps(_results_to_dicts(checks), indent=2))
+        return
+
+    console.print()
+    console.print("[bold]Ultron Doctor[/bold]")
+    console.print()
 
     table = Table(show_header=True, header_style="bold")
     table.add_column("Status", width=3, justify="center")
