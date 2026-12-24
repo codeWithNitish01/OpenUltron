@@ -83,8 +83,7 @@ def _try_local_model(model: str | None) -> Dict[str, Any]:
         model = (
             model.strip()
             if model
-            else keys.get("OMNIROUTE_LOCAL_FALLBACK", "").strip()
-            or DEFAULT_LOCAL_MODEL
+            else keys.get("OMNIROUTE_LOCAL_FALLBACK", "").strip() or DEFAULT_LOCAL_MODEL
         )
         url = ollama_url()
 

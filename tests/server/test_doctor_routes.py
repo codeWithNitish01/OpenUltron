@@ -30,9 +30,7 @@ class TestDoctorGet:
                 CheckResult("Microphone", "fail", "No input device found"),
             ]
 
-        monkeypatch.setattr(
-            "ultron.server.doctor_routes._run_all_checks", fake_checks
-        )
+        monkeypatch.setattr("ultron.server.doctor_routes._run_all_checks", fake_checks)
         app, _ = _make_app(monkeypatch)
         client = TestClient(app, base_url="http://127.0.0.1:8010")
         r = client.get("/v1/ultron/doctor")
@@ -53,9 +51,7 @@ class TestDoctorGet:
         def boom(*, probe_remote=False):
             raise RuntimeError("boom")
 
-        monkeypatch.setattr(
-            "ultron.server.doctor_routes._run_all_checks", boom
-        )
+        monkeypatch.setattr("ultron.server.doctor_routes._run_all_checks", boom)
         app, _ = _make_app(monkeypatch)
         client = TestClient(app, base_url="http://127.0.0.1:8010")
         r = client.get("/v1/ultron/doctor")
