@@ -185,7 +185,7 @@ def test_the_command_is_reachable_as_ultron_logs():
 
 
 def test_diagnostics_zip_writes_the_same_redacted_bundle(home, tmp_path, monkeypatch):
-    """`ultron diagnostics --zip` and `ultron logs --zip` must not differ: one redaction."""
+    """The two zip paths must not differ: both go through one redaction pass."""
     from ultron.cli import doctor_cmd
 
     monkeypatch.setattr(diagnostics.paths, "get_config_dir", lambda: home)
