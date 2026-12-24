@@ -12,9 +12,10 @@ import pytest
 ultron_desktop = pytest.importorskip("ultron.ultron_desktop")
 
 # What the server's brain_mode() can return, and what each has to read as in the tray.
-# "local" is a privacy fact rather than a technical one, so the tray says it plainly.
+# "local" says who answers, not that nothing leaves: a vision question still posts its
+# frame to a cloud key when one is set.
 MODES = {
-    "local": "local (nothing leaves this PC)",
+    "local": "local (this PC answers)",
     "hybrid": "hybrid (cloud, then local)",
     "cloud": "cloud",
     "none": "no brain (see desktop.log)",
@@ -61,6 +62,15 @@ def test_the_tooltip_names_the_mode_next_to_what_ultron_is_doing(app):
         assert app.icon.title == f"{ultron_desktop.UltronApp.TIPS['idle']} · {words}"
 
 
+def test_no_mode_claims_nothing_leaves_the_pc(app):
+    """With OmniRoute down and only a vision key set the mode is local, yet a vision
+    question still posts its frame to integrate.api.nvidia.com first. So no mode may
+    promise more than who answers."""
+    for mode, words in ultron_desktop.UltronApp.MODES.items():
+        assert "nothing leaves" not in words, mode
+        assert "never leaves" not in words, mode
+
+
 def test_with_no_mode_yet_the_tooltip_is_what_it_was(app):
     app._retitle()
 
@@ -83,7 +93,7 @@ def test_the_mode_is_read_from_the_server(app, monkeypatch):
 
     assert seen == [f"{ultron_desktop.API}/v1/ultron/brain"]
     assert app.mode == "local"
-    assert "nothing leaves this PC" in app.icon.title
+    assert "this PC answers" in app.icon.title
 
 
 def test_an_unknown_mode_is_ignored(app, monkeypatch):

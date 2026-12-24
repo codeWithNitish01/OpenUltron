@@ -517,10 +517,11 @@ export function UltronPage() {
     actions?: { ts: number; tool: string; args: string; result: string }[];
     health?: { score: number; at: number; items: { name: string; score: number; detail: string }[] } | null;
   };
-  // Which brain answers (local, cloud or hybrid) and that each dependency is up. Privacy
-  // depends on the first part — "local" means prompts never leave the PC — so the mode is
-  // worth a permanent chip rather than a log line; the rest is what turns "Ultron isn't
-  // working" into the one thing that has to be started, pulled or re-keyed.
+  // Which brain answers (local, cloud or hybrid) and that each dependency is up. Who answers
+  // depends on the first part — "local" is this PC, though a vision question still posts its
+  // frame to the cloud when a vision key is set — so the mode is worth a permanent chip
+  // rather than a log line; the rest is what turns "Ultron isn't working" into the one thing
+  // that has to be started, pulled or re-keyed.
   type BrainMode = { mode: 'local' | 'cloud' | 'hybrid' | 'none'; provider: string | null; local_model: string | null };
   type Health = BrainMode & {
     ok: boolean;
@@ -1854,7 +1855,7 @@ export function UltronPage() {
               className={`jv-mode jv-mode-${brain.mode}`}
               title={
                 brain.mode === 'local'
-                  ? `Local only: prompts stay on this PC, answered by ${brain.local_model ?? 'Ollama'}.`
+                  ? `Local only: answers come from ${brain.local_model ?? 'Ollama'} on this PC right now. A vision question still posts its picture to the cloud when a vision key is set.`
                   : brain.mode === 'cloud'
                     ? `Cloud only: prompts go to ${brain.provider ?? 'your provider'}; there is no local model to fall back on.`
                     : `Hybrid: ${brain.provider ?? 'cloud'} answers first; ${brain.local_model ?? 'the local model'} answers when it is unreachable.`
@@ -2563,7 +2564,7 @@ function micName(status: string): string {
 function healthTitle(h: { mode: string; omniroute: { status: string }; ollama: { status: string }; mic: { status: string } }): string {
   const parts = [
     h.mode === 'local'
-      ? 'Local only: prompts stay on this PC.'
+      ? 'Local only: answers come from this PC right now.'
       : h.mode === 'none'
         ? 'No brain: start Ollama with a model pulled, or add a free AI key.'
         : `Mode: ${modeName(h.mode)}.`,
@@ -2669,7 +2670,7 @@ const CSS = `
 .jv-clock{display:flex;flex-direction:column;align-items:flex-end;margin-right:8px;font-family:"Cascadia Mono",Consolas,monospace}
 .jv-clock span{font-size:22px;letter-spacing:.06em}
 .jv-clock small{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.15em}
-/* Blue keeps "nothing leaves this PC" distinct from the accent red used for actions;
+/* Blue keeps "this PC answers" distinct from the accent red used for actions;
    green is a reachable cloud, amber is both (cloud first, local behind it). */
 .jv-mode{--mode:#7aa2ff;padding:6px 10px;border:1px solid color-mix(in srgb,var(--mode) 55%,transparent);
   border-radius:999px;background:color-mix(in srgb,var(--mode) 12%,transparent);color:var(--mode);

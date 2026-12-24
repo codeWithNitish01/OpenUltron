@@ -33,7 +33,7 @@ from pydantic import BaseModel, Field
 
 from ultron import languages
 from ultron.engine.openai_compat_engines import normalize_openai_base_url
-from ultron.first_run import ollama_host, ollama_models
+from ultron.first_run import has_model, ollama_host, ollama_models
 from ultron.server.cloud_router import _int_env
 from ultron.server.ultron_safety import log_action, recent_actions, redact
 
@@ -2649,21 +2649,6 @@ def machine_stats(sample: float | None = None) -> dict[str, Any]:
     return out
 
 
-# A key in cloud-keys.env or the environment is what makes a cloud answer possible
-# without the OmniRoute gateway: the direct-provider route reads the same keys.
-_CLOUD_KEYS = (
-    "NVIDIA_API_KEY",
-    "OPENROUTER_API_KEY",
-    "OPENAI_API_KEY",
-    "ANTHROPIC_API_KEY",
-    "GEMINI_API_KEY",
-    "GOOGLE_API_KEY",
-    "ZAI_API_KEY",
-    "DEEPSEEK_API_KEY",
-    "ULTRON_API_KEY",
-)
-
-
 def _omniroute_models() -> list[str] | None:
     """The models the local OmniRoute gateway serves, or None when it does not answer.
 
@@ -2698,20 +2683,29 @@ def route_state() -> dict[str, Any]:
 
 
 def brain_mode(state: dict[str, Any] | None = None) -> dict[str, Any]:
-    """Which brain answers, in the three shapes the user can actually be in.
+    """Which brain answers now, in the three shapes the user can actually be in.
 
-    "local" is Ollama only: nothing is reachable in the cloud, so prompts never leave
-    the PC. "cloud" is one provider, named, with no local model to fall back on.
-    "hybrid" is cloud first with a local fallback installed — the documented default.
-    "none" means neither answered, which is a setup problem, not a mode.
+    "local" is Ollama only: nothing is reachable in the cloud, so answers come from
+    this PC. Not "nothing leaves the PC": a vision question still posts its frame to
+    the cloud when a key for it is configured, whatever this says.
+
+    "hybrid" is a cloud that answers with the local model installed behind it — the
+    documented default. "cloud" is a cloud with no local model to fall back on, whether
+    it answers through OmniRoute or through the provider ULTRON_PROVIDER names: a
+    provider with the local model installed is hybrid too, because the brain falls
+    back to it. "none" means neither answered: a setup problem, not a mode.
+
+    The local model is only named when it is installed: naming one that isn't there
+    promises an answer that cannot come.
     """
     state = route_state() if state is None else state
-    has_local = bool(state["local"])
+    local = state["local"]
+    has_local = local is not None and has_model(local, LOCAL_MODEL)
     if state["direct"]:
         return {
-            "mode": "cloud",
+            "mode": "hybrid" if has_local else "cloud",
             "provider": _provider_name(),
-            "local_model": LOCAL_MODEL,
+            "local_model": LOCAL_MODEL if has_local else None,
         }
     routed = state["routed"]
     if routed is not None:
@@ -2734,11 +2728,21 @@ def _provider_name() -> str:
 
 
 def _uses_direct_cloud_router_for_brain() -> bool:
-    """Whether a key is configured for a provider the brain can reach without OmniRoute."""
+    """Whether the provider ULTRON_PROVIDER names can answer without OmniRoute.
+
+    Both halves are needed. A key is not a route: with no provider named the brain asks
+    OmniRoute, so a key only the vision models read — an NVIDIA one, say, added for
+    vision — makes no cloud brain exist, and reporting it as one would hide that the
+    answers come from the PC. The provider's own key is what the route needs, because
+    that is the key _endpoint sends.
+    """
+    name = os.environ.get("ULTRON_PROVIDER", "").strip().lower()
+    if name not in PROVIDERS:
+        return False
+    key_name = PROVIDERS[name][1]
     from ultron.server.cloud_router import _load_keys
 
-    keys = _load_keys()
-    return any(os.environ.get(name) or keys.get(name) for name in _CLOUD_KEYS)
+    return bool(os.environ.get(key_name) or _load_keys().get(key_name))
 
 
 @ultron_router.get("/v1/ultron/brain")

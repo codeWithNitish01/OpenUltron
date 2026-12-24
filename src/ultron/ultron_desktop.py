@@ -1229,10 +1229,11 @@ class UltronApp:
         "starting": (110, 110, 110),
         "failed": (180, 0, 200),
     }
-    # One line per brain mode from /v1/ultron/brain, for the tray tooltip and menu.
-    # "Local" is a privacy fact, not a technical one, so it says so: nothing leaves the PC.
+    # One line per brain mode from /v1/ultron/brain, for the tray tooltip and menu. What
+    # "local" proves is who answers, not that nothing at all leaves: a vision question
+    # still posts its frame to a cloud key when one is set, so the words claim only this.
     MODES = {
-        "local": "local (nothing leaves this PC)",
+        "local": "local (this PC answers)",
         "hybrid": "hybrid (cloud, then local)",
         "cloud": "cloud",
         "none": "no brain (see desktop.log)",

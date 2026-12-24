@@ -1,10 +1,12 @@
-"""The Local / Cloud / Hybrid chip: which brain answers, so what leaves the PC.
+"""The Local / Cloud / Hybrid chip: which brain answers right now.
 
-The chip is a privacy statement, so each shape is asserted from the two things that
-decide it — can a cloud answer, and is a local model installed — never from a string
-that merely looks right in one setup.
+The chip is a statement about privacy, so each shape is asserted from the two things
+that decide it — can a cloud answer, and is the local model installed — never from a
+string that merely looks right in one setup. "local" says who answers, not that nothing
+leaves: a vision question still posts its frame to a cloud key when one is set.
 """
 
+import base64
 import logging
 
 import httpx
@@ -12,7 +14,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from ultron.server import ultron_brain
+from ultron.server import ultron_brain, vision_mode
 
 
 @pytest.fixture
@@ -25,9 +27,10 @@ def app(monkeypatch):
     return TestClient(api)
 
 
-def _setup(monkeypatch, *, omni, local, keys):
+def _setup(monkeypatch, *, omni, local, direct):
     """omni: model ids OmniRoute serves, or None when it is down. local: model names
-    Ollama has, or None when it is down. keys: {env name: value} present."""
+    Ollama has, or None when it is down. direct: ULTRON_PROVIDER names a provider that
+    answers with the key it has, so OmniRoute is never asked."""
 
     def models(*a, **kw):
         if omni is None:
@@ -41,14 +44,14 @@ def _setup(monkeypatch, *, omni, local, keys):
     monkeypatch.setattr(ultron_brain.httpx, "get", models)
     monkeypatch.setattr(ultron_brain, "ollama_models", lambda url=None: local)
     monkeypatch.setattr(
-        ultron_brain, "_uses_direct_cloud_router_for_brain", lambda: bool(keys)
+        ultron_brain, "_uses_direct_cloud_router_for_brain", lambda: direct
     )
-    if keys:
+    if direct:
         monkeypatch.setattr(ultron_brain, "_provider_name", lambda: "Nvidia")
 
 
 def test_local_only_when_nothing_cloud_answers(app, monkeypatch):
-    _setup(monkeypatch, omni=None, local=["qwen3.5:2b"], keys={})
+    _setup(monkeypatch, omni=None, local=["qwen3.5:2b"], direct=False)
     assert app.get("/v1/ultron/brain").json() == {
         "mode": "local",
         "provider": "Ollama",
@@ -57,28 +60,108 @@ def test_local_only_when_nothing_cloud_answers(app, monkeypatch):
 
 
 def test_hybrid_when_omniroute_and_a_local_model_both_answer(app, monkeypatch):
-    _setup(monkeypatch, omni=["ultron-free"], local=["qwen3.5:2b"], keys={})
+    _setup(monkeypatch, omni=["ultron-free"], local=["qwen3.5:2b"], direct=False)
     assert app.get("/v1/ultron/brain").json()["mode"] == "hybrid"
     assert app.get("/v1/ultron/brain").json()["provider"] == "OmniRoute"
 
 
 def test_cloud_without_a_local_fallback_is_not_called_hybrid(app, monkeypatch):
     """OmniRoute up, no local model: nothing falls back, so the honest word is cloud."""
-    _setup(monkeypatch, omni=["ultron-free"], local=None, keys={})
+    _setup(monkeypatch, omni=["ultron-free"], local=None, direct=False)
     body = app.get("/v1/ultron/brain").json()
     assert body["mode"] == "cloud"
     assert body["local_model"] is None
 
 
-def test_a_direct_provider_key_makes_it_cloud_even_without_omniroute(app, monkeypatch):
-    _setup(monkeypatch, omni=None, local=["qwen3.5:2b"], keys={"NVIDIA_API_KEY": "k"})
+def _probe(monkeypatch, *, omni, local):
+    """Only OmniRoute and Ollama are answered by hand: whether a provider key answers
+    without OmniRoute is decided by the real code, as it is on a PC."""
+
+    def models(url, **kw):
+        if omni is None:
+            raise httpx.ConnectError("nothing on the port")
+        body = {"data": [{"id": m} for m in omni]}
+        return httpx.Response(200, json=body, request=httpx.Request("GET", url))
+
+    monkeypatch.setattr(ultron_brain.httpx, "get", models)
+    monkeypatch.setattr(ultron_brain, "ollama_models", lambda url=None: local)
+
+
+# -- what the reviewer found ---------------------------------------------------------
+#
+# Three setups where the chip promised something that was not true. Each test names the
+# setup, the words the user reads, and why the old words were wrong.
+
+_JPEG = "data:image/jpeg;base64," + base64.b64encode(b"\xff\xd8" + b"\0" * 16).decode()
+
+
+def test_an_nvidia_key_alone_makes_no_cloud_brain(app, monkeypatch):
+    """OmniRoute down, NVIDIA_API_KEY set, no ULTRON_PROVIDER: the brain asks OmniRoute,
+    so the answer comes from this PC and the chip says local. But a vision question
+    still posts its picture to integrate.api.nvidia.com, so "local" may not promise
+    that nothing leaves the PC — only that this PC is what answers."""
+    monkeypatch.delenv("ULTRON_PROVIDER", raising=False)
+    monkeypatch.setenv("NVIDIA_API_KEY", "k")
+    monkeypatch.setattr(vision_mode, "_DOWN", {})
+    _probe(monkeypatch, omni=None, local=["qwen3.5:2b"])
+
+    assert app.get("/v1/ultron/brain").json() == {
+        "mode": "local",
+        "provider": "Ollama",
+        "local_model": ultron_brain.LOCAL_MODEL,
+    }
+
+    posted = []
+
+    def post(url, **kw):
+        posted.append(url)
+        answer = {"choices": [{"message": {"content": "A red mug."}}]}
+        return httpx.Response(200, json=answer, request=httpx.Request("POST", url))
+
+    monkeypatch.setattr(vision_mode.httpx, "post", post)
+    assert vision_mode.look(_JPEG, "what is this?") == "A red mug."
+    assert any("integrate.api.nvidia.com" in url for url in posted)
+
+
+@pytest.mark.parametrize(
+    "local, mode, local_model",
+    [
+        (["qwen3.5:2b"], "hybrid", "qwen3.5:2b"),
+        (["nomic-embed-text:latest"], "cloud", None),
+        (None, "cloud", None),
+    ],
+)
+def test_a_direct_provider_is_hybrid_only_with_the_local_model_installed(
+    app, monkeypatch, local, mode, local_model
+):
+    """ULTRON_PROVIDER=nvidia answering on its own: with the local model installed the
+    brain still falls back to it, so the word is hybrid; without it the word is cloud
+    and the local model is not named, because naming one promises an answer that
+    cannot come — and only nomic-embed-text is pulled, so qwen3.5:2b cannot answer."""
+    monkeypatch.setenv("ULTRON_PROVIDER", "nvidia")
+    monkeypatch.setenv("NVIDIA_API_KEY", "k")
+    _probe(monkeypatch, omni=None, local=local)
+
+    assert app.get("/v1/ultron/brain").json() == {
+        "mode": mode,
+        "provider": "Nvidia",
+        "local_model": local_model,
+    }
+
+
+@pytest.mark.parametrize("omni", [None, ["ultron-free"]])
+def test_an_embedding_model_is_not_a_local_brain(app, monkeypatch, omni):
+    """With only nomic-embed-text pulled the chip used to say local and name qwen3.5:2b,
+    which is not there: nothing could answer. has_model is what makes it say so."""
+    _setup(monkeypatch, omni=omni, local=["nomic-embed-text:latest"], direct=False)
+
     body = app.get("/v1/ultron/brain").json()
-    assert body["mode"] == "cloud"
-    assert body["provider"] == "Nvidia"
+    assert body["local_model"] is None
+    assert body["mode"] == ("cloud" if omni else "none")
 
 
 def test_no_brain_at_all_is_reported_rather_than_guessed(app, monkeypatch):
-    _setup(monkeypatch, omni=None, local=None, keys={})
+    _setup(monkeypatch, omni=None, local=None, direct=False)
     assert app.get("/v1/ultron/brain").json()["mode"] == "none"
 
 
@@ -125,8 +208,8 @@ def presence(monkeypatch):
     return state
 
 
-def _health(app, monkeypatch, *, omni, local, keys, age=1.0, mic="idle"):
-    _setup(monkeypatch, omni=omni, local=local, keys=keys)
+def _health(app, monkeypatch, *, omni, local, direct, age=1.0, mic="idle"):
+    _setup(monkeypatch, omni=omni, local=local, direct=direct)
     from ultron.server import sentinel_mode
 
     monkeypatch.setattr(
@@ -138,7 +221,7 @@ def _health(app, monkeypatch, *, omni, local, keys, age=1.0, mic="idle"):
 
 
 def test_health_names_every_dependency_in_the_local_setup(app, monkeypatch):
-    body = _health(app, monkeypatch, omni=None, local=["qwen3.5:2b"], keys={})
+    body = _health(app, monkeypatch, omni=None, local=["qwen3.5:2b"], direct=False)
 
     assert body["ok"] is True and body["mode"] == "local"
     assert body["provider"] == "Ollama" and body["local_model"] == "qwen3.5:2b"
@@ -151,34 +234,34 @@ def test_health_names_every_dependency_in_the_local_setup(app, monkeypatch):
 def test_ollama_up_with_nothing_pulled_is_not_ollama_down(app, monkeypatch):
     """One is a pull, the other is a start: a single "not working" would name the wrong
     fix for whichever it is."""
-    body = _health(app, monkeypatch, omni=["ultron-free"], local=[], keys={})
+    body = _health(app, monkeypatch, omni=["ultron-free"], local=[], direct=False)
 
     assert body["ollama"] == {"status": "empty", "models": 0, "text": "no models"}
     assert body["mode"] == "cloud"
 
 
 def test_omniroute_is_not_used_rather_than_down_when_a_key_answers(app, monkeypatch):
-    body = _health(app, monkeypatch, omni=None, local=["qwen3.5:2b"], keys={"K": "v"})
+    body = _health(app, monkeypatch, omni=None, local=["qwen3.5:2b"], direct=True)
 
     assert body["omniroute"] == {"status": "unused", "models": 0, "text": "not used"}
     assert body["provider"] == "Nvidia"
 
 
 def test_no_brain_at_all_is_not_ok(app, monkeypatch):
-    body = _health(app, monkeypatch, omni=None, local=None, keys={})
+    body = _health(app, monkeypatch, omni=None, local=None, direct=False)
 
     assert body["ok"] is False and body["mode"] == "none"
     assert body["ollama"]["text"] == "not running"
 
 
 def test_the_microphone_is_unknown_until_the_desktop_app_reports(app, monkeypatch):
-    body = _health(app, monkeypatch, omni=None, local=["q"], keys={}, age=600)
+    body = _health(app, monkeypatch, omni=None, local=["q"], direct=False, age=600)
 
     assert body["mic"] == {"status": "unknown"}
 
 
 def test_a_microphone_problem_is_its_own_field(app, monkeypatch):
-    body = _health(app, monkeypatch, omni=None, local=["q"], keys={}, mic="error")
+    body = _health(app, monkeypatch, omni=None, local=["q"], direct=False, mic="error")
 
     assert body["mic"]["status"] == "problem"
 
