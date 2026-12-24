@@ -17,6 +17,8 @@ def _reset_brain_state(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setitem(b._BRAIN, "model", "")
     monkeypatch.setitem(b._BRAIN, "ms", 0)
     monkeypatch.delitem(b._BRAIN, "t", raising=False)
+    # The model is asked of Ollama on use; these tests never depend on one.
+    monkeypatch.setattr(b, "_local_model", lambda: "qwen3:4b")
 
 
 def _exhaust(gen) -> tuple[list[str], dict[str, Any]]:
@@ -45,7 +47,10 @@ def test_local_messages_uses_native_shape_for_multiple_tool_calls() -> None:
                 {
                     "id": "call_a",
                     "type": "function",
-                    "function": {"name": "browser_open", "arguments": '{"url": "https://a.example"}'},
+                    "function": {
+                        "name": "browser_open",
+                        "arguments": '{"url": "https://a.example"}',
+                    },
                 },
                 {
                     "id": "call_b",
@@ -67,7 +72,12 @@ def test_local_messages_uses_native_shape_for_multiple_tool_calls() -> None:
             "role": "assistant",
             "content": "Doing two things.",
             "tool_calls": [
-                {"function": {"name": "browser_open", "arguments": {"url": "https://a.example"}}},
+                {
+                    "function": {
+                        "name": "browser_open",
+                        "arguments": {"url": "https://a.example"},
+                    }
+                },
                 {"function": {"name": "web_search", "arguments": {"query": "x"}}},
             ],
         },
@@ -106,7 +116,9 @@ def test_local_messages_does_not_leak_extra_keys_to_cloud_shape() -> None:
     }
     assert converted[1] == {"role": "tool", "content": "ok", "tool_name": "status"}
     assert "tool_call_id" not in converted[1]
-    assert all(set(m) <= {"role", "content", "tool_calls", "tool_name"} for m in converted)
+    assert all(
+        set(m) <= {"role", "content", "tool_calls", "tool_name"} for m in converted
+    )
 
 
 def test_local_payload_includes_tools_and_native_messages(
@@ -124,7 +136,10 @@ def test_local_payload_includes_tools_and_native_messages(
                 {
                     "id": "call_1",
                     "type": "function",
-                    "function": {"name": "browser_open", "arguments": '{"url": "https://example.com"}'},
+                    "function": {
+                        "name": "browser_open",
+                        "arguments": '{"url": "https://example.com"}',
+                    },
                 }
             ],
         },
@@ -333,11 +348,16 @@ def test_chat_stream_local_only_calls_ollama_with_tools_no_cloud(
 
     monkeypatch.setattr(b.httpx, "stream", fake_stream)
     chunks, reply = _exhaust(
-        b._chat_stream([{"role": "user", "content": "open example.com"}], local_only=True)
+        b._chat_stream(
+            [{"role": "user", "content": "open example.com"}], local_only=True
+        )
     )
 
     assert [u for u, _ in seen] == [f"{b.LOCAL_URL}/api/chat"]
-    assert any(t["function"]["name"] == "browser_open" for t in seen[0][1]["tools"])
+    # "Local only" sends a short list, not all 42 tools (~4,000 of 8,192 tokens).
+    assert sorted(t["function"]["name"] for t in seen[0][1]["tools"]) == sorted(
+        b.LOCAL_ONLY_TOOLS
+    )
     assert chunks == []
     assert reply["tool_calls"] == [
         {
@@ -406,7 +426,9 @@ def test_chat_stream_cloud_failure_falls_back_to_local_with_tools(
 
     assert seen[0][0] == f"{b.OMNIROUTE}/v1/chat/completions"
     assert seen[1][0] == f"{b.LOCAL_URL}/api/chat"
-    assert any(t["function"]["name"] == "web_search" for t in seen[1][1]["tools"])
+    # After a cloud failure the small model gets no tools: they cost it the
+    # question's room and it can't drive the browser anyway.
+    assert "tools" not in seen[1][1]
     assert chunks == []
     assert reply["tool_calls"] == [
         {
@@ -507,7 +529,10 @@ def test_reply_events_local_only_runs_tool_and_feeds_result_back(
                 "role": "assistant",
                 "content": "",
                 "tool_calls": [
-                    {"id": "call_1", "function": {"name": "browser_open", "arguments": "{}"}}
+                    {
+                        "id": "call_1",
+                        "function": {"name": "browser_open", "arguments": "{}"},
+                    }
                 ],
             },
             {"role": "tool", "content": "done"},
@@ -517,7 +542,9 @@ def test_reply_events_local_only_runs_tool_and_feeds_result_back(
     text = "".join(e for e in events if isinstance(e, str))
     assert "Opened example.com." in text
     assert any(
-        isinstance(e, dict) and e.get("type") == "tool" and e.get("name") == "browser_open"
+        isinstance(e, dict)
+        and e.get("type") == "tool"
+        and e.get("name") == "browser_open"
         for e in events
     )
 

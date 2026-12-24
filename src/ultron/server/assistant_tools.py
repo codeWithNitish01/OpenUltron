@@ -40,7 +40,7 @@ import tomllib
 from ultron import languages
 from ultron.core.paths import get_config_dir
 from ultron.core.utils import open_path
-from ultron.first_run import ollama_host
+from ultron.first_run import DEFAULT_LOCAL_MODEL, local_model, ollama_host
 from ultron.server.ultron_safety import _lock, db, looks_secret
 
 logger = logging.getLogger(__name__)
@@ -50,33 +50,16 @@ logging.getLogger("httpx").setLevel(logging.WARNING)
 LOCAL_URL = ollama_host()
 
 
-def _pick_vision_model() -> str:
-    """The vision model: ULTRON_VISION_MODEL if installed in Ollama, else an
-    installed model, else the configured value (never a missing hardcoded id
-    when Ollama answers)."""
-    preferred = os.environ.get("ULTRON_VISION_MODEL", "").strip()
-    try:
-        r = httpx.get(
-            f"{LOCAL_URL}/api/tags",
-            timeout=httpx.Timeout(2.0, connect=1.0),
-        )
-        r.raise_for_status()
-        installed = [
-            m.get("name", "") for m in r.json().get("models", []) if m.get("name")
-        ]
-    except Exception:
-        installed = []
-    if installed:
-        if preferred and preferred in installed:
-            return preferred
-        env_fallback = os.environ.get("OMNIROUTE_LOCAL_FALLBACK", "").strip()
-        if env_fallback and env_fallback in installed:
-            return env_fallback
-        return installed[0]
-    return preferred or "qwen3.5:2b"
+def vision_model() -> str:
+    """The model that reads the screen: ULTRON_VISION_MODEL when it is installed,
+    else an installed one that can see. Asked when the screen is read, not at
+    import, so a server started before Ollama still works, and an embedding
+    model is never asked to look at a picture."""
+    return local_model(
+        LOCAL_URL, os.environ.get("ULTRON_VISION_MODEL", ""), vision=True
+    )
 
 
-VISION_MODEL = _pick_vision_model()
 # Loading the model takes ~17-50 s; kept loaded it answers in ~5 s. It holds
 # ~2.7 GB of the GPU's 4 GB while loaded. ponytail: "-1" (always loaded) by
 # default; set ULTRON_VISION_KEEP=30m to free the GPU for games after 30 idle minutes.
@@ -389,11 +372,14 @@ def _scheduler() -> None:
 
 def _warm_vision() -> None:
     """Load the local model now so the first screen read (and cloud fallback) is fast."""
+    model = vision_model()
+    if not model:  # nothing installed can read an image
+        return
     try:
         httpx.post(
             f"{LOCAL_URL}/api/generate",
             json={
-                "model": VISION_MODEL,
+                "model": model,
                 "keep_alive": VISION_KEEP,
                 "options": {
                     "num_ctx": 8192,
@@ -403,7 +389,7 @@ def _warm_vision() -> None:
             timeout=180,
         )
     except Exception as exc:
-        logger.warning("Couldn't preload %s: %s", VISION_MODEL, exc)
+        logger.warning("Couldn't preload %s: %s", model, exc)
 
 
 def start() -> None:
@@ -472,6 +458,12 @@ def calendar_events(day: str | None = "today", days: int = 1) -> list[dict[str, 
 def read_screen(question: str) -> str:
     from PIL import ImageGrab
 
+    model = vision_model()
+    if not model:
+        return (
+            "None of your Ollama models can read an image. "
+            f"Run: ollama pull {DEFAULT_LOCAL_MODEL}"
+        )
     img = ImageGrab.grab()
     # ponytail: 896 px reads ~5 s warm on a GTX 1650 (1280 px: ~9 s); first use adds model load time.
     img.thumbnail((896, 896))
@@ -481,7 +473,7 @@ def read_screen(question: str) -> str:
         f"{LOCAL_URL}/api/chat",
         timeout=180,
         json={
-            "model": VISION_MODEL,
+            "model": model,
             "stream": False,
             "think": False,
             "keep_alive": VISION_KEEP,

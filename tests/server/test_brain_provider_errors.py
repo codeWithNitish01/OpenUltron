@@ -13,6 +13,13 @@ from ultron.server import assistant_tools, ultron_brain
 
 GOOGLE = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
 SIGNED = {"google": {"thought_signature": "abc"}}
+LOCAL = "qwen3.5:2b"  # what Ollama would answer with in these tests
+
+
+@pytest.fixture(autouse=True)
+def _no_running_ollama(monkeypatch):
+    """The model is asked of Ollama on use; these tests never depend on one."""
+    monkeypatch.setattr(ultron_brain, "_local_model", lambda: LOCAL)
 
 
 def _call(**extra):
@@ -183,7 +190,7 @@ def test_without_a_brain_it_says_why(cloud, replies, key, said):
 
 
 OMNIROUTE_CHAT = f"{ultron_brain.OMNIROUTE}/v1/chat/completions"
-PULL = f"ollama pull {ultron_brain.LOCAL_MODEL}"
+PULL = f"ollama pull {LOCAL}"
 
 
 # A closed local port: refused at once, or on Windows only after the connect timeout.

@@ -406,8 +406,9 @@ def test_ollama_list_reads_names_sizes_and_vision(monkeypatch):
         first_run.httpx, "get", lambda url, **kw: FakeResponse(200, tags)
     )
     assert REAL_OLLAMA_LIST(DEFAULT) == [
-        first_run.LocalModel("qwen3.5:2b", 2.7, True),
-        first_run.LocalModel("old:7b", 0.0, None),
+        # "vision" is reported, so it answers; without capabilities, the name decides.
+        first_run.LocalModel("qwen3.5:2b", 2.7, True, True),
+        first_run.LocalModel("old:7b", 0.0, None, True),
     ]
 
 
