@@ -58,10 +58,20 @@ def doctor(request: Request) -> Dict[str, Any]:
     ok = sum(1 for c in checks if c.status == "ok")
     warn = sum(1 for c in checks if c.status == "warn")
     fail = sum(1 for c in checks if c.status == "fail")
+
+    # The panel offers a model switcher. It needs the installed list on load,
+    # not only after a test: otherwise you can only change the model once a
+    # probe has already failed.
+    try:
+        local_models = ollama_models(ollama_url()) or []
+    except Exception:
+        local_models = []
+
     return {
         "ok": True,
         "summary": {"ok": ok, "warn": warn, "fail": fail},
         "checks": _checks_to_dicts(checks),
+        "local_models": local_models,
     }
 
 

@@ -318,3 +318,39 @@ class TestSwitchLocalIsPcOnly:
         )
         assert r.status_code == 403
         assert wrote == []
+
+
+class TestDoctorGetListsLocalModels:
+    def test_get_returns_local_models_so_the_switcher_can_show(self, monkeypatch):
+        """Point 3: the picker must not wait for a failed probe to know the list."""
+        import ultron.server.doctor_routes as dr
+
+        monkeypatch.setattr(
+            "ultron.server.doctor_routes._run_all_checks",
+            lambda *, probe_remote=False: [CheckResult("Python", "ok", "3.12")],
+        )
+        monkeypatch.setattr(
+            dr, "ollama_models", lambda u=None: ["llama3:8b", "qwen3:4b"]
+        )
+        app, _ = _make_app(monkeypatch)
+        client = TestClient(app, base_url="http://127.0.0.1:8010")
+        data = client.get("/v1/ultron/doctor").json()
+        assert data["local_models"] == ["llama3:8b", "qwen3:4b"]
+
+    def test_get_still_answers_when_ollama_is_down(self, monkeypatch):
+        import ultron.server.doctor_routes as dr
+
+        monkeypatch.setattr(
+            "ultron.server.doctor_routes._run_all_checks",
+            lambda *, probe_remote=False: [CheckResult("Python", "ok", "3.12")],
+        )
+
+        def boom(u=None):
+            raise RuntimeError("connection refused")
+
+        monkeypatch.setattr(dr, "ollama_models", boom)
+        app, _ = _make_app(monkeypatch)
+        client = TestClient(app, base_url="http://127.0.0.1:8010")
+        r = client.get("/v1/ultron/doctor")
+        assert r.status_code == 200
+        assert r.json()["local_models"] == []

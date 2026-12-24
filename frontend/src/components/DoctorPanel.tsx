@@ -73,9 +73,12 @@ export const DoctorPanel = (): ReactElement => {
         ok?: boolean;
         error?: string;
         checks?: DoctorCheck[];
+        local_models?: string[];
       };
       if (!data.ok) throw new Error(data.error ?? 'doctor failed');
       setChecks(data.checks ?? []);
+      // Offer the switcher from the start, not only after a failed probe.
+      setInstalled(data.local_models ?? []);
     } catch (exc) {
       setError(exc instanceof Error ? exc.message : String(exc));
     } finally {
@@ -212,10 +215,18 @@ export const DoctorPanel = (): ReactElement => {
             {checks.map((c, i) => {
               const icon = statusIcon(c.status);
               return (
-                <li key={i} className={statusClass(c.status)}>
-                  <span aria-label={statusLabel(c.status)}>{icon}</span>
-                  <b>{c.name}</b>{' '}
-                  <span>{c.message}</span>
+                <li
+                  key={i}
+                  className={`doctor-check ${statusClass(c.status)}`}
+                >
+                  <span
+                    className="doctor-check-icon"
+                    aria-label={statusLabel(c.status)}
+                  >
+                    {icon}
+                  </span>
+                  <span className="doctor-check-name">{c.name}</span>
+                  <span className="doctor-check-message">{c.message}</span>
                   {c.details && (
                     <details>
                       <summary>Details</summary>
@@ -258,7 +269,7 @@ export const DoctorPanel = (): ReactElement => {
           {answerError}
         </p>
       )}
-      {installed.length > 0 && answerError && (
+      {installed.length > 0 && (
         <>
           <label htmlFor="doctor-switch-model">
             Switch local model
