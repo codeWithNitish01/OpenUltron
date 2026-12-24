@@ -97,6 +97,7 @@ class PilotService : AccessibilityService() {
         val did = ArrayList<String>()
         var last = ""
         var same = 0
+        var doubted = false
         repeat(ROUNDS) {
             show("Looking", listOf("STOP"))
             var screen = read()
@@ -112,7 +113,15 @@ class PilotService : AccessibilityService() {
                 val step = PilotRules.parse(line) ?: continue
                 check()
                 // Claimed right after acting: look at the result first.
-                if (step.cmd == "done") { if (acted) break else return step.text }
+                if (step.cmd == "done") {
+                    if (acted) break
+                    val missing = PilotRules.unproved(step.text, screen.text) ?: return step.text
+                    if (doubted) return "${step.text.trimEnd('.')}. But I can't see $missing on the screen, so please check."
+                    doubted = true
+                    did.add("done -> NOT accepted: the screen doesn't show $missing. Read what it shows, and do it again if it's wrong")
+                    acted = true
+                    break
+                }
                 // The same step on the same screen, three times: it isn't working.
                 same = if (line.trim() + screen.text == last) same + 1 else 1
                 last = line.trim() + screen.text
@@ -309,7 +318,7 @@ class PilotService : AccessibilityService() {
 
     // --------------------------------------------------------------- asking
     private fun ask(routes: List<PilotRoute>, user: String): String {
-        for (r in routes) {
+        PilotRules.twice(routes, { SystemClock.sleep(2_000) }) { r ->
             check()
             var c: HttpURLConnection? = null
             try {
@@ -325,17 +334,18 @@ class PilotService : AccessibilityService() {
                 val messages = JSONArray().put(JSONObject().put("role", "system").put("content", PilotRules.PROMPT)).put(JSONObject().put("role", "user").put("content", user))
                 val body = JSONObject(r.body.toString()).put("messages", messages).put("stream", false)
                 c.outputStream.use { it.write(body.toString().toByteArray()) }
-                if (c.responseCode != 200) continue
+                if (c.responseCode != 200) return@twice null
                 val text = JSONObject(c.inputStream.bufferedReader().readText()).getJSONArray("choices").getJSONObject(0).getJSONObject("message").optString("content")
                 val plain = text.replace(Regex("(?s)<think>.*?</think>"), "").trim()
-                if (plain.isNotEmpty() && plain != "null") return plain
+                if (plain.isNotEmpty() && plain != "null") return@twice plain
             } catch (_: Exception) {
                 // this one is busy or away: the next one answers
             } finally {
                 http = null
                 c?.disconnect()
             }
-        }
+            null
+        }?.let { return it }
         check()
         throw Stopped("None of my AIs answered. Try again in a moment.")
     }

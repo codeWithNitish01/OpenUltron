@@ -75,4 +75,26 @@ class PilotRulesTest {
         assertFalse(PilotRules.typable("4111111111111111"))
         assertTrue(PilotRules.typable("I'll be there at 8"))
     }
+
+    @Test fun asksEveryAiASecondTimeBeforeGivingUp() {
+        val asked = mutableListOf<String>()
+        fun run(answers: List<String?>): String? { asked.clear(); return PilotRules.twice(listOf("a", "b"), { asked += "pause" }) { r -> asked += r; answers[asked.count { it != "pause" } - 1] } }
+        assertEquals("ok", run(listOf("ok")))
+        assertEquals(listOf("a"), asked)
+        assertEquals("ok", run(listOf(null, null, "ok")))
+        assertEquals(listOf("a", "b", "pause", "a"), asked)
+        assertEquals(null, run(listOf(null, null, null, null)))
+        assertEquals(5, asked.size)
+        assertEquals(null, PilotRules.twice(emptyList<String>(), { error("no pause") }) { "x" })
+    }
+
+    @Test fun aResultMustBeOnTheScreen() {
+        val wrong = "App: Calculator\ntext \"55\"\nbutton \"9\"\nbutton \"4\""
+        assertEquals("9", PilotRules.unproved("5 + 4 = 9", wrong))
+        assertEquals("9", PilotRules.unproved("5 plus 4 is 9.", wrong))
+        assertEquals(null, PilotRules.unproved("5 + 4 = 9", wrong.replace("55", "9")))
+        assertEquals(null, PilotRules.unproved("12 times 30 equals 1,360.", "text \"= 1360\""))
+        assertEquals(null, PilotRules.unproved("Liked 2 posts.", "text \"Photogram\""))
+        assertEquals(null, PilotRules.unproved("Settings is open.", wrong))
+    }
 }

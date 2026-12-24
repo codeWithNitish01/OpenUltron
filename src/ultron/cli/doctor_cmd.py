@@ -358,6 +358,71 @@ def _check_speech_backend() -> CheckResult:
         )
 
 
+def _check_cloud_brain(*, probe_remote: bool = False) -> CheckResult:
+    """Can Ultron's cloud brain be reached the way this shell is set up?
+
+    Says only whether a key is there, never the key.
+    """
+    import httpx
+
+    try:
+        from ultron.server import ultron_brain
+        from ultron.server.cloud_router import _load_keys
+
+        # "Start Ultron.cmd" loads cloud-keys.env; a plain shell has not.
+        env = {**_load_keys(), **{k: v for k, v in os.environ.items() if v}}
+        name = env.get("ULTRON_PROVIDER", "").strip().lower()
+        if name in ultron_brain.PROVIDERS:
+            _, key_name, model = ultron_brain.PROVIDERS[name]
+            if not env.get(key_name, "").strip():
+                return CheckResult(
+                    "Cloud brain", "warn", f"{name}: {key_name} is not set"
+                )
+            model = env.get("ULTRON_BRAIN_MODEL", "").strip() or model
+            return CheckResult("Cloud brain", "ok", f"{name} ({model}), key set")
+        url = env.get("OMNIROUTE_URL", "").strip().rstrip("/").removesuffix("/v1")
+        url = url or ultron_brain.OMNIROUTE
+        if not probe_remote and not endpoint_is_loopback(url):
+            return CheckResult(
+                "Cloud brain",
+                "warn",
+                "OmniRoute is on another device, not contacted",
+                details="Use --probe-remote to check it.",
+            )
+        key = env.get("OMNIROUTE_API_KEY", "").strip()
+        headers = {"Authorization": f"Bearer {key}"} if key else {}
+        reply = httpx.get(f"{url}/v1/models", headers=headers, timeout=3)
+        if reply.status_code >= 400:
+            return CheckResult(
+                "Cloud brain", "warn", f"OmniRoute answers {reply.status_code}"
+            )
+        return CheckResult("Cloud brain", "ok", "OmniRoute answers")
+    except httpx.HTTPError:
+        return CheckResult(
+            "Cloud brain",
+            "warn",
+            "OmniRoute does not answer",
+            details="Start OmniRoute, or set ULTRON_PROVIDER and its key.",
+        )
+    except Exception as exc:
+        return CheckResult("Cloud brain", "warn", f"Could not check: {exc}")
+
+
+def _check_microphone() -> CheckResult:
+    """Is there a microphone to hear the wake word with?"""
+    try:
+        import sounddevice as sd
+
+        return CheckResult("Microphone", "ok", sd.query_devices(kind="input")["name"])
+    except Exception as exc:
+        return CheckResult(
+            "Microphone",
+            "warn",
+            "No input device found",
+            details=str(exc) or None,
+        )
+
+
 def _check_security_profile() -> CheckResult:
     """Check if a security profile is configured."""
     try:
@@ -452,6 +517,8 @@ def _run_all_checks(*, probe_remote: bool = False) -> List[CheckResult]:
                     pass
     checks.extend(_check_optional_deps())
     checks.append(_check_speech_backend())
+    checks.append(_check_microphone())
+    checks.append(_check_cloud_brain(probe_remote=probe_remote))
     checks.append(_check_nodejs())
     checks.append(_check_security_profile())
     return checks

@@ -10,6 +10,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+**Accessibility: ADHD mode.** Settings, then **Accessibility**. Ultron answers with
+the next step first, in a few short sentences, one step at a time. Off by default.
+The switch is kept on the PC, so it also applies to the desktop voice and Telegram.
+
 **Vision mode.** Press **Vision mode** (under the core or the eye in the top bar) or
 say "Ultron, vision mode", and your webcam fills the HUD. Show Ultron anything and
 ask: calories in your food, whether the chicken is cooked, how your makeup looks,
@@ -27,7 +31,10 @@ your PC by QR code. Orb and humanoid looks, voice, and a camera mode with the ba
 camera, the front one or both at once. Without the PC it answers with free NVIDIA,
 OpenRouter and Google keys, or offline with Google's Gemma on the phone. Claude and
 OpenAI keys work too, but only after you switch one on and accept that it costs money.
-Tested on an emulator so far; build it yourself, there is no APK yet.
+Test APKs are on the [releases page](https://github.com/codeWithNitish01/OpenUltron/releases).
+Up to 1.0.4 it also gained Pilot (taps, scrolls and types in your apps, and asks
+before it posts, sends, buys or deletes), instant commands that need no AI key,
+and weather, news, web search and memory without the PC.
 
 **"Hey Ultron" on Android** (10 or newer). Say the name and Ultron opens and listens,
 also when the app is closed or the screen is off. Off by default: Settings →

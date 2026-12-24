@@ -23,6 +23,7 @@ from ultron.engine._http_async import (
     AsyncHTTPEngineMixin,
 )
 from ultron.engine._stubs import StreamChunk
+from ultron.first_run import ollama_host
 
 logger = logging.getLogger(__name__)
 
@@ -121,8 +122,6 @@ class OllamaEngine(AsyncHTTPEngineMixin, InferenceEngine):
     # shared ``_raise_stream_http_error`` keeps its default (no
     # ``EngineContextLengthError`` branch, unlike the OpenAI-compat engines).
 
-    _DEFAULT_HOST = "http://localhost:11434"
-
     def __init__(
         self,
         host: str | None = None,
@@ -131,8 +130,7 @@ class OllamaEngine(AsyncHTTPEngineMixin, InferenceEngine):
     ) -> None:
         # Priority: explicit host (from config.toml) > OLLAMA_HOST env var > default
         if host is None:
-            env_host = os.environ.get("OLLAMA_HOST")
-            host = env_host or self._DEFAULT_HOST
+            host = ollama_host()
         self._host = host.rstrip("/")
         # Used by the shared async streaming plumbing (AsyncHTTPEngineMixin) so a
         # wedged token read is bounded by ``timeout`` instead of hanging the

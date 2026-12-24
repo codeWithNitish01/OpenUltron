@@ -1394,7 +1394,11 @@ window.Sentinel = {
   debug: { scene, camera, bloom, RIP, U, RADAR, renderer, head, fx, st, get contours() { return contours; } },
 };
 // without the head the bare core is a blinding white glow: stay dark until it is there
-loadDefaultBust().finally(() => { document.getElementById('stage').style.opacity = 1; });
+loadDefaultBust().finally(() => {
+  const stage = document.getElementById('stage');
+  stage.addEventListener('transitionend', () => parent.postMessage({ ready: true }, '*'), { once: true });   // the Ultron window shows it now
+  stage.style.opacity = 1;
+});
 </script>
 </body>
 </html>

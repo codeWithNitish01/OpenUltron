@@ -237,9 +237,11 @@ def _stream(messages: list[dict[str, Any]]):  # -> Iterator[str]
                 began = True
                 yield piece
             return
-        except (httpx.HTTPError, TimeoutError):
-            if last or began:  # never repeat a line it already wrote
+        except (httpx.HTTPError, TimeoutError) as exc:
+            if began:  # never repeat a line it already wrote
                 raise
+            if last:  # worded for the user (no key, limit, unreachable), key-free
+                raise b._NoBrain(b._why_no_brain(exc, headers)) from exc
             _SLOW["until"] = time.time() + SLOW_S
             logger.warning("Pilot model %s failed; using the brain's", req["model"])
 
@@ -532,8 +534,10 @@ def run(conv: str, said: str, run_tool=None):  # noqa: ANN001, PLR0912, PLR0915 
     except Exception as exc:
         logger.warning("Pilot run failed: %s", exc)
         _cursor(state="error")
+        why = str(exc) if isinstance(exc, ultron_brain._NoBrain) else ""
         yield finish(
-            "Pilot mode hit a problem talking to my brain. Try again in a moment.",
+            why
+            or "Pilot mode hit a problem talking to my brain. Try again in a moment.",
             "error",
         )
     finally:

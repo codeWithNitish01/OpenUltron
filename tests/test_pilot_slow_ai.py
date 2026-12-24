@@ -83,3 +83,10 @@ def test_the_last_model_is_waited_for(ai):
     ai.lines["own"] = [httpx.ReadTimeout("x")]
     ai.lines["brain"] = [0.15, KEEPALIVE, text("done")]
     assert list(pm._stream([])) == ["done"]
+
+
+def test_when_every_model_fails_the_reason_is_worded_for_the_user(ai):
+    ai.lines["own"] = [httpx.ReadTimeout("x")]
+    ai.lines["brain"] = [httpx.ConnectError("refused")]
+    with pytest.raises(b._NoBrain, match="I can't reach my AI brain"):
+        list(pm._stream([]))

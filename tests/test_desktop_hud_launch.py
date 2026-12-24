@@ -46,3 +46,59 @@ def test_ensure_services_starts_hud_with_python_module_not_ultron_exe(
         "5273",
     ]
     assert not any("ultron.exe" in part.lower() for part in cmd)
+
+
+def _join_hud_threads() -> None:
+    import threading
+
+    for t in threading.enumerate():
+        if t.name == "ultron-open-hud":
+            t.join(timeout=5)
+
+
+def test_open_hud_deduplicates_rapid_clicks(monkeypatch: pytest.MonkeyPatch) -> None:
+    import threading
+
+    gate = threading.Event()
+    calls: list[list[str]] = []
+
+    monkeypatch.setattr(ultron_desktop, "_hud_window", lambda: 0)
+    monkeypatch.setattr(ultron_desktop, "EDGE", Path("msedge.exe"))
+    monkeypatch.setattr(ultron_desktop, "_is_hud", lambda p: gate.wait(2) and p == 5173)
+    monkeypatch.setattr(ultron_desktop.time, "sleep", lambda _s: None)
+    monkeypatch.setattr(
+        ultron_desktop.subprocess, "Popen", lambda cmd, **_k: calls.append(list(cmd))
+    )
+
+    for _ in range(5):
+        ultron_desktop.open_hud()
+    gate.set()
+    _join_hud_threads()
+
+    assert len(calls) == 1
+
+
+def test_open_hud_rechecks_window_before_launching_edge(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[list[str]] = []
+    focus_checks = iter([False, True])
+    focus_count = 0
+
+    def fake_focus() -> bool:
+        nonlocal focus_count
+        focus_count += 1
+        return next(focus_checks, True)
+
+    monkeypatch.setattr(ultron_desktop, "_focus_hud", fake_focus)
+    monkeypatch.setattr(ultron_desktop, "EDGE", Path("msedge.exe"))
+    monkeypatch.setattr(ultron_desktop, "_is_hud", lambda p: p == 5173)
+    monkeypatch.setattr(
+        ultron_desktop.subprocess, "Popen", lambda cmd, **_k: calls.append(list(cmd))
+    )
+
+    ultron_desktop.open_hud()
+    _join_hud_threads()
+
+    assert focus_count == 2
+    assert calls == []
