@@ -32,6 +32,7 @@ import sys
 import threading
 import time
 import webbrowser
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -145,6 +146,9 @@ def _is_ultron(port: int) -> bool:
 
 
 def _is_hud(port: int) -> bool:
+    # A closed port takes httpx about 4 s on Windows; the socket check gives up after 1 s.
+    if not _port_open(port):
+        return False
     try:
         return (
             "<title>Ultron</title>"
@@ -152,6 +156,14 @@ def _is_hud(port: int) -> bool:
         )
     except httpx.HTTPError:
         return False
+
+
+def _find_hud(ports) -> int | None:
+    """The first of `ports` serving Ultron's HUD. Checked together: one at a time, the
+    closed ports hold up the window long after the HUD is ready."""
+    ports = list(ports)
+    with ThreadPoolExecutor(max_workers=len(ports)) as pool:
+        return next((p for p, ok in zip(ports, pool.map(_is_hud, ports)) if ok), None)
 
 
 def _pick_port(first: int, ours, env: str) -> int:
@@ -915,7 +927,7 @@ def open_hud() -> None:
             for _ in range(120):
                 env = os.environ.get("ULTRON_HUD_PORT", "")
                 ports = [int(env)] if env.isdigit() else range(5173, 5183)
-                port = next((p for p in ports if _is_hud(p)), None)
+                port = _find_hud(ports)
                 if port:
                     url = f"http://localhost:{port}/ultron?app=1"  # app=1: the page can float
                     break

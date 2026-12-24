@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 from pathlib import Path
 
 import pytest
@@ -102,3 +103,28 @@ def test_open_hud_rechecks_window_before_launching_edge(
 
     assert focus_count == 2
     assert calls == []
+
+
+def test_find_hud_checks_ports_together_and_returns_the_first_match(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Every port waits for the others here, so checking one at a time would fail."""
+    together = threading.Barrier(10, timeout=5)
+
+    def is_hud(port: int) -> bool:
+        together.wait()
+        return port in (5175, 5178)
+
+    monkeypatch.setattr(ultron_desktop, "_is_hud", is_hud)
+    assert ultron_desktop._find_hud(range(5173, 5183)) == 5175
+
+
+def test_is_hud_skips_the_request_when_the_port_is_closed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def get(*_a, **_k):
+        raise AssertionError("no request should be sent to a closed port")
+
+    monkeypatch.setattr(ultron_desktop, "_port_open", lambda _port: False)
+    monkeypatch.setattr(ultron_desktop.httpx, "get", get)
+    assert ultron_desktop._is_hud(5173) is False
