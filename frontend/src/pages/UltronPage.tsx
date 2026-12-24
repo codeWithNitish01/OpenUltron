@@ -20,6 +20,7 @@ import { PhoneSettings, pageBefore, WhatsNew, type SettingsPage } from '../compo
 import { UpdateSheet, useUpdate } from '../components/PhoneUpdate';
 import { LinkQr, PhoneScan } from '../components/PhoneLink';
 import { PhoneSetup, type SetupStep } from '../components/PhoneSetup';
+import { BrainSettingsPanel, activeBrainLabel, brainModeWord, type BrainSettings } from '../components/BrainSettingsPanel';
 import { answer, cloudNames, forgetPcKeys, gemmaState, pcKeys, routes as phoneRoutes, warmGemma, why } from '../lib/brain';
 import { hydrateVault } from '../lib/vault';
 import { parseCommand, runCommand } from '../lib/commands';
@@ -278,6 +279,7 @@ export function UltronPage() {
   settingsRef.current = settings;
   const [showSettings, setShowSettings] = useState(false);
   const [settingsPage, setSettingsPage] = useState<SettingsPage>('menu'); // phone
+  const [brainSettings, setBrainSettings] = useState<BrainSettings | null>(null);
   // First run: the setup tour (step VOICE records the owner's voice). null = closed.
   const [tour, setTour] = useState<number | null>(() =>
     // The tour is about the PC (and records your voice in the browser): not on the phone.
@@ -458,6 +460,10 @@ export function UltronPage() {
   const [adhd, setAdhd] = useState<boolean | null>(null);
   useEffect(() => {
     if (!showSettings) return;
+    fetch(hub() + '/v1/ultron/settings', { headers: authHeaders() })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => setBrainSettings(d as BrainSettings | null))
+      .catch(() => setBrainSettings(null));
     fetch(hub() + '/v1/ultron/accessibility', { headers: authHeaders() })
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => setAdhd(d ? !!d.adhd : null))
@@ -1954,6 +1960,12 @@ export function UltronPage() {
           <dl>
             <dt>Model</dt>
             <dd title={stats?.model}>{stats?.model ? stats.model.split('/').pop() : settings.model === 'ultron-free' ? 'Cloud · auto-fallback' : 'Local only'}</dd>
+            {brainSettings && (
+              <>
+                <dt>Brain mode</dt>
+                <dd title={activeBrainLabel(brainSettings)}>{brainModeWord(brainSettings)}</dd>
+              </>
+            )}
             {stats?.gpu && <><dt>Graphics</dt><dd>{stats.gpu.name}</dd></>}
             <dt>Speed</dt>
             <dd>{!stats ? 'connecting…' : stats.reply_ms ? `${(stats.reply_ms / 1000).toFixed(1)} s to first word` : 'no reply yet'}</dd>
@@ -2284,6 +2296,8 @@ export function UltronPage() {
                 <option value="qwen3.5:2b">Local only (private, slower)</option>
               </select>
             </label>
+
+            <BrainSettingsPanel onSaved={(saved) => setBrainSettings(saved)} />
 
             <label>
               Speech recognition
