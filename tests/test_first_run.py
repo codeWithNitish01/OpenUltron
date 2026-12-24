@@ -241,11 +241,14 @@ def test_ollama_host_accepts_ollamas_own_short_form(monkeypatch, env, url):
 
 
 def test_ollama_host_resolves_an_explicit_value(monkeypatch):
-    """An explicit host (config.toml / cloud-keys.env) gets the same short-form handling."""
+    """An explicit host (config.toml / cloud-keys.env) gets short-form handling."""
     monkeypatch.setenv("OLLAMA_HOST", "http://10.0.0.9:11434")
     assert first_run.ollama_host("0.0.0.0") == "http://localhost:11434"
     assert first_run.ollama_host("127.0.0.1:11435") == "http://127.0.0.1:11435"
-    assert first_run.ollama_host("https://ollama.example.com/v1") == "https://ollama.example.com/v1"
+    assert (
+        first_run.ollama_host("https://ollama.example.com/v1")
+        == "https://ollama.example.com/v1"
+    )
     assert first_run.ollama_host() == "http://10.0.0.9:11434"
 
 
