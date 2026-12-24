@@ -1648,6 +1648,9 @@ class UltronApp:
     def run(self) -> None:
         import pystray
 
+        # Linux: open Tk before the tray starts. Tk holds the GIL while it connects to X,
+        # and pystray grabs the whole X server for a moment: together they deadlock.
+        widget = None if IS_WIN else Widget(self)
         self.icon = pystray.Icon(
             "ultron",
             self._image(self.COLORS["starting"]),
@@ -1656,7 +1659,7 @@ class UltronApp:
         )
         threading.Thread(target=self._boot, daemon=True, name="ultron-boot").start()
         self.icon.run_detached()  # tray runs in the background; the widget needs the main thread
-        Widget(self).run()
+        (widget or Widget(self)).run()
         if self.done:
             # Daemon threads still hold native PortAudio/ctranslate2/COM state; Py_FinalizeEx
             # crashes with 0xc0000374 on Windows, causing watchdog() to restart after Quit.
