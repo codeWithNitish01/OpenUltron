@@ -181,7 +181,7 @@ def test_local_only_mode_uses_local_model_and_gated_cloud_fallback(
 ) -> None:
     calls: list[str] = []
 
-    def fake_local(messages, **kwargs):
+    def fake_local(messages, *args, **kwargs):
         calls.append("local")
         return {"role": "assistant", "content": "local answer"}
 
@@ -199,7 +199,7 @@ def test_local_only_without_cloud_fallback_raises_clear_error(
 ) -> None:
     import pytest
 
-    def broken_local(messages, **kwargs):
+    def broken_local(messages, *args, **kwargs):
         raise httpx.ConnectError("refused")
 
     monkeypatch.setattr(b, "_local", broken_local)
