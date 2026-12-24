@@ -6,6 +6,7 @@ import { authHeaders, synthesizeSpeech, transcribeAudio } from '../lib/api';
 import { cameraCommand, checkLink, fetchHistory, hub, isSynced, listenOnce, loadLink, logTurn, onPhone, saveLink, shownLook, speakNative, stopNative, type Cam, type PhoneLink } from '../lib/phone';
 import { drawSphere, fire, makeMesh } from '../lib/neuralSphere';
 import { isBargeIn, isPastEcho } from '../lib/echo';
+import { afterReply, backoff, BANNER, isDown, type Refusal } from '../lib/refusal';
 import { checkNoAudio, checkOwnerPcm, ignoredNote, isIgnoredNote, isOwnerBlob, type Verdict } from '../lib/voiceCheck';
 import { monthStats } from '../lib/supportStats';
 import { shouldAutoStartMic, transcriptStandbyHint } from '../lib/handsFree';
@@ -506,19 +507,37 @@ export function UltronPage() {
   };
   const [stats, setStats] = useState<Stats | null>(null);
   const [cpuHist, setCpuHist] = useState<number[]>([]);
+  // A gateway error means the server is gone, so the next poll waits longer and the HUD
+  // says so once. Self-rescheduling instead of setInterval, because the interval itself is
+  // what has to grow: hammering a dead port every 2.5 s is what made the console unreadable.
+  const [dead, setDead] = useState<Refusal | null>(null);
   useEffect(() => {
-    const load = () =>
-      fetch(hub() + '/v1/ultron/stats', { headers: authHeaders() })
-        .then((r) => (r.ok ? r.json() : null))
-        .then((d: Stats | null) => {
-          if (!d) return;
+    let alive = true;
+    let timer: number | undefined;
+    let run: Refusal | null = null;
+    const load = async () => {
+      let status = 0;
+      try {
+        const r = await fetch(hub() + '/v1/ultron/stats', { headers: authHeaders() });
+        status = r.status;
+        const d: Stats | null = r.ok ? await r.json() : null;
+        if (alive && d) {
           setStats(d);
           setCpuHist((h) => [...h, d.cpu].slice(-40));
-        })
-        .catch(() => undefined);
-    load();
-    const id = setInterval(load, 2500);
-    return () => clearInterval(id);
+        }
+      } catch {
+        status = 0; // no socket at all: the built HUD shares the server's origin
+      }
+      if (!alive) return;
+      run = afterReply(run, status);
+      setDead(run);
+      timer = window.setTimeout(load, 2500 + backoff(run));
+    };
+    void load();
+    return () => {
+      alive = false;
+      clearTimeout(timer);
+    };
   }, []);
 
   const [now, setNow] = useState(() => new Date());
@@ -1803,6 +1822,12 @@ export function UltronPage() {
         </div>
       </header>
 
+      {isDown(dead) && (
+        <div className="jv-dead" role="alert">
+          <b>{BANNER.title}</b> {BANNER.hint} <code>{BANNER.command}</code>
+        </div>
+      )}
+
       <main className="jv-stage">
         <aside className={`jv-panel jv-log ${folded.log ? 'jv-folded' : ''}`} aria-label="Transcript">
           <button className="jv-fold" onClick={() => fold('log')} aria-expanded={!folded.log}>
@@ -2528,6 +2553,17 @@ const CSS = `
 .jv-icon:disabled{opacity:.4;cursor:default}
 .jv button:focus-visible,.jv input:focus-visible,.jv select:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 .jv-stage{position:relative;flex:1;min-height:0;display:flex;align-items:center;justify-content:center;padding:0 24px}
+/* One banner, between the header and the stage, only while the server is refusing: it
+   names the fix instead of repeating the failure for every poll. It sits in the flow
+   rather than on top of the HUD so it can never cover the transcript or the core; the
+   stacking context only matters in a window squashed shorter than the core is tall, where
+   the core overflows its stage upwards and the message must still be the thing on top.
+   Amber, not red: nothing has been lost yet. */
+.jv-dead{position:relative;z-index:5;flex:none;align-self:center;margin:2px 24px 0;max-width:min(680px,calc(100% - 48px));
+  padding:9px 14px;border:1px solid color-mix(in srgb,#f0b429 55%,transparent);border-radius:10px;
+  background:color-mix(in srgb,#f0b429 14%,#12040a);color:var(--text);font-size:13px;text-align:center}
+.jv-dead b{color:#f0b429}
+.jv-dead code{margin-left:4px;padding:1px 5px;border-radius:5px;background:rgba(0,0,0,.35);font:12px "Cascadia Mono",Consolas,monospace}
 .jv-panel{display:flex;flex-direction:column;min-height:0;padding:14px 16px;border:1px solid var(--line);border-radius:14px;background:linear-gradient(160deg,color-mix(in srgb,var(--acc) 7%,transparent),transparent 45%),var(--panel);backdrop-filter:blur(10px) saturate(1.2);box-shadow:0 10px 40px rgba(0,0,0,.45),inset 0 1px 0 color-mix(in srgb,var(--acc) 18%,transparent);position:relative;transition:padding .3s ease,box-shadow .3s ease}
 .jv-panel::before,.jv-panel::after{content:"";position:absolute;width:14px;height:14px;border-color:var(--acc);border-style:solid}
 .jv-panel::before{top:-1px;left:-1px;border-width:2px 0 0 2px;border-top-left-radius:14px}
