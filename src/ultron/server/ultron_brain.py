@@ -776,6 +776,26 @@ def local_model() -> str:
     return name.strip() if isinstance(name, str) and name.strip() else LOCAL_MODEL
 
 
+def _cloud_fallback_file() -> Any:
+    from ultron.core.paths import get_config_dir
+
+    return get_config_dir() / "cloud_fallback.json"
+
+
+def allow_cloud_fallback() -> bool:
+    """May a prompt the offline model could not answer be sent to the cloud instead?
+
+    Off unless the user turned it on, and the answer is "no" for anything that is not
+    literally True in the file: this decides whether text leaves the PC, so a corrupt
+    or half-written file has to fail towards keeping it here.
+    """
+    try:
+        data = json.loads(_cloud_fallback_file().read_text(encoding="utf-8"))
+    except (OSError, ValueError, AttributeError):
+        return False
+    return bool(isinstance(data, dict) and data.get("allow") is True)
+
+
 def _local_payload(messages: list[dict[str, Any]], *, stream: bool) -> dict[str, Any]:
     return {
         "model": local_model(),
@@ -880,7 +900,15 @@ def _chat(messages: list[dict[str, Any]], tools: bool) -> dict[str, Any]:
     global _OMNIROUTE_DOWN_UNTIL
     url, headers, model = _endpoint(CLOUD_MODEL)
     if _skip_dead_omniroute(url, headers):
-        return _local(messages)
+        try:
+            return _local(messages)
+        except httpx.HTTPError as exc:
+            if not allow_cloud_fallback():
+                raise
+            logger.warning(
+                "Local %s failed (%s); trying the cloud once", local_model(), exc
+            )
+            _OMNIROUTE_DOWN_UNTIL = 0.0
     body: dict[str, Any] = {
         "model": model,
         "messages": _signed(url, _unsigned(messages)),
@@ -979,7 +1007,17 @@ def _chat_stream(  # -> Generator[str, None, dict]
     global _OMNIROUTE_DOWN_UNTIL
     url, headers, model_id = _endpoint(model)
     if _skip_dead_omniroute(url, headers):
-        return (yield from _local_stream(messages))
+        try:
+            return (yield from _local_stream(messages))
+        except httpx.HTTPError as exc:
+            # The marker is a few minutes old by the time a long local reply fails, so
+            # the cloud may be back. Without the switch the user is told no, as before.
+            if not allow_cloud_fallback():
+                raise
+            logger.warning(
+                "Local %s failed (%s); trying the cloud once", local_model(), exc
+            )
+            _OMNIROUTE_DOWN_UNTIL = 0.0
     body = {
         "model": model_id,
         "messages": _signed(url, messages),
@@ -2537,6 +2575,27 @@ def _ollama_models() -> list[str] | None:
     if not isinstance(tags, list):
         return None
     return sorted(t["name"] for t in tags if isinstance(t, dict) and t.get("name"))
+
+
+class _CloudFallback(BaseModel):
+    allow: bool
+
+
+@ultron_router.get("/v1/ultron/cloud-fallback")
+def ultron_cloud_fallback(request: Request) -> dict[str, bool]:
+    """Whether an unanswered prompt may be sent to the cloud. Off by default."""
+    _check(request)
+    return {"allow": allow_cloud_fallback()}
+
+
+@ultron_router.post("/v1/ultron/cloud-fallback")
+def ultron_set_cloud_fallback(req: _CloudFallback, request: Request) -> dict[str, bool]:
+    _check(request, json_body=True)
+    path = _cloud_fallback_file()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"allow": req.allow}), encoding="utf-8")
+    logger.info("Cloud fallback %s", "allowed" if req.allow else "refused")
+    return {"allow": req.allow}
 
 
 @ultron_router.get("/v1/ultron/local-models")

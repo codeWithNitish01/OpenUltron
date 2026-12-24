@@ -358,6 +358,26 @@ export async function resetLocalModel(): Promise<string> {
   return typeof body.model === 'string' ? body.model : '';
 }
 
+// Off means an offline prompt that the local model could not answer is never sent
+// anywhere: the switch is a privacy promise, so reading it must not guess "on".
+export async function fetchCloudFallback(): Promise<boolean> {
+  const res = await apiFetch('/v1/ultron/cloud-fallback');
+  if (!res.ok) throw new Error(`Failed: ${res.status}`);
+  const body = (await res.json()) as { allow?: unknown };
+  return body.allow === true;
+}
+
+export async function setCloudFallback(allow: boolean): Promise<boolean> {
+  const res = await apiFetch('/v1/ultron/cloud-fallback', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ allow }),
+  });
+  if (!res.ok) throw new Error(`Failed: ${res.status}`);
+  const body = (await res.json()) as { allow?: unknown };
+  return body.allow === true;
+}
+
 export async function fetchEnergy(): Promise<unknown> {
   if (isTauri()) {
     try {

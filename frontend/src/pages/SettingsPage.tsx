@@ -29,6 +29,8 @@ import {
   getInferenceSource,
   setInferenceSource,
   getCloudKeyStatus,
+  fetchCloudFallback,
+  setCloudFallback,
   fetchLocalModels,
   setLocalModel,
   saveCloudKey,
@@ -42,6 +44,49 @@ import {
 import { isAutoUpdateDisabled, setAutoUpdateDisabled } from '../components/Desktop/UpdateChecker';
 
 const CLOUD_KEY_STATUS_CHANGED = 'openjarvis-cloud-key-status-changed';
+
+// A prompt that the offline model could not answer is text that has not left the PC yet.
+// Sending it to the cloud is a privacy decision, so the switch starts off, says what it
+// does in one line, and says nothing reassuring it cannot keep.
+function CloudFallbackSwitch() {
+  const [allow, setAllow] = useState(false);
+  const [loaded, setLoaded] = useState(false);
+  const [note, setNote] = useState('');
+
+  useEffect(() => {
+    fetchCloudFallback()
+      .then(setAllow)
+      .catch(() => setAllow(false))
+      .finally(() => setLoaded(true));
+  }, []);
+
+  const toggle = async (next: boolean) => {
+    setNote('');
+    try {
+      setAllow(await setCloudFallback(next));
+    } catch {
+      setNote('Could not save that. The switch stays as it was.');
+    }
+  };
+
+  return (
+    <div className="flex flex-col items-end gap-1">
+      <label className="flex items-center gap-2 cursor-pointer">
+        <input
+          type="checkbox"
+          aria-label="Try cloud if local fails"
+          checked={allow}
+          disabled={!loaded}
+          onChange={e => void toggle(e.target.checked)}
+        />
+        <span className="text-xs" style={{ color: 'var(--color-text)' }}>
+          {allow ? 'On — prompt may go to the cloud' : 'Off — nothing leaves this PC'}
+        </span>
+      </label>
+      {note && <span className="text-[11px]" style={{ color: 'var(--color-text-tertiary)' }}>{note}</span>}
+    </div>
+  );
+}
 
 // The model that answers when the cloud can't is a real choice, not a build-time constant:
 // an install that has pulled three models should not be stuck with whichever one the
@@ -728,6 +773,9 @@ export function SettingsPage() {
             <div className="text-xs mt-2 px-1" style={{ color: 'var(--color-text-tertiary)' }}>
               Run <code className="px-1 py-0.5 rounded text-[11px]" style={{ background: 'var(--color-bg-tertiary)' }}>ollama pull &lt;model-name&gt;</code> in your terminal to add more models
             </div>
+            <SettingRow label="Try cloud if local fails" description="When the offline model can't answer, send that one prompt to the cloud">
+              <CloudFallbackSwitch />
+            </SettingRow>
             <SettingRow label="Cloud providers" description="Green dot means API key is configured">
               <div className="flex flex-wrap gap-3">
                 <CloudProviderStatus label="OpenAI" keyName="OPENAI_API_KEY" />

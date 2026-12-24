@@ -17,10 +17,18 @@ from fastapi.testclient import TestClient
 from ultron.server import ultron_brain as b
 
 
+@pytest.fixture(autouse=True)
+def _clear_cooldown(monkeypatch):
+    monkeypatch.setattr(b, "_OMNIROUTE_DOWN_UNTIL", 0.0, raising=False)
+
+
 @pytest.fixture
 def chosen(tmp_path, monkeypatch):
     path = tmp_path / "local_model.json"
     monkeypatch.setattr(b, "_local_model_file", lambda: path)
+    monkeypatch.setattr(
+        b, "_cloud_fallback_file", lambda: tmp_path / "cloud_fallback.json"
+    )
     monkeypatch.setattr(b, "LOCAL_MODEL", "qwen3.5:2b")
     return path
 
@@ -151,3 +159,75 @@ def test_a_dead_ollama_is_none_not_an_empty_list(monkeypatch):
     monkeypatch.setattr(b.httpx, "get", boom)
 
     assert b._ollama_models() is None
+
+
+# -- "try cloud if local fails" ---------------------------------------------------
+#
+# The switch decides whether text that has not left the PC is sent out. Everything
+# below is about the two sides of that promise: off is the default and off means the
+# cloud is never asked, on means it is asked once before the user is told no.
+
+
+def test_cloud_fallback_is_off_when_nothing_was_chosen(chosen):
+    assert b.allow_cloud_fallback() is False
+
+
+@pytest.mark.parametrize(
+    "content", ["", "{", "[]", '{"allow": "true"}', '{"allow": 1}']
+)
+def test_only_a_literal_true_switches_the_cloud_on(chosen, content):
+    b._cloud_fallback_file().write_text(content, encoding="utf-8")
+
+    assert b.allow_cloud_fallback() is False
+
+
+def test_the_switch_is_remembered(chosen, web):
+    assert web.post("/v1/ultron/cloud-fallback", json={"allow": True}).json() == {
+        "allow": True
+    }
+    assert web.get("/v1/ultron/cloud-fallback").json() == {"allow": True}
+    assert web.post("/v1/ultron/cloud-fallback", json={"allow": False}).json() == {
+        "allow": False
+    }
+    assert b.allow_cloud_fallback() is False
+
+
+def test_when_the_switch_is_off_a_dead_local_model_still_fails_loudly(
+    chosen, monkeypatch
+):
+    monkeypatch.setattr(
+        b, "_endpoint", lambda model: ("http://127.0.0.1:9/x", {}, model)
+    )
+    monkeypatch.setattr(b, "_skip_dead_omniroute", lambda url, headers: True)
+    monkeypatch.setattr(
+        b, "_local", lambda messages: (_ for _ in ()).throw(b._NoLocalModel("pull it"))
+    )
+    calls = []
+    monkeypatch.setattr(b.httpx, "post", lambda *a, **k: calls.append(1))
+
+    with pytest.raises(b._NoLocalModel):
+        b._chat([{"role": "user", "content": "hi"}], tools=False)
+    assert calls == []
+
+
+def test_when_the_switch_is_on_the_cloud_is_asked_once_before_giving_up(
+    chosen, monkeypatch
+):
+    b._cloud_fallback_file().write_text('{"allow": true}', encoding="utf-8")
+    monkeypatch.setattr(
+        b, "_endpoint", lambda model: ("http://127.0.0.1:9/x", {}, model)
+    )
+    monkeypatch.setattr(b, "_skip_dead_omniroute", lambda url, headers: True)
+    monkeypatch.setattr(
+        b, "_local", lambda messages: (_ for _ in ()).throw(b._NoLocalModel("pull it"))
+    )
+    monkeypatch.setattr(b, "_OMNIROUTE_DOWN_UNTIL", 1e18, raising=False)
+
+    def dead(*a, **k):
+        raise b.httpx.ConnectError("still down")
+
+    monkeypatch.setattr(b.httpx, "post", dead)
+    with pytest.raises(b._NoBrain):
+        b._chat([{"role": "user", "content": "hi"}], tools=False)
+    # The stale marker was cleared, so the attempt was a real one rather than a skip.
+    assert b._OMNIROUTE_DOWN_UNTIL == 0.0
