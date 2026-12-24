@@ -91,7 +91,11 @@ _WAKE_ANY = re.compile(
 )  # detection: "Ultron" anywhere in the burst
 _STT_HINTS = "Ultron, bug bounty, recon, scope, findings, Telegram, Gmail, calendar, reminder, YouTube, Chrome."
 _VIRTUAL = re.compile(
-    r"virtual|oculus|vad|stereo mix|sound mapper|hands-free|cable|voicemeeter", re.I
+    r"virtual|oculus|vad|stereo mix|sound mapper|hands-free|cable|voicemeeter"
+    # the Mac's: apps that add a loopback "microphone" (screen recorders, calls, games)
+    r"|blackhole|soundflower|loopback|zoomaudiodevice|loomaudiodevice"
+    r"|steam streaming|microsoft teams audio|krisp|camtasia|ecamm",
+    re.I,
 )
 
 

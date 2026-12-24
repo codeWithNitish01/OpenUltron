@@ -3,12 +3,15 @@ apps through the Accessibility system and needs a Mac that allows it."""
 
 from __future__ import annotations
 
+import contextlib
 import importlib.util
+import os
 import subprocess
 import sys
 import time
 from types import ModuleType
 
+import psutil
 import pytest
 
 MAC = sys.platform == "darwin"
@@ -128,8 +131,13 @@ def test_pilot_explains_the_missing_permission(monkeypatch):
 if MAC:
     mac = pytest.importorskip("ultron.server.mac_desktop")
     from ultron.server import desktop_control as dc
+# These open Calculator and TextEdit and type into them with the real mouse and keys,
+# so on someone's own Mac they would take it over mid-work: GitHub's Macs run them, and
+# a person only when asking for it with ULTRON_REAL_MAC=1.
+_ASKED = bool(os.environ.get("GITHUB_ACTIONS") or os.environ.get("ULTRON_REAL_MAC"))
 real = pytest.mark.skipif(
-    not MAC or not mac.trusted(), reason="needs a Mac that allows Accessibility"
+    not MAC or not _ASKED or not mac.trusted(),
+    reason="takes over the Mac: set ULTRON_REAL_MAC=1 on one that allows Accessibility",
 )
 mac_only = pytest.mark.skipif(not MAC, reason="needs macOS")
 
@@ -168,20 +176,33 @@ def test_key_plan():
             mac._plan(bad)
 
 
-def _open(app: str, *args: str):
+def _running(app: str) -> set[int]:
+    return {p.pid for p in psutil.process_iter(["name"]) if p.info["name"] == app}
+
+
+def _close_new(app: str, before: set[int]) -> None:
+    """Quit only the copy this test started: one the user already had stays open."""
+    for pid in _running(app) - before:
+        with contextlib.suppress(psutil.Error):
+            psutil.Process(pid).terminate()
+
+
+def _open(app: str, *args: str) -> set[int]:
+    """Open *app*; returns the copies that were running before, for _close_new."""
+    before = _running(app)
     subprocess.run(["open", "-a", app, *args], check=True)
     for _ in range(100):
         win = dc._window(app)
         if win is not None and win.el is not None:
             time.sleep(1)
-            return
+            return before
         time.sleep(0.2)
     pytest.fail(f"{app} did not open; on screen: {mac._apps()}")
 
 
 @real
 def test_calculator_by_keys_and_clicks():
-    _open("Calculator")
+    before = _open("Calculator")
     try:
         dc.run("desktop_keys", {"keys": "escape", "app": "Calculator"}, "")
         dc.run("desktop_type", {"text": "12+30=", "app": "Calculator"}, "")
@@ -198,14 +219,14 @@ def test_calculator_by_keys_and_clicks():
         close = dc.run("desktop_click", {"name": "Close", "app": "Calculator"}, "")
         assert close["action"] == "click"  # asks first
     finally:
-        subprocess.run(["pkill", "-x", "Calculator"], check=False)
+        _close_new("Calculator", before)
 
 
 @real
 def test_types_any_script_into_textedit(tmp_path):
     note = tmp_path / "note.txt"
     note.write_text("")
-    _open("TextEdit", str(note))
+    before = _open("TextEdit", str(note))
     try:
         text = "Grüße, नमस्ते, 你好, привет 👋"
         out = dc.run("desktop_type", {"text": text, "app": "note.txt"}, "")
@@ -217,7 +238,7 @@ def test_types_any_script_into_textedit(tmp_path):
             time.sleep(0.2)
         assert note.read_text(encoding="utf-8").strip() == text
     finally:
-        subprocess.run(["pkill", "-x", "TextEdit"], check=False)
+        _close_new("TextEdit", before)
 
 
 @real
