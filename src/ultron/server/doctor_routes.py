@@ -6,6 +6,7 @@ panel never duplicates a check or a connection path.
 
 from __future__ import annotations
 
+import asyncio
 import os
 import time
 from typing import Any, Dict, List
@@ -22,7 +23,7 @@ from ultron.first_run import (
     write_keys,
 )
 from ultron.server import ultron_brain
-from ultron.server.ultron_brain import _check
+from ultron.server.ultron_brain import _check, _local_only
 
 doctor_router = APIRouter()
 
@@ -64,22 +65,10 @@ def doctor(request: Request) -> Dict[str, Any]:
     }
 
 
-@doctor_router.post("/v1/ultron/doctor/try")
-async def doctor_try(request: Request) -> Dict[str, Any]:
-    """Send a tiny prompt to the local Ollama model and report the answer."""
-    _check(request, json_body=True)
-
+def _try_local_model(model: str | None) -> Dict[str, Any]:
+    """Blocking half of `doctor_try`. Never raises: reports the failure instead."""
     start = time.monotonic()
-    model: str | None = None
     try:
-        body: Dict[str, Any] = {}
-        try:
-            body = await request.json()
-        except Exception:
-            body = {}
-        requested = body.get("model")
-        model = requested if isinstance(requested, str) and requested.strip() else None
-
         keys = read_keys()
         model = (
             model.strip()
@@ -145,9 +134,14 @@ async def doctor_try(request: Request) -> Dict[str, Any]:
         }
 
 
-@doctor_router.post("/v1/ultron/doctor/switch-local")
-async def doctor_switch_local(request: Request) -> Dict[str, Any]:
-    """Persist a new local fallback model in cloud-keys.env."""
+@doctor_router.post("/v1/ultron/doctor/try")
+async def doctor_try(request: Request) -> Dict[str, Any]:
+    """Send a tiny prompt to the local Ollama model and report the answer.
+
+    The probe is blocking — `httpx.post` holds for up to 30s — so it runs in a
+    thread, not on the event loop. Called inline, one slow local model froze
+    every other request on the server for the duration of the probe.
+    """
     _check(request, json_body=True)
 
     try:
@@ -156,11 +150,17 @@ async def doctor_switch_local(request: Request) -> Dict[str, Any]:
             body = await request.json()
         except Exception:
             body = {}
-        model = body.get("model")
-        if not isinstance(model, str) or not model.strip():
-            raise HTTPException(status_code=400, detail="model is required")
-        model = model.strip()
+        requested = body.get("model")
+        model = requested if isinstance(requested, str) and requested.strip() else None
+    except Exception:
+        model = None
 
+    return await asyncio.to_thread(_try_local_model, model)
+
+
+def _persist_local_model(model: str) -> Dict[str, Any]:
+    """Blocking half of `doctor_switch_local`: probes Ollama, then writes the key."""
+    try:
         url = ollama_url()
         try:
             installed = ollama_models(url) or []
@@ -188,6 +188,29 @@ async def doctor_switch_local(request: Request) -> Dict[str, Any]:
         raise
     except Exception as exc:  # never raise: report the failure instead
         raise HTTPException(status_code=400, detail=f"{type(exc).__name__}: {exc}")
+
+
+@doctor_router.post("/v1/ultron/doctor/switch-local")
+async def doctor_switch_local(request: Request) -> Dict[str, Any]:
+    """Persist a new local fallback model in cloud-keys.env.
+
+    Writes cloud-keys.env, so this is PC-only: `_local_only` keeps a linked
+    phone from changing the host's fallback model. The Ollama probe and the
+    write are blocking, so they run in a thread as in `doctor_try`.
+    """
+    _check(request, json_body=True)
+    _local_only(request)
+
+    body: Dict[str, Any] = {}
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    model = body.get("model")
+    if not isinstance(model, str) or not model.strip():
+        raise HTTPException(status_code=400, detail="model is required")
+
+    return await asyncio.to_thread(_persist_local_model, model.strip())
 
 
 __all__ = ["doctor_router"]

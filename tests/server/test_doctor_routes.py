@@ -107,7 +107,9 @@ class TestDoctorTry:
             raise httpx.ConnectError("refused")
 
         monkeypatch.setattr("ultron.server.doctor_routes.httpx.post", post)
-        monkeypatch.setattr("ultron.server.doctor_routes.ollama_models", lambda u=None: [])
+        monkeypatch.setattr(
+            "ultron.server.doctor_routes.ollama_models", lambda u=None: []
+        )
         app, _ = _make_app(monkeypatch)
         client = TestClient(app, base_url="http://127.0.0.1:8010")
         r = client.post(
@@ -138,7 +140,9 @@ class TestDoctorTry:
             return Resp()
 
         monkeypatch.setattr("ultron.server.doctor_routes.httpx.post", post)
-        monkeypatch.setattr("ultron.server.doctor_routes.ollama_models", lambda u=None: [])
+        monkeypatch.setattr(
+            "ultron.server.doctor_routes.ollama_models", lambda u=None: []
+        )
         monkeypatch.setattr(
             "ultron.server.doctor_routes.read_keys",
             lambda path=None: {"OMNIROUTE_LOCAL_FALLBACK": "llama3:8b"},
@@ -223,3 +227,94 @@ class TestDoctorSwitchLocal:
         )
         assert r.status_code == 400
         assert "nope" in r.json()["detail"]
+
+
+class TestDoctorTryDoesNotBlock:
+    """The local-model probe holds for up to 30s. It must not hold the loop."""
+
+    def test_slow_probe_does_not_freeze_other_requests(self, monkeypatch):
+        import asyncio
+        import time
+
+        import ultron.server.doctor_routes as dr
+
+        def slow_post(*args, **kwargs):
+            time.sleep(2.0)  # stand-in for a slow local model
+            return httpx.Response(
+                200,
+                json={"message": {"content": "OK"}},
+                request=httpx.Request("POST", "http://127.0.0.1/"),
+            )
+
+        monkeypatch.setattr(dr.httpx, "post", slow_post)
+        monkeypatch.setattr(dr, "read_keys", lambda: {})
+        monkeypatch.setattr(dr, "ollama_models", lambda u=None: ["llama3:8b"])
+        app, _ = _make_app(monkeypatch)
+
+        async def scenario():
+            transport = httpx.ASGITransport(app=app)
+            async with httpx.AsyncClient(
+                transport=transport, base_url="http://127.0.0.1:8010"
+            ) as client:
+                t_start = time.monotonic()
+                probe = asyncio.create_task(
+                    client.post(
+                        "/v1/ultron/doctor/try",
+                        json={},
+                        headers={"Content-Type": "application/json"},
+                    )
+                )
+                await asyncio.sleep(0.1)  # let the probe enter the blocking call
+                other = await client.get("/v1/ultron/doctor")
+                # Measured from BEFORE the probe started: inline, this call cannot
+                # return until the 2s probe is over.
+                waited = time.monotonic() - t_start
+                probed = await probe
+                return other, probed, waited
+
+        other, probed, waited = asyncio.run(scenario())
+        assert other.status_code in (200, 500)
+        assert probed.status_code == 200
+        assert probed.json()["answer"] == "OK"
+        # Inline, this waited the full 2s (the maintainer measured 5.6s for 5s).
+        assert waited < 1.0, f"another request waited {waited:.2f}s behind the probe"
+
+
+class TestSwitchLocalIsPcOnly:
+    def test_rejects_a_non_local_caller(self, monkeypatch):
+        import ultron.server.doctor_routes as dr
+
+        def not_local(request):
+            raise dr.HTTPException(status_code=403, detail="Only from this PC")
+
+        monkeypatch.setattr(dr, "_local_only", not_local)
+        app, _ = _make_app(monkeypatch)
+        client = TestClient(app, base_url="http://127.0.0.1:8010")
+        r = client.post(
+            "/v1/ultron/doctor/switch-local",
+            json={"model": "llama3:8b"},
+            headers={"Content-Type": "application/json"},
+        )
+        assert r.status_code == 403
+
+    def test_writes_nothing_when_non_local(self, monkeypatch):
+        import ultron.server.doctor_routes as dr
+
+        wrote = []
+        monkeypatch.setattr(dr, "read_keys", lambda: {})
+        monkeypatch.setattr(dr, "write_keys", lambda k: wrote.append(k))
+        monkeypatch.setattr(dr, "ollama_models", lambda u=None: ["llama3:8b"])
+
+        def not_local(request):
+            raise dr.HTTPException(status_code=403, detail="Only from this PC")
+
+        monkeypatch.setattr(dr, "_local_only", not_local)
+        app, _ = _make_app(monkeypatch)
+        client = TestClient(app, base_url="http://127.0.0.1:8010")
+        r = client.post(
+            "/v1/ultron/doctor/switch-local",
+            json={"model": "llama3:8b"},
+            headers={"Content-Type": "application/json"},
+        )
+        assert r.status_code == 403
+        assert wrote == []
