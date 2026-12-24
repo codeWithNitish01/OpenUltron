@@ -151,6 +151,36 @@ export const DoctorPanel = (): ReactElement => {
     }
   };
 
+  const exportReport = (): void => {
+    const lines: string[] = [];
+    lines.push('OpenUltron — Doctor report');
+    lines.push('='.repeat(40));
+    lines.push('');
+    const summary = summariseChecks(checks);
+    lines.push(`Checks: ${summary.ok} ok, ${summary.warn} warn, ${summary.fail} fail`);
+    lines.push('');
+    for (const c of checks) {
+      lines.push(`[${statusLabel(c.status)}] ${c.name}: ${c.message}`);
+      if (c.details) lines.push(`    details: ${c.details}`);
+      if (c.fix) lines.push(`    fix: ${c.fix}`);
+    }
+    lines.push('');
+    lines.push('Local model test');
+    lines.push('-'.repeat(40));
+    if (answer) lines.push(`Answer: ${answer}`);
+    if (answerError) lines.push(`Error: ${answerError}`);
+    const blob = new Blob([lines.join('
+')], { type: 'text/plain' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `doctor-report-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.txt`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  };
+
   return (
     <div className="doctor-panel">
       <button
@@ -161,6 +191,15 @@ export const DoctorPanel = (): ReactElement => {
         aria-label={loading ? 'Running doctor checks…' : 'Run doctor'}
       >
         {loading ? 'Running doctor…' : 'Run doctor'}
+      </button>
+      <button
+        type="button"
+        className="jv-reset"
+        onClick={exportReport}
+        disabled={checks.length === 0}
+        aria-label="Export doctor report"
+      >
+        Export
       </button>
       {error && (
         <p className="doctor-error" role="alert" aria-live="polite">
@@ -176,7 +215,7 @@ export const DoctorPanel = (): ReactElement => {
               return (
                 <li key={i} className={statusClass(c.status)}>
                   <span aria-label={statusLabel(c.status)}>{icon}</span>
-                  <b>{c.name}</b>
+                  <b>{c.name}</b>{' '}
                   <span>{c.message}</span>
                   {c.details && (
                     <details>
@@ -240,9 +279,7 @@ export const DoctorPanel = (): ReactElement => {
             className="jv-reset"
             onClick={switchLocal}
             disabled={switching || !switchModel}
-            aria-label={
-              switching ? 'Switching local model…' : 'Switch local model'
-            }
+            aria-label={switching ? 'Switching local model…' : 'Switch local model'}
           >
             {switching ? 'Switching…' : 'Switch local model'}
           </button>
