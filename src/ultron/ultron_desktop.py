@@ -1217,6 +1217,116 @@ class Widget:
 # -- tray app -----------------------------------------------------------------------------------
 
 
+# -- tray model switcher (uses the runtime brain settings API) -------------------
+
+
+def tray_brain_state() -> dict:
+    """GET /v1/ultron/settings; returns the JSON dict or {} on failure."""
+    try:
+        r = httpx.get(f"{API}/v1/ultron/settings", timeout=3)
+        if r.is_success:
+            return r.json()
+    except Exception:
+        pass
+    return {}
+
+
+def tray_models() -> list[str]:
+    """GET /v1/ultron/models; returns installed local model names or []."""
+    try:
+        r = httpx.get(f"{API}/v1/ultron/models", timeout=3)
+        if r.is_success:
+            data = r.json()
+            return [str(m) for m in (data.get("local") or [])]
+    except Exception:
+        pass
+    return []
+
+
+def set_brain_mode(mode: str) -> bool:
+    """POST /v1/ultron/settings {"mode": mode}; True on success."""
+    try:
+        r = httpx.post(f"{API}/v1/ultron/settings", json={"mode": mode}, timeout=5)
+        return r.is_success
+    except Exception:
+        log.warning("Couldn't set brain mode %s", mode, exc_info=True)
+        return False
+
+
+def set_local_model(model: str) -> bool:
+    """POST /v1/ultron/settings {"local_model": model}; True on success."""
+    try:
+        r = httpx.post(
+            f"{API}/v1/ultron/settings", json={"local_model": model}, timeout=5
+        )
+        return r.is_success
+    except Exception:
+        log.warning("Couldn't set local model %s", model, exc_info=True)
+        return False
+
+
+def _build_model_menu():
+    """The tray's Model submenu: mode radios + installed local models.
+
+    The menu items are built lazily (pystray calls the callable in
+    ``Menu.items`` every time the menu is shown), so the mode and the
+    installed local models refresh from the running server on every open.
+    """
+    import pystray
+
+    return pystray.Menu(_build_model_menu_items)
+
+
+def _build_model_menu_items():
+    import pystray
+    from pystray import MenuItem as Item
+
+    state = tray_brain_state()
+    current_mode = state.get("mode") or "cloud-first"
+    current_local = state.get("local_model") or ""
+    modes = [
+        ("cloud-first", "Cloud first (local fallback)"),
+        ("local-only", "Local only (private)"),
+    ]
+    items: list = []
+    for mode, label in modes:
+        items.append(
+            Item(
+                label,
+                _MenuAction(set_brain_mode, mode),
+                checked=lambda _i, m=mode, cur=current_mode: cur == m,
+                radio=True,
+            )
+        )
+    items.append(pystray.Menu.SEPARATOR)
+    models = tray_models()
+    if models:
+        for name in models:
+            items.append(
+                Item(
+                    name,
+                    _MenuAction(set_local_model, name),
+                    checked=lambda _i, n=name, cur=current_local: cur == n,
+                    radio=True,
+                )
+            )
+    else:
+        items.append(Item("No local models installed", None, enabled=False))
+    return items
+
+
+class _MenuAction:
+    """pystray calls actions as ``action(icon, item)`` and rejects callables whose
+    ``__code__.co_argcount`` is not 0-2; a callable object has no ``__code__``."""
+
+    def __init__(self, fn, arg):
+        self.fn = fn
+        self.arg = arg
+
+    def __call__(self, _icon=None, _item=None):
+        return self.fn(self.arg)
+
+
 class UltronApp:
     COLORS = {
         "idle": (255, 40, 30),
@@ -1323,92 +1433,6 @@ class UltronApp:
         except Exception:
             log.warning("Couldn't switch Pilot mode", exc_info=True)
 
-# -- tray API helpers --------------------------------------------------------------
-
-def tray_brain_state() -> dict:
-    """GET /v1/ultron/settings; returns JSON dict or {} on failure."""
-    try:
-        r = httpx.get(f"{API}/v1/ultron/settings", timeout=3)
-        if r.is_success:
-            return r.json()
-    except Exception:
-        pass
-    return {}
-
-def tray_models() -> list[str]:
-    """GET /v1/ultron/models; returns list of local model names or [] on failure."""
-    try:
-        r = httpx.get(f"{API}/v1/ultron/models", timeout=3)
-        if r.is_success:
-            data = r.json()
-            return data.get("local", []) or []
-    except Exception:
-        pass
-    return []
-
-def set_brain_mode(mode: str) -> bool:
-    """POST /v1/ultron/settings JSON {"mode": mode}; returns True on 2xx, False otherwise."""
-    try:
-        r = httpx.post(f"{API}/v1/ultron/settings", json={"mode": mode}, timeout=5)
-        return r.is_success
-    except Exception:
-        log.warning("Couldn't set brain mode %s", mode, exc_info=True)
-        return False
-
-def set_local_model(model: str) -> bool:
-    """POST /v1/ultron/settings JSON {"local_model": model}; returns True on 2xx, False otherwise."""
-    try:
-        r = httpx.post(f"{API}/v1/ultron/settings", json={"local_model": model}, timeout=5)
-        return r.is_success
-    except Exception:
-        log.warning("Couldn't set local model %s", model, exc_info=True)
-        return False
-
-
-
-
-def _build_model_menu() -> pystray.Menu:
-    """Build the model switcher submenu items lazily (refreshed each menu show)."""
-    from ultron.server.brain_settings import MODES
-
-    current_mode = tray_brain_state().get("mode", "cloud-first")
-    local_models = tray_models()
-
-    mode_items = []
-    for mode in MODES:
-        mode_items.append(
-            Item(
-                mode.replace("-", " ").title(),
-                lambda _icon, m=mode: set_brain_mode(m),
-                checked=lambda _i, m=mode: tray_brain_state().get("mode", "cloud-first") == m,
-                radio=True,
-            )
-        )
-
-    if local_models:
-        model_items = [
-            Item(
-                name,
-                lambda _icon, n=name: set_local_model(n),
-                checked=lambda _i, n=name: tray_brain_state().get("local_model") == n,
-                radio=True,
-            )
-            for name in local_models
-        ]
-    else:
-        model_items = [
-            Item(
-                "No local models installed",
-                enabled=False,
-            )
-        ]
-
-    return pystray.Menu(
-        *mode_items,
-        pystray.Menu.SEPARATOR,
-        *model_items,
-    )
-
     def _toggle(self, key: str):
         def fn(_icon, _item):
             self.s[key] = not self.s[key]
@@ -1467,10 +1491,7 @@ def _build_model_menu() -> pystray.Menu:
                 lambda *_: self._set_pilot(not self.pilot),
                 checked=lambda _i: bool(self.pilot),
             ),
-            Item(
-                "Model",
-                lambda: _build_model_menu(),
-            ),
+            Item("Model", _build_model_menu()),
             pystray.Menu.SEPARATOR,
             Item(
                 "Support Ultron",

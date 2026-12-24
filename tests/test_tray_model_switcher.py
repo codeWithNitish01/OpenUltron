@@ -1,124 +1,122 @@
-"""Tests for the tray model switcher feature."""
-import pytest
-
-# Handle pystray not being available in headless test environments
-pytest.importorskip("pystray")
+"""Tray quick model switcher: the Model submenu and its API helpers."""
 
 from unittest import mock
-import httpx
+
+import pytest
+
+pytest.importorskip("pystray")
 
 
-def test_tray_brain_state():
-    """Test tray_brain_state returns dict or {} on failure."""
+def test_tray_brain_state_returns_json_or_empty():
     from ultron.ultron_desktop import tray_brain_state
 
-    with mock.patch("ultron.ultron_desktop.httpx.get") as mock_get:
-        # Success case
-        mock_get.return_value.json.return_value = {"mode": "cloud-first", "local_model": "llama2"}
-        mock_get.return_value.is_success = True
-        result = tray_brain_state()
-        assert result == {"mode": "cloud-first", "local_model": "llama2"}
-
-        # Failure case (exception)
-        mock_get.side_effect = Exception("connection error")
-        result = tray_brain_state()
-        assert result == {}
+    with mock.patch("ultron.ultron_desktop.httpx.get") as get:
+        get.return_value.is_success = True
+        get.return_value.json.return_value = {"mode": "cloud-first"}
+        assert tray_brain_state() == {"mode": "cloud-first"}
+        get.side_effect = Exception("down")
+        assert tray_brain_state() == {}
 
 
-def test_tray_models():
-    """Test tray_models returns list of local models or [] on failure."""
+def test_tray_models_returns_local_list_or_empty():
     from ultron.ultron_desktop import tray_models
 
-    with mock.patch("ultron.ultron_desktop.httpx.get") as mock_get:
-        # Success case
-        mock_get.return_value.json.return_value = {"local": ["llama2", "mistral"]}
-        mock_get.return_value.is_success = True
-        result = tray_models()
-        assert result == ["llama2", "mistral"]
-
-        # Empty local models
-        mock_get.return_value.json.return_value = {"local": []}
-        mock_get.return_value.is_success = True
-        result = tray_models()
-        assert result == []
-
-        # Failure case
-        mock_get.side_effect = Exception("connection error")
-        result = tray_models()
-        assert result == []
+    with mock.patch("ultron.ultron_desktop.httpx.get") as get:
+        get.return_value.is_success = True
+        get.return_value.json.return_value = {"local": ["qwen3:4b", "gemma3:4b"]}
+        assert tray_models() == ["qwen3:4b", "gemma3:4b"]
+        get.return_value.json.return_value = {"local": []}
+        assert tray_models() == []
+        get.side_effect = Exception("down")
+        assert tray_models() == []
 
 
-def test_set_brain_mode():
-    """Test set_brain_mode returns True on success, False on failure."""
+def test_set_brain_mode_posts_mode():
     from ultron.ultron_desktop import set_brain_mode
 
-    with mock.patch("ultron.ultron_desktop.httpx.post") as mock_post:
-        # Success case
-        mock_post.return_value.is_success = True
-        result = set_brain_mode("cloud-first")
-        assert result is True
-
-        # Failure case
-        mock_post.return_value.is_success = False
-        result = set_brain_mode("local-only")
-        assert result is False
-
-        # Exception case
-        mock_post.side_effect = Exception("connection error")
-        result = set_brain_mode("cloud-first")
-        assert result is False
+    with mock.patch("ultron.ultron_desktop.httpx.post") as post:
+        post.return_value.is_success = True
+        assert set_brain_mode("local-only") is True
+        assert post.call_args.kwargs["json"] == {"mode": "local-only"}
+        post.return_value.is_success = False
+        assert set_brain_mode("cloud-first") is False
+        post.side_effect = Exception("down")
+        assert set_brain_mode("cloud-first") is False
 
 
-def test_set_local_model():
-    """Test set_local_model returns True on success, False on failure."""
+def test_set_local_model_posts_model():
     from ultron.ultron_desktop import set_local_model
 
-    with mock.patch("ultron.ultron_desktop.httpx.post") as mock_post:
-        # Success case
-        mock_post.return_value.is_success = True
-        result = set_local_model("llama2")
-        assert result is True
-
-        # Failure case
-        mock_post.return_value.is_success = False
-        result = set_local_model("mistral")
-        assert result is False
-
-        # Exception case
-        mock_post.side_effect = Exception("connection error")
-        result = set_local_model("llama2")
-        assert result is False
+    with mock.patch("ultron.ultron_desktop.httpx.post") as post:
+        post.return_value.is_success = True
+        assert set_local_model("qwen3:4b") is True
+        assert post.call_args.kwargs["json"] == {"local_model": "qwen3:4b"}
+        post.return_value.is_success = False
+        assert set_local_model("gemma3:4b") is False
+        post.side_effect = Exception("down")
+        assert set_local_model("gemma3:4b") is False
 
 
-def test_model_menu_items_exist():
-    """Test that the Model menu items exist in the source code."""
-    from ultron.ultron_desktop import tray_brain_state, set_brain_mode, tray_models
+def test_model_menu_lists_modes_and_installed_models():
+    from ultron import ultron_desktop as d
 
-    with mock.patch("ultron.ultron_desktop.httpx.get") as mock_get:
-        # Set up current mode to cloud-first
-        mock_get.return_value.json.return_value = {"mode": "cloud-first"}
-        mock_get.return_value.is_success = True
+    with mock.patch.object(
+        d,
+        "tray_brain_state",
+        return_value={"mode": "local-only", "local_model": "qwen3:4b"},
+    ), mock.patch.object(d, "tray_models", return_value=["qwen3:4b", "gemma3:4b"]):
+        menu = d._build_model_menu()
+        items = list(menu.items)
+        texts = [i.text for i in items]
+        assert "Cloud first (local fallback)" in texts
+        assert "Local only (private)" in texts
+        assert "qwen3:4b" in texts
+        assert "gemma3:4b" in texts
+        mode_item = next(i for i in items if i.text == "Local only (private)")
+        model_item = next(i for i in items if i.text == "qwen3:4b")
+        assert mode_item.checked is True
+        assert model_item.checked is True
 
-        current_mode = tray_brain_state().get("mode", "cloud-first")
-        assert current_mode == "cloud-first"
 
-        # Test set_brain_mode
-        with mock.patch("ultron.ultron_desktop.httpx.post") as mock_post:
-            mock_post.return_value.is_success = True
-            result = set_brain_mode("local-only")
-            assert result is True
+def test_model_menu_without_installed_models_shows_disabled_note():
+    from ultron import ultron_desktop as d
+
+    with mock.patch.object(d, "tray_brain_state", return_value={}), mock.patch.object(
+        d, "tray_models", return_value=[]
+    ):
+        items = list(d._build_model_menu().items)
+        note = next(i for i in items if "No local models" in i.text)
+        assert note.enabled is False
 
 
-def test_helper_functions_importable():
-    """Test that all helper functions can be imported from the module."""
-    from ultron.ultron_desktop import (
-        tray_brain_state,
-        tray_models,
-        set_brain_mode,
-        set_local_model,
-    )
-    # Just importing successfully means they exist
-    assert callable(tray_brain_state)
-    assert callable(tray_models)
-    assert callable(set_brain_mode)
-    assert callable(set_local_model)
+def test_model_menu_actions_call_setters():
+    from ultron import ultron_desktop as d
+
+    with mock.patch.object(d, "tray_brain_state", return_value={}), mock.patch.object(
+        d, "tray_models", return_value=["qwen3:4b"]
+    ), mock.patch.object(d, "set_brain_mode") as set_mode, mock.patch.object(
+        d, "set_local_model"
+    ) as set_model:
+        items = list(d._build_model_menu().items)
+        next(i for i in items if i.text == "Local only (private)")(None)
+        next(i for i in items if i.text == "qwen3:4b")(None)
+        set_mode.assert_called_once_with("local-only")
+        set_model.assert_called_once_with("qwen3:4b")
+
+
+def test_app_menu_includes_model_submenu():
+    from ultron import ultron_desktop as d
+
+    app = d.UltronApp.__new__(d.UltronApp)
+    app.s = dict(d._DEFAULTS)
+    app.pilot = ""
+    with mock.patch.object(d, "list_mics", return_value=["Mic 1"]), mock.patch.object(
+        d, "autostart_on", return_value=False
+    ), mock.patch.object(d, "tray_brain_state", return_value={}), mock.patch.object(
+        d, "tray_models", return_value=["qwen3:4b"]
+    ):
+        items = list(app.menu().items)
+        model_item = next(i for i in items if i.text == "Model")
+        assert model_item.submenu is not None
+        sub_texts = [i.text for i in model_item.submenu.items]
+    assert "qwen3:4b" in sub_texts
