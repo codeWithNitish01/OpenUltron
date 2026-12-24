@@ -528,6 +528,31 @@ Write-Ok "ultron shim installed at $shimPath"
 # ---------------------------------------------------------------------------
 # 9b. Build the frontend when npm is available
 # ---------------------------------------------------------------------------
+# npm writes deprecation and peer-dependency notes to stderr, and in Windows
+# PowerShell 5.1 `2>&1` turns the first of those into a NativeCommandError the
+# way `ollama list` does in step 7 (issue #522). Under the script-wide
+# $ErrorActionPreference='Stop' that is terminating: the pipeline is torn down
+# before $LASTEXITCODE is set and, with no catch, everything after it is
+# skipped - the shortcuts included. 'Continue' is scoped to the call so the
+# note still prints (npm output stays visible) while the exit code is the only
+# thing that decides success. PowerShell 7 only produces these records when
+# $PSNativeCommandUseErrorActionPreference is on, so this costs it nothing.
+# The caller must not test $LASTEXITCODE itself: it is stale on PS7.
+function Invoke-NpmStep {
+    param([string[]] $Arguments)
+    $prevPref = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        & npm @Arguments 2>&1 | Out-Host
+        return ($LASTEXITCODE -eq 0)
+    } catch {
+        Write-Warn2 "  Could not run 'npm $($Arguments -join ' ')': $($_.Exception.Message)"
+        return $false
+    } finally {
+        $ErrorActionPreference = $prevPref
+    }
+}
+
 # The HUD runs from frontend/ through Vite (and the built copy lives in
 # src/ultron/server/static, which is not tracked in git). Without npm the
 # install still succeeds: the user just can't open the HUD until they build.
@@ -543,10 +568,8 @@ if (Test-Path (Join-Path $frontendDir 'package.json')) {
         try {
             $lock = Join-Path $frontendDir 'package-lock.json'
             $installArgs = if (Test-Path $lock) { @('ci') } else { @('install') }
-            & npm @installArgs 2>&1 | Out-Host
-            if ($LASTEXITCODE -eq 0) {
-                & npm run build 2>&1 | Out-Host
-                if ($LASTEXITCODE -eq 0) { $frontendBuilt = $true }
+            if (Invoke-NpmStep -Arguments $installArgs) {
+                if (Invoke-NpmStep -Arguments @('run', 'build')) { $frontendBuilt = $true }
             }
             if (-not $frontendBuilt) {
                 Write-Warn2 "Frontend build failed - the HUD may not load. Run 'npm run build' in `"$frontendDir`" and check the output."
@@ -564,27 +587,28 @@ if (Test-Path (Join-Path $frontendDir 'package.json')) {
 # ---------------------------------------------------------------------------
 # 9c. Desktop and Start Menu shortcuts
 # ---------------------------------------------------------------------------
-$startCmd = Join-Path $srcDir 'Start Ultron.cmd'
-if (Test-Path $startCmd) {
+# src/ultron/shortcuts.py is the only implementation, so the installer and
+# `Start Ultron.cmd --shortcuts` write the same shortcuts in the same folders.
+# It asks Windows for the real Desktop and Programs folders instead of guessing
+# them, which matters when OneDrive backup has moved the Desktop to
+# OneDrive\Desktop. The module has its own argument parser (the `ultron` click
+# CLI has no --shortcuts command), so invoke the module.
+if (Test-Path (Join-Path $srcDir 'Start Ultron.cmd')) {
+    Write-Info "Creating Desktop and Start Menu shortcuts..."
+    Push-Location $srcDir
     try {
-        $sh = New-Object -ComObject WScript.Shell
-        $iconPath = Join-Path $srcDir 'frontend\public\favicon.ico'
-        $targets = @(
-            @{ Name = 'Desktop'; Dir = [Environment]::GetFolderPath('Desktop') },
-            @{ Name = 'Start Menu'; Dir = [Environment]::GetFolderPath('Programs') }
-        )
-        foreach ($t in $targets) {
-            $lnk = Join-Path $t.Dir 'OpenUltron.lnk'
-            $sc = $sh.CreateShortcut($lnk)
-            $sc.TargetPath = $startCmd
-            $sc.WorkingDirectory = $srcDir
-            $sc.Description = 'OpenUltron voice assistant'
-            if (Test-Path $iconPath) { $sc.IconLocation = "$iconPath,0" }
-            $sc.Save()
-            Write-Ok "$($t.Name) shortcut created: $lnk"
+        # No `2>&1` merge here either - see Invoke-NpmStep above. Output already
+        # goes to the console, and $LASTEXITCODE stays trustworthy.
+        & $uvExe run --project $srcDir python -m ultron.shortcuts
+        if ($LASTEXITCODE -eq 0) {
+            Write-Ok "Desktop and Start Menu shortcuts created"
+        } else {
+            Write-Warn2 "Shortcut creation failed (exit $LASTEXITCODE) - run 'python -m ultron.shortcuts' in `"$srcDir`" to see why."
         }
     } catch {
         Write-Warn2 "Could not create shortcuts: $($_.Exception.Message)"
+    } finally {
+        Pop-Location
     }
 } else {
     Write-Warn2 "Start Ultron.cmd not found - skipping shortcuts."

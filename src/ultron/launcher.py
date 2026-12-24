@@ -2,7 +2,7 @@
 and say plainly what is wrong when something is.
 
 1. First start (no cloud-keys.env yet), or --setup: the setup questions (skippable).
-   --shortcuts: create the Desktop and Start Menu shortcuts and exit.
+   --shortcuts: create the Desktop and Start Menu shortcuts and exit (Windows).
 2. Checks: which AI is set up, Ollama and the offline model, the window's packages.
    They only warn: Ultron can still start without each of them.
 3. A copy already running: open its window; a stuck one: offer to stop it.

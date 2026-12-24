@@ -1,7 +1,7 @@
 """Create Windows Desktop and Start Menu shortcuts for OpenUltron.
 
-Run from the launcher (``Start Ultron.cmd --shortcuts``), from ``install.ps1``,
-or directly::
+Run from the launcher (``Start Ultron.cmd --shortcuts``), from ``install.ps1`` (which
+calls this module instead of writing shortcuts itself), or directly::
 
     python -m ultron.shortcuts
     python -m ultron.shortcuts --desktop --print
@@ -26,11 +26,63 @@ DESCRIPTION = "OpenUltron voice assistant"
 ICON_RELATIVE = Path("frontend") / "public" / "favicon.ico"
 
 
+_FOLDERS_QUERY = (
+    "powershell",
+    "-NoProfile",
+    "-NonInteractive",
+    "-Command",
+    "[Environment]::GetFolderPath('Desktop') + '|' + "
+    "[Environment]::GetFolderPath('Programs')",
+)
+
+
+def _on_windows() -> bool:
+    """Patchable seam: the tests run on Linux but exercise the Windows paths."""
+    return os.name == "nt"
+
+
+# Filled by _windows_folders(); one PowerShell call per process, not per shortcut.
+_FOLDERS: dict[str, str] | None = None
+
+
+def _windows_folders() -> dict[str, str]:
+    """Desktop and Start Menu Programs as Windows itself resolves them.
+
+    ``[Environment]::GetFolderPath`` follows the shell's own redirection, which the
+    obvious guesses do not: with OneDrive backup on the Desktop is
+    ``OneDrive\\Desktop`` rather than ``Path.home() / "Desktop"``, and a managed
+    profile can move the Start Menu off ``%APPDATA%``. A folder Windows refuses to
+    answer for comes back as ``""`` so the caller can fall back to its guess.
+    """
+    global _FOLDERS
+    if _FOLDERS is not None:
+        return _FOLDERS
+    desktop = programs = ""
+    try:
+        proc = subprocess.run(
+            _FOLDERS_QUERY,
+            capture_output=True,
+            text=True,
+            timeout=30,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        if proc.returncode == 0:
+            desktop, _, programs = (proc.stdout or "").strip().partition("|")
+    except (OSError, subprocess.SubprocessError):
+        pass
+    _FOLDERS = {"desktop": desktop.strip(), "programs": programs.strip()}
+    return _FOLDERS
+
+
 def desktop_dir() -> Path:
     """The user's Desktop folder (``ULTRON_DESKTOP_DIR`` overrides it, for tests)."""
     override = os.environ.get("ULTRON_DESKTOP_DIR", "").strip()
     if override:
         return Path(override)
+    if _on_windows():
+        found = _windows_folders()["desktop"]
+        if found:
+            return Path(found)
     return Path.home() / "Desktop"
 
 
@@ -39,6 +91,10 @@ def start_menu_dir() -> Path:
     override = os.environ.get("ULTRON_START_MENU_DIR", "").strip()
     if override:
         return Path(override)
+    if _on_windows():
+        found = _windows_folders()["programs"]
+        if found:
+            return Path(found)
     appdata = os.environ.get("APPDATA") or str(Path.home() / "AppData" / "Roaming")
     return Path(appdata) / "Microsoft" / "Windows" / "Start Menu" / "Programs"
 
@@ -69,7 +125,7 @@ def create_shortcut(
     description: str = DESCRIPTION,
 ) -> Path:
     """Create one ``.lnk`` with WScript.Shell; returns the shortcut path."""
-    if os.name != "nt":
+    if not _on_windows():
         raise RuntimeError("Windows shortcuts are only supported on Windows")
     shortcut_path = Path(shortcut_path)
     shortcut_path.parent.mkdir(parents=True, exist_ok=True)
