@@ -24,6 +24,9 @@ import { facts, memoryCommand, memoryNote } from '../lib/skills';
 import { PhoneVision } from '../components/PhoneVision';
 import { IN_APP, VisionMode, visionFrame } from '../components/VisionMode';
 import { OrbParams, demoFrame, resolveOrbState, splitStatusFrames, type Effort, type OrbEvent, type OrbState } from '../lib/orbStates';
+import { isHoliday } from '../lib/holiday';
+import { Garland } from '../components/Garland';
+import { Snowfall } from '../components/Snowfall';
 
 /**
  * Ultron voice mode — a holographic HUD around a reactive core.
@@ -52,6 +55,22 @@ const ACCENTS = {
   violet: { label: 'Violet', c: '#b388ff' },
 } as const;
 type Accent = keyof typeof ACCENTS;
+// Offered only from 1 December to 6 January; afterwards a saved one falls back to red.
+const HOLIDAY_ACCENTS = {
+  pine: { label: 'Pine and gold', c: '#f2c35b', bg: '#04130d', deep: '#0c2a1e', text: '#f4efe2', muted: '#9fb8a9' },
+  cranberry: { label: 'Cranberry and snow', c: '#ff5a6e', bg: '#160409', deep: '#2e0b14', text: '#fff3f3', muted: '#cfa4aa' },
+  frost: { label: 'Frost night', c: '#9fd8ff', bg: '#050b1a', deep: '#0d1c38', text: '#eef6ff', muted: '#93a9c4' },
+  candy: { label: 'Candy cane', c: '#ff3347', bg: '#140507', deep: '#2b0a10', text: '#ffffff', muted: '#e3c3c7', two: true },
+} as const;
+type HolidayAccent = keyof typeof HOLIDAY_ACCENTS;
+type AnyAccent = Accent | HolidayAccent;
+function themeOf(k: AnyAccent): { c: string; vars?: Record<string, string>; two?: boolean } {
+  if (k in ACCENTS) return ACCENTS[k as Accent];
+  const h = HOLIDAY_ACCENTS[k as HolidayAccent];
+  if (!h || !isHoliday()) return ACCENTS.ultron;
+  return { c: h.c, vars: { '--bg': h.bg, '--deep': h.deep, '--text': h.text, '--muted': h.muted }, two: 'two' in h };
+}
+
 
 const KOKORO_VOICES = [
   ['bm_george', 'George — British male'],
@@ -65,7 +84,7 @@ const KOKORO_VOICES = [
 ] as const;
 
 type Settings = {
-  accent: Accent;
+  accent: AnyAccent;
   ears: 'browser' | 'whisper'; // browser = Edge/Chrome cloud recognition, live + fast
   lang: 'en-IN' | 'en-GB' | 'en-US' | 'hi-IN' | 'pt-BR';
   engine: 'ultron' | 'browser' | 'kokoro';
@@ -82,6 +101,7 @@ type Settings = {
   pauseMs: number; // silence that ends your sentence
   bargeIn: boolean; // talking while Ultron speaks interrupts it
   orb: 'neural' | 'classic'; // neural = v3 particle orb (WebGL), classic = filament web
+  snow: boolean; // the holiday effects, in season
 };
 
 const DEFAULTS: Settings = {
@@ -102,6 +122,7 @@ const DEFAULTS: Settings = {
   pauseMs: 1600,
   bargeIn: true,
   orb: 'neural',
+  snow: true,
 };
 
 const LOCAL_MODEL = 'qwen3.5:2b';
@@ -1598,7 +1619,7 @@ export function UltronPage() {
           listen: tour ? tour.listen : p === 'listening' ? lvl : 0,
           sinceWake: tour ? tour.sinceWake : (t - o.wakeAt) / 1000,
           sinceDone: tour ? tour.sinceDone : (t - o.doneAt) / 1000,
-          accent: ACCENTS[settingsRef.current.accent].c,
+          accent: themeOf(settingsRef.current.accent).c,
         });
         return;
       }
@@ -1606,7 +1627,7 @@ export function UltronPage() {
       g.setTransform(dpr, 0, 0, dpr, 0, 0);
       g.clearRect(0, 0, size, size);
       const c = size / 2;
-      const col = ACCENTS[settingsRef.current.accent].c;
+      const col = themeOf(settingsRef.current.accent).c;
 
       // Ultron's mind: synapses fire on each change of state, with the voice, and nonstop while thinking
       if (p !== lastPhase) {
@@ -1632,7 +1653,8 @@ export function UltronPage() {
   }, [finishUtterance, startRecorder, stopRecorder, settings.orb]);
 
   // ------------------------------------------------------------------- view
-  const accent = ACCENTS[settings.accent].c;
+  const theme = themeOf(settings.accent);
+  const accent = theme.c;
   const listening = (!!streamRef.current || phoneEarsRef.current) && phase !== 'idle';
   const statusText = {
     idle: 'Standby',
@@ -1648,9 +1670,15 @@ export function UltronPage() {
 
   return (
     <div
-      className={`jv ${onPhone() ? 'jv-phone' : ''} jv-${phase} jv-look-${shown} ${vision && !onPhone() && visionFloat === 'none' ? 'jv-vision-full' : ''} ${vision && visionFloat === 'app' ? 'jv-vision-mini' : ''}`}
-      style={{ '--acc': accent } as React.CSSProperties}
+      className={`jv ${theme.two ? 'jv-two ' : ''}${onPhone() ? 'jv-phone' : ''} jv-${phase} jv-look-${shown} ${vision && !onPhone() && visionFloat === 'none' ? 'jv-vision-full' : ''} ${vision && visionFloat === 'app' ? 'jv-vision-mini' : ''}`}
+      style={{ '--acc': accent, ...theme.vars } as React.CSSProperties}
     >
+      {isHoliday() && settings.snow && !vision && (
+        <>
+          <Snowfall />
+          <Garland />
+        </>
+      )}
       {vision && onPhone() && <PhoneVision cam={cam} onCam={setCam} onExit={() => setVision(false)} onAsk={ask} />}
       {vision && !onPhone() && (
         <VisionMode
@@ -2192,6 +2220,31 @@ export function UltronPage() {
                 ))}
               </div>
             </fieldset>
+
+            {isHoliday() && (
+              <fieldset>
+                <legend>Holiday themes, until 6 January</legend>
+                <div className="jv-swatches">
+                  {(Object.keys(HOLIDAY_ACCENTS) as HolidayAccent[]).map((k) => (
+                    <button
+                      key={k}
+                      className={settings.accent === k ? 'on' : ''}
+                      style={{ '--sw': HOLIDAY_ACCENTS[k].c } as React.CSSProperties}
+                      onClick={() => update({ accent: k })}
+                      aria-label={HOLIDAY_ACCENTS[k].label}
+                      aria-pressed={settings.accent === k}
+                      title={HOLIDAY_ACCENTS[k].label}
+                    />
+                  ))}
+                </div>
+              </fieldset>
+            )}
+            {isHoliday() && (
+              <label className="jv-check">
+                <input type="checkbox" checked={settings.snow} onChange={(e) => update({ snow: e.target.checked })} />
+                Holiday effects: snow, pine trees and lights
+              </label>
+            )}
 
             <label>
               Look
@@ -2759,4 +2812,10 @@ const CSS = `
   .jv-rings g,.jv-dots,.jv-dot{animation:none!important}
   .jv-scrim,.jv-drawer{animation:none}
 }
+/* candy cane: the second colour is white, striped where there is an edge to stripe */
+.jv-swatches button[aria-label='Candy cane']{background:repeating-linear-gradient(45deg,#ff3347 0 7px,#fff 7px 14px)}
+.jv-two .jv-bar{border:2px solid transparent;background:linear-gradient(var(--bg),var(--bg)) padding-box,repeating-linear-gradient(45deg,var(--acc) 0 10px,#fff 10px 20px) border-box}
+.jv-two .jv-brand{background:repeating-linear-gradient(45deg,var(--acc) 0 7px,#fff 7px 14px);-webkit-background-clip:text;background-clip:text;color:transparent;text-shadow:none}
+.jv-two .jv-panel h2,.jv-two .jv-status{color:#fff}
+.jv-two .jv-panel::after,.jv-two .jv-vis-pill:not(.jv-on),.jv-two .jv-icon{border-color:#fff}
 `;
