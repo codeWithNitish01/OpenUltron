@@ -517,15 +517,23 @@ export function UltronPage() {
     actions?: { ts: number; tool: string; args: string; result: string }[];
     health?: { score: number; at: number; items: { name: string; score: number; detail: string }[] } | null;
   };
-  // Which brain answers (local, cloud or hybrid). Privacy depends on it: "local" means
-  // prompts never leave the PC, so it is worth a permanent chip rather than a log line.
+  // Which brain answers (local, cloud or hybrid) and that each dependency is up. Privacy
+  // depends on the first part — "local" means prompts never leave the PC — so the mode is
+  // worth a permanent chip rather than a log line; the rest is what turns "Ultron isn't
+  // working" into the one thing that has to be started, pulled or re-keyed.
   type BrainMode = { mode: 'local' | 'cloud' | 'hybrid' | 'none'; provider: string | null; local_model: string | null };
-  const [brain, setBrain] = useState<BrainMode | null>(null);
+  type Health = BrainMode & {
+    ok: boolean;
+    omniroute: { status: string; models: number; text: string };
+    ollama: { status: string; models: number; text: string };
+    mic: { status: string; detail?: string };
+  };
+  const [brain, setBrain] = useState<Health | null>(null);
   useEffect(() => {
     const load = () =>
-      fetch(hub() + '/v1/ultron/brain', { headers: authHeaders() })
+      fetch(hub() + '/v1/ultron/health', { headers: authHeaders() })
         .then((r) => (r.ok ? r.json() : null))
-        .then((d: BrainMode | null) => d && setBrain(d))
+        .then((d: Health | null) => d && setBrain(d))
         .catch(() => undefined);
     load();
     const id = setInterval(load, 15000);
@@ -1831,6 +1839,14 @@ export function UltronPage() {
           <a className="jv-credit" href={`https://${REPO}`} target="_blank" rel="noopener noreferrer">
             Open Ultron · {REPO}
           </a>
+          {brain && (
+            <div className="jv-deps" aria-label="Connections" title={healthTitle(brain)}>
+              <span className={brain.ok ? 'ok' : 'bad'}>Brain: {brainName(brain)}</span>
+              <span className={brain.omniroute.status === 'down' ? 'off' : 'ok'}>OmniRoute: {brain.omniroute.text}</span>
+              <span className={brain.mode === 'none' ? 'bad' : 'ok'}>Mode: {modeName(brain.mode)}</span>
+              <span className={brain.mic.status === 'problem' ? 'bad' : brain.mic.status === 'unknown' ? 'off' : 'ok'}>Mic: {micName(brain.mic.status)}</span>
+            </div>
+          )}
         </div>
         <div className="jv-top-right">
           {brain && brain.mode !== 'none' && (
@@ -2526,6 +2542,39 @@ export function UltronPage() {
 }
 
 /** A labelled glowing bar; `spark` draws a history line in it, `mini` is the folded chip. */
+/** What the brain is, said the way the user configured it: a model name when the PC
+ * answers, the provider when the cloud does, and nothing at all when neither does. */
+function brainName(h: { mode: string; provider: string | null; local_model: string | null }): string {
+  if (h.mode === 'none') return 'none';
+  const local = h.local_model ?? 'local model';
+  return h.mode === 'local' ? local : h.mode === 'hybrid' ? `${h.provider ?? 'Cloud'} + ${local}` : (h.provider ?? 'Cloud');
+}
+
+/** The chip and the status line share these two words for the mode. */
+function modeName(mode: string): string {
+  return mode === 'local' ? 'local only' : mode === 'none' ? 'no brain' : mode;
+}
+
+function micName(status: string): string {
+  return status === 'ok' ? 'ok' : status === 'problem' ? 'problem' : 'not reporting';
+}
+
+/** The long version of the status line, for the tooltip: what to do about each part. */
+function healthTitle(h: { mode: string; omniroute: { status: string }; ollama: { status: string }; mic: { status: string } }): string {
+  const parts = [
+    h.mode === 'local'
+      ? 'Local only: prompts stay on this PC.'
+      : h.mode === 'none'
+        ? 'No brain: start Ollama with a model pulled, or add a free AI key.'
+        : `Mode: ${modeName(h.mode)}.`,
+  ];
+  if (h.ollama.status === 'down') parts.push('Ollama is not running: the offline model cannot answer.');
+  if (h.ollama.status === 'empty') parts.push('Ollama is running but has no models: run ollama pull.');
+  if (h.omniroute.status === 'down') parts.push('OmniRoute is not answering: the cloud cannot answer through it.');
+  if (h.mic.status === 'problem') parts.push('The microphone reported a problem: see desktop.log.');
+  return parts.join(' ');
+}
+
 /** "45s", "12m 5s", "3h 20m" for the Uptime row. */
 function uptime(s: number): string {
   const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
@@ -2583,6 +2632,11 @@ const CSS = `
   background-size:56px 56px;mask-image:radial-gradient(ellipse at center,#000 25%,transparent 75%)}
 .jv-credit{display:block;margin-top:6px;font:11px/1 "Cascadia Mono",Consolas,monospace;letter-spacing:.08em;color:var(--muted);text-decoration:none;opacity:.8}
 .jv-credit:hover{color:var(--acc);opacity:1}
+.jv-deps{display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:8px;font:11px/1.5 "Cascadia Mono",Consolas,monospace;color:var(--muted)}
+.jv-deps span{white-space:nowrap}
+.jv-deps .ok{color:var(--acc)}
+.jv-deps .off{color:var(--muted);opacity:.8}
+.jv-deps .bad{color:#ff6b5e}
 .jv-support{width:min(860px,calc(100% - 32px));max-height:calc(100% - 32px);overflow-y:auto;gap:10px;padding:18px 24px;color:var(--text);text-align:center}
 .jv-support-top{display:flex;justify-content:space-between;align-items:center;text-align:left}.jv-support-top small{letter-spacing:.18em;color:var(--acc);font:600 11px "Cascadia Mono",Consolas,monospace}
 

@@ -2655,7 +2655,23 @@ def _omniroute_models() -> list[str] | None:
     return models or None
 
 
-def brain_mode() -> dict[str, Any]:
+def route_state() -> dict[str, Any]:
+    """Probe the two routes once: a cloud that can answer, and an Ollama with models.
+
+    The mode and the health line are decided by the same two answers, so they ask the
+    same questions once rather than probing twice and risking two different verdicts in
+    one response. The OmniRoute probe is skipped when a provider key already answers
+    without it: nothing about a gateway the brain doesn't use changes anything.
+    """
+    direct = _uses_direct_cloud_router_for_brain()
+    return {
+        "direct": direct,
+        "routed": None if direct else _omniroute_models(),
+        "local": ollama_models(LOCAL_URL),
+    }
+
+
+def brain_mode(state: dict[str, Any] | None = None) -> dict[str, Any]:
     """Which brain answers, in the three shapes the user can actually be in.
 
     "local" is Ollama only: nothing is reachable in the cloud, so prompts never leave
@@ -2663,14 +2679,15 @@ def brain_mode() -> dict[str, Any]:
     "hybrid" is cloud first with a local fallback installed — the documented default.
     "none" means neither answered, which is a setup problem, not a mode.
     """
-    has_local = bool(ollama_models(LOCAL_URL))
-    if _uses_direct_cloud_router_for_brain():
+    state = route_state() if state is None else state
+    has_local = bool(state["local"])
+    if state["direct"]:
         return {
             "mode": "cloud",
             "provider": _provider_name(),
             "local_model": LOCAL_MODEL,
         }
-    routed = _omniroute_models()
+    routed = state["routed"]
     if routed is not None:
         if has_local:
             return {
@@ -2703,6 +2720,67 @@ def ultron_brain_mode(request: Request) -> dict[str, Any]:
     """Local, cloud or hybrid, plus what answers and what falls back. Read-only."""
     _check(request)
     return brain_mode()
+
+
+# What a dependency's status reads as in the HUD's one-line status bar. Written here
+# rather than in the page, because "empty" and "down" are only different if the words
+# that go with them are different too: one is a pull, the other is a start.
+_OLLAMA_TEXT = {"ok": "ok", "empty": "no models", "down": "not running"}
+_OMNIROUTE_TEXT = {
+    "ok": "ok",
+    "idle": "no models",
+    "down": "not answering",
+    "unused": "not used",
+}
+
+
+def dependency_health(request: Request) -> dict[str, Any]:
+    """Per-dependency status for the HUD's status bar: brain, OmniRoute, Ollama, mic.
+
+    This is the endpoint that has to be honest about three different failures that all
+    look like "Ultron isn't working": no brain at all, a cloud key that died (the PC is
+    answering instead), and a microphone the desktop app never reported. Each has its
+    own fix, so each is its own field rather than one boolean.
+    """
+    state = route_state()
+    mode = brain_mode(state)
+    if state["direct"]:
+        omniroute = {"status": "unused", "models": 0}
+    elif state["routed"] is None:
+        omniroute = {"status": "down", "models": 0}
+    else:
+        omniroute = {"status": "ok", "models": len(state["routed"])}
+    if state["local"] is None:
+        ollama = {"status": "down", "models": 0}
+    elif not state["local"]:
+        ollama = {"status": "empty", "models": 0}
+    else:
+        ollama = {"status": "ok", "models": len(state["local"])}
+    from ultron.server import sentinel_mode
+
+    presence = sentinel_mode.last_presence()
+    if presence["age"] >= 120:
+        mic = {"status": "unknown"}
+    elif presence["state"] == "error":
+        mic = {"status": "problem", "detail": "see desktop.log"}
+    else:
+        mic = {"status": "ok"}
+    return {
+        "ok": mode["mode"] != "none",
+        "mode": mode["mode"],
+        "provider": mode["provider"],
+        "local_model": mode["local_model"],
+        "omniroute": {**omniroute, "text": _OMNIROUTE_TEXT[omniroute["status"]]},
+        "ollama": {**ollama, "text": _OLLAMA_TEXT[ollama["status"]]},
+        "mic": mic,
+    }
+
+
+@ultron_router.get("/v1/ultron/health")
+def ultron_health(request: Request) -> dict[str, Any]:
+    """Per-dependency status: the brain, OmniRoute, Ollama and the microphone."""
+    _check(request)
+    return dependency_health(request)
 
 
 @ultron_router.get("/v1/ultron/stats")

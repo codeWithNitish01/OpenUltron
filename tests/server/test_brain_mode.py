@@ -103,3 +103,79 @@ def test_the_probe_never_hangs_the_hud(monkeypatch):
     monkeypatch.setattr(ultron_brain.httpx, "get", get)
     assert ultron_brain._omniroute_models() is None
     assert seen["timeout"].connect == 0.6
+
+
+# -- /v1/ultron/health ------------------------------------------------------------
+#
+# One endpoint for the line under the orb: "Brain: qwen3.5:2b ✓ · OmniRoute: not
+# installed · Mode: local-only · Mic: ok". The three failures it exists for all look
+# like "Ultron isn't working" from outside, and each one has a different fix, so each
+# gets its own field instead of one boolean.
+
+
+@pytest.fixture
+def presence(monkeypatch):
+    """The desktop app's last report, as sentinel_mode remembers it."""
+    from ultron.server import sentinel_mode
+
+    state = {"state": "idle", "at": 0.0}
+    monkeypatch.setattr(sentinel_mode, "last_presence", lambda: {**state, "age": 1.0})
+    return state
+
+
+def _health(app, monkeypatch, *, omni, local, keys, age=1.0, mic="idle"):
+    _setup(monkeypatch, omni=omni, local=local, keys=keys)
+    from ultron.server import sentinel_mode
+
+    monkeypatch.setattr(
+        sentinel_mode,
+        "last_presence",
+        lambda: {"state": mic, "at": 0.0, "age": age},
+    )
+    return app.get("/v1/ultron/health").json()
+
+
+def test_health_names_every_dependency_in_the_local_setup(app, monkeypatch):
+    body = _health(app, monkeypatch, omni=None, local=["qwen3.5:2b"], keys={})
+
+    assert body["ok"] is True and body["mode"] == "local"
+    assert body["provider"] == "Ollama" and body["local_model"] == "qwen3.5:2b"
+    assert body["ollama"] == {"status": "ok", "models": 1, "text": "ok"}
+    assert body["omniroute"]["status"] == "down"
+    assert body["omniroute"]["text"] == "not answering"
+    assert body["mic"]["status"] == "ok"
+
+
+def test_ollama_up_with_nothing_pulled_is_not_ollama_down(app, monkeypatch):
+    """One is a pull, the other is a start: a single "not working" would name the wrong
+    fix for whichever it is."""
+    body = _health(app, monkeypatch, omni=["ultron-free"], local=[], keys={})
+
+    assert body["ollama"] == {"status": "empty", "models": 0, "text": "no models"}
+    assert body["mode"] == "cloud"
+
+
+def test_omniroute_is_not_used_rather_than_down_when_a_key_answers(app, monkeypatch):
+    body = _health(app, monkeypatch, omni=None, local=["qwen3.5:2b"], keys={"K": "v"})
+
+    assert body["omniroute"] == {"status": "unused", "models": 0, "text": "not used"}
+    assert body["provider"] == "Nvidia"
+
+
+def test_no_brain_at_all_is_not_ok(app, monkeypatch):
+    body = _health(app, monkeypatch, omni=None, local=None, keys={})
+
+    assert body["ok"] is False and body["mode"] == "none"
+    assert body["ollama"]["text"] == "not running"
+
+
+def test_the_microphone_is_unknown_until_the_desktop_app_reports(app, monkeypatch):
+    body = _health(app, monkeypatch, omni=None, local=["q"], keys={}, age=600)
+
+    assert body["mic"] == {"status": "unknown"}
+
+
+def test_a_microphone_problem_is_its_own_field(app, monkeypatch):
+    body = _health(app, monkeypatch, omni=None, local=["q"], keys={}, mic="error")
+
+    assert body["mic"]["status"] == "problem"
