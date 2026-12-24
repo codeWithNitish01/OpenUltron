@@ -150,9 +150,13 @@ On Windows the tray icon is controlled by the `"tray_icon"` key in
   was disabled in settings (`tray_icon=false`), or failed to start.
 - **Hide the tray icon**: uncheck **Tray icon** in the tray menu, or set
   `"tray_icon": false` in `desktop.json` and restart. The orb, HUD window and
-  voice wake word keep running. To show it again, set `"tray_icon": true` in
-  `desktop.json` and restart from `Start Ultron.cmd`. While the icon is hidden,
-  quit the desktop app from Task Manager.
+  voice wake word keep running; the orb still changes colour as Ultron listens
+  and speaks.
+- **Quit with the tray icon hidden**: right-click the orb and choose **Quit
+  Ultron**. The orb's menu has the same **Show tray icon** entry, and it has to
+  be there while the floating widget is hidden, so one of the two is always on
+  screen. Ultron keeps the tray icon on if you hide the widget first, and shows
+  the widget if it starts with neither.
 
 ---
 
