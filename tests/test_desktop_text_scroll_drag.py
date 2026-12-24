@@ -64,7 +64,7 @@ class Screen:
             BoundingRectangle=NS(left=-800, top=0, right=0, bottom=600),
         )
         monkeypatch.setattr(d, "_snapshot", lambda *a, **k: self.items)
-        monkeypatch.setattr(d, "_read", lambda win: (self.lines, -800, 0))
+        monkeypatch.setattr(d, "_read", lambda win, hide=True: (self.lines, -800, 0))
         monkeypatch.setattr(d, "_locate", lambda win, t: None)
         monkeypatch.setattr(d, "_window", lambda app: self.win)
         monkeypatch.setattr(d, "focus", lambda h: True)
@@ -205,10 +205,13 @@ def test_the_real_wheel_and_drag_let_go_of_the_button(monkeypatch):
 def test_picture_covers_other_monitors_and_needs_the_window_in_front(monkeypatch):
     from PIL import ImageGrab
 
+    from ultron.server import screen_privacy
+
     asked = {}
     monkeypatch.setattr(
         ImageGrab, "grab", lambda **k: asked.update(k) or NS(convert=lambda m: "img")
     )
+    monkeypatch.setattr(screen_privacy, "cover", lambda img, left, top: img)
     monkeypatch.setattr(d.time, "sleep", lambda s: None)
     virtual = {76: -1920, 77: 0, 78: 4480, 79: 1440}
     monkeypatch.setattr(d, "_user32", NS(GetSystemMetrics=virtual.get))
@@ -255,3 +258,23 @@ def test_a_drag_reads_the_window_once_and_once_more_after_a_yes(screen, monkeypa
     assert len(reads) == 1
     d.execute(got["action"], got["args"])
     assert len(reads) == 2 and screen.done
+
+
+def test_the_password_label_check_reads_the_picture_before_the_blackout(monkeypatch):
+    from PIL import Image, ImageGrab
+
+    from ultron.server import screen_privacy
+
+    white = Image.new("RGB", (40, 40), "white")
+    monkeypatch.setattr(ImageGrab, "grab", lambda **k: white.copy())
+    monkeypatch.setattr(
+        screen_privacy, "cover", lambda img, x, y: Image.new("RGB", img.size)
+    )
+    monkeypatch.setattr(d, "focus", lambda hwnd: True)
+    monkeypatch.setattr(d.time, "sleep", lambda s: None)
+    size = {76: 0, 77: 0, 78: 100, 79: 100}
+    monkeypatch.setattr(d, "_user32", NS(GetSystemMetrics=size.get))
+    rect = NS(left=0, top=0, right=40, bottom=40)
+    win = NS(BoundingRectangle=rect, NativeWindowHandle=1)
+    assert d._picture(win)[0].getpixel((5, 5)) == (0, 0, 0)
+    assert d._picture(win, hide=False)[0].getpixel((5, 5)) == (255, 255, 255)
