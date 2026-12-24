@@ -126,6 +126,24 @@ def test_one_run_at_a_time_and_idle_switch_off(monkeypatch):
     assert not p.active() and not p.STATE["on"]
 
 
+def test_a_failed_overlay_does_not_hold_the_run_lock(monkeypatch):
+    """Issue #250: the cursor overlay failed to start before the try, the run lock
+    stayed held with no run behind it, and every later request was answered
+    "I'm already driving" with no Esc to press."""
+    calls, run_tool = _setup(monkeypatch, ['done "Finished."'])
+    fake_desktop_control(monkeypatch, types.SimpleNamespace(GLIDE=False, CURSOR={}))
+
+    def no_window_station():
+        raise RuntimeError("no window station")
+
+    monkeypatch.setattr(p, "_cursor_pos", no_window_station)
+    assert list(p.run("t", "do the thing", run_tool)) == ["Finished."]
+    assert not p._RUN.locked()
+
+    monkeypatch.setattr(p, "_stream", lambda msgs: iter(['done "Again."']))
+    assert list(p.run("t", "again", run_tool)) == ["Again."]
+
+
 def test_the_model_sees_names_not_numbers():
     shown = p._plain('{"elements": ["#14 Button Clear", "#3 Edit Search \\"x\\""]}')
     assert shown == '{"elements": ["Clear (Button)", "Search \\"x\\" (Edit)"]}'

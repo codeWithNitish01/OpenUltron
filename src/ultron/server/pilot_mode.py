@@ -403,22 +403,6 @@ def run(conv: str, said: str, run_tool=None):  # noqa: ANN001, PLR0912, PLR0915 
     STATE.update(step=0, since=time.time(), took=0.0)
     desktop_control.HALT = lambda: bool(stop.why)  # Esc also ends a long typing
     desktop_control.GLIDE = True  # the pointer flies to each target, so you see it move
-    if hasattr(desktop_control, "CURSOR"):  # the floating cursor starts at the pointer
-        from ultron import pilot_cursor
-
-        x, y = _cursor_pos()
-        _cursor(
-            x=x,
-            y=y,
-            state="thinking",
-            verb="",
-            label="reading the screen",
-            step=0,
-            typed="",
-            target=None,
-            linger=0.0,
-        )
-        pilot_cursor.start()
     done_lines: list[str] = []
     opened = ""  # an app Pilot just opened: read that window, not whatever is in front
     linger = 2.5  # how long the cursor's last chip stays
@@ -435,6 +419,30 @@ def run(conv: str, said: str, run_tool=None):  # noqa: ANN001, PLR0912, PLR0915 
         return text
 
     try:
+        # The overlay is decoration: numpy, PIL or the window station can fail on a
+        # machine whose desktop still works, and the run must go on without it. It
+        # used to start before the try, so a failure there left _RUN held with no run
+        # behind it and every later request answered "I'm already driving. Press Esc
+        # twice" with no Esc to press (issue #250).
+        if hasattr(desktop_control, "CURSOR"):  # starts at the pointer
+            try:
+                from ultron import pilot_cursor
+
+                x, y = _cursor_pos()
+                _cursor(
+                    x=x,
+                    y=y,
+                    state="thinking",
+                    verb="",
+                    label="reading the screen",
+                    step=0,
+                    typed="",
+                    target=None,
+                    linger=0.0,
+                )
+                pilot_cursor.start()
+            except Exception:
+                logger.warning("Pilot cursor failed to start", exc_info=True)
         if first := _OPEN_FIRST.match(said.strip()):  # no model for the open itself
             _status(f'open "{first[1]}"')
             STATE["step"] = 1
