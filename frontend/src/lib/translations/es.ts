@@ -368,4 +368,21 @@ export const es: Dictionary = {
   "I can't reach my server yet ({error}), so the sentences aren't here. Trying again every 2 seconds.":
     'Todavía no puedo conectar con mi servidor ({error}), así que las frases no están aquí. Reintento cada 2 segundos.',
   'Fetching the sentences to read…': 'Buscando las frases para leer…',
+  // brain mode
+  'Local': 'Local',
+  'Cloud': 'Nube',
+  'Hybrid': 'Híbrido',
+  'Mode': 'Modo',
+  'checking…': 'comprobando…',
+  'your provider': 'tu proveedor',
+  'the local model': 'el modelo local',
+  'Cloud · {provider}': 'Nube · {provider}',
+  'Hybrid · local {model}': 'Híbrido · local {model}',
+  'No brain reachable': 'Ningún cerebro disponible',
+  'Local only: answers come from {model} on this PC right now. A vision question still posts its picture to the cloud when a vision key is set.':
+    'Solo local: ahora las respuestas vienen de {model} en este PC. Una pregunta con visión aún envía su imagen a la nube si hay una clave de visión.',
+  'Cloud only: prompts go to {provider}; there is no local model to fall back on.':
+    'Solo nube: los mensajes van a {provider}; no hay un modelo local de respaldo.',
+  'Hybrid: {provider} answers first; {model} answers when it is unreachable.':
+    'Híbrido: {provider} responde primero; {model} responde cuando no está disponible.',
 };

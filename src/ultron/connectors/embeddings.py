@@ -58,6 +58,8 @@ class OllamaEmbedder:
         self._model = model
         if host is None:
             host = ollama_host()
+        else:
+            host = ollama_host(host)
         self._host = host.rstrip("/")
         self._timeout = timeout
         self._dim: Optional[int] = None

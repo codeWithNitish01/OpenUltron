@@ -234,7 +234,11 @@ def pull(model_name: str, engine: str | None) -> None:
     engine = engine or config.engine.default or "ollama"
 
     if engine == "ollama":
-        host = (config.engine.ollama_host or ollama_host()).rstrip("/")
+        host = (
+            ollama_host(config.engine.ollama_host)
+            if config.engine.ollama_host
+            else ollama_host()
+        ).rstrip("/")
         if not ollama_pull(host, model_name, console):
             sys.exit(1)
     elif engine in ("llamacpp", "mlx"):

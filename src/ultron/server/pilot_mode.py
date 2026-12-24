@@ -60,9 +60,10 @@ say "short reply"               tell the user something (one sentence)
 done "summary"                  the request is finished: one short sentence
 
 Rules: type numbers and text rather than clicking keys one by one. Only act on what is
-in the list or clearly on screen. Write every step you can
-do on this screen at once. After one that opens a new window or page, stop: you then
-get the new screen.
+in the list or clearly on screen. The list is in the order the items appear, top to
+bottom, so "the 6th item" is the sixth one in it, headings included. Write every step
+you can do on this screen at once. After one that opens a new window or page, stop: you
+then get the new screen.
 Never repeat a step that already worked. done is only accepted once you have seen the
 result on the screen: after acting, just stop, and you get the new screen to check.
 
@@ -186,6 +187,34 @@ def active() -> bool:
     if STATE["on"] and not _RUN.locked() and time.time() - STATE["at"] > IDLE_S:
         set_on(False)
     return STATE["on"]
+
+
+# With Pilot on, every request went to Pilot, so a question ("what am I holding?")
+# came back as "I'm already driving. Press Esc twice to stop me first." (issue #250).
+# A list of order verbs always misses some ("fill", "add", "find"), so it is the other
+# way round: only a clearly interrogative shape is the brain's, and everything else —
+# "can/could/would/will you ..." included, since that is nearly always an order — is
+# Pilot's.
+_WAKE = re.compile(r"^\s*(?:hey|ok|okay|so|and)?[\s,]*(?:ultron)[\s,.:!]*", re.I)
+_WH = re.compile(
+    r"^\s*(?:what|what's|whats|who|who's|whose|where|when|why|how|which)\b", re.I
+)
+# Filler in front of the real words, stripped as often as it appears so that
+# "can you please open" comes down to "open". "do you mind" is here, not below:
+# it is a polite order, not a question.
+_POLITE = re.compile(r"^\s*(?:please|now|just|kindly|quickly|do you mind)\s+", re.I)
+# An inverted auxiliary, which no order starts with. "do" is not here on its own:
+# "do the next one" is an order, so only the full "do you" counts.
+_AUX = re.compile(r"^\s*(?:is|are|was|were|do you|does|did|am i|have you)\b", re.I)
+
+
+def is_a_request(text: str) -> bool:
+    """True for an order Pilot can carry out ("open Calculator", "can you click Save"),
+    False for a question ("what am I holding?", "are you there?")."""
+    body = _WAKE.sub("", text or "", count=1)
+    while m := _POLITE.match(body):
+        body = body[m.end() :]
+    return not (_WH.match(body) or _AUX.match(body))  # "where is Save", "is it open?"
 
 
 def _status(text: str) -> None:
@@ -352,6 +381,42 @@ def _lines(chunks):  # -> Iterator[str]
         yield held + buf
 
 
+def _page_item(conv: str, text: str, run_tool, said: str) -> str:  # noqa: ANN001
+    """Click what *text* names on the page in front; "" when the page doesn't have it
+    (an app to launch, a site to open). A click that needs the user's yes is held, and
+    the hold is reported like any other, so a risky name is never silently skipped."""
+    got = run_tool(conv, "desktop_click", {"name": text, "app": ""}, said)
+    if isinstance(got, str) and not got.startswith(("I couldn't", "I can't")):
+        # Clicked, or held for the user's yes: not a site to open either way.
+        return got
+    return ""
+
+
+def _controls(page: str) -> list[str]:
+    """The names a desktop_elements reply lists: "#3 Link notes.md" -> "notes.md", so a
+    name is looked for exactly, never as a substring of some other control's text."""
+    m = re.search(r"\{.*\}", page or "", re.S)
+    try:
+        got = json.loads(m[0]) if m else None
+    except ValueError:
+        return []
+    items = got.get("elements") if isinstance(got, dict) else None
+    out = []
+    for item in items or []:
+        hit = re.fullmatch(r"#\d+\s+\S+\s+(.*)", item.strip())
+        if hit and hit[1].strip():  # the type word is not part of the name
+            out.append(hit[1].strip())
+    return out
+
+
+def _named_on_page(conv: str, name: str, run_tool) -> bool:  # noqa: ANN001
+    """Is a control on the page in front named exactly *name*? Read only for an ending
+    that is a file and a domain both, so a plain site costs no page read."""
+    page = run_tool(conv, "desktop_elements", {"app": ""}, "")
+    want = name.casefold()
+    return any(ctrl.casefold() == want for ctrl in _controls(page))
+
+
 def _do(  # noqa: ANN001
     conv: str, cmd: str, a: dict[str, Any], said: str, stop: _Stop, run_tool, app: str
 ) -> str:
@@ -360,9 +425,22 @@ def _do(  # noqa: ANN001
         time.sleep(a["ms"] / 1000)
         return f"waited {a['ms']} ms"
     if cmd == "open":
-        if _SITE.match(a["text"]):
-            return run_tool(conv, "open_website", {"url_or_search": a["text"]}, said)
-        return run_tool(conv, "open_app", {"name": a["text"]}, said)
+        name = _FILE_SAID.sub("", a["text"])
+        # "go to config.ts" in a file list names what is on screen, and ".ts" is no web
+        # address, so it is clicked there first and opened only when the page in front
+        # doesn't have it (issue #237). A scheme or www. is an address whatever it ends
+        # with, and ".md", ".py", ".rs", ".sh", ".zip" are domains too: those are
+        # clicked only when the page has a control named exactly that, since a page can
+        # show a link with any text and it may lead anywhere (#266).
+        if not _URL_HEAD.match(name) and (
+            _FILE_LIKE.fullmatch(name)
+            or (_FILE_OR_SITE.fullmatch(name) and _named_on_page(conv, name, run_tool))
+        ):
+            if got := _page_item(conv, name, run_tool, said):
+                return got
+        if _SITE.match(name):
+            return run_tool(conv, "open_website", {"url_or_search": name}, said)
+        return run_tool(conv, "open_app", {"name": name}, said)
     if cmd == "click":
         args = {k: v for k, v in a.items() if v not in (None, "", False)}
         return run_tool(conv, "desktop_click", {**args, "app": app}, said)
@@ -380,6 +458,21 @@ def _do(  # noqa: ANN001
     return ""
 
 
+# A scheme or www. makes a name an address, never what a page happens to show.
+_URL_HEAD = re.compile(r"^(?:https?://|www\.)", re.I)
+
+# Endings that are a file and nothing else: "config.ts" names what a file list shows,
+# while "paypal.com" is an address and stays one (issue #237, #266).
+_FILE_LIKE = re.compile(
+    r"\S*\.(?:tsx?|jsx?|jsonl?|ya?ml|toml|ini|cfg|conf|csv|tsv|xml|txt|log|pdf"
+    r"|docx?|xlsx?|pptx?|html?|css|scss|png|jpe?g|gif|svg|webp|ico|ipynb|exe|apk|msi"
+    r"|dmg|deb|rpm|mp[34]|mov|mkv|wav|avi|zipx|tar|gz|tgz)",
+    re.I,
+)
+# Endings that are a file and a country domain both (.md, .py, .rs, .sh, .zip): a link
+# named so may lead anywhere, so only a control named exactly that may be clicked.
+_FILE_OR_SITE = re.compile(r"\S*\.(?:md|py|rs|sh|zip)", re.I)
+
 # "open Calculator" / "open Calculator and add 12 and 30": the open needs no model
 _OPEN_FIRST = re.compile(
     r"^(?:please\s+)?(?:open|launch|start|go to)\s+(.+?)"
@@ -387,6 +480,28 @@ _OPEN_FIRST = re.compile(
     re.I,
 )
 _NUMS = re.compile(r"\d[\d,.]*\d|\d")
+
+
+# "open the file config.ts": the article names nothing, so it is dropped before the
+# page is asked for it. Only before a name with a dot: "open File Manager" is an app
+# (#237).
+_FILE_SAID = re.compile(r"^(?:the\s+)?file\s+(?=\S*\.\w)", re.I)
+
+# "the 6th item in the list", "the last file": a position on the screen, not an app
+# or a site, so the open shortcut must not turn it into "launch '6th item'" (#237).
+_POSITION = re.compile(
+    r"\b(?:\d+(?:st|nd|rd|th)|first|second|third|fourth|fifth|sixth|seventh|eighth"
+    r"|ninth|tenth|last)\b",
+    re.I,
+)
+_IN_A_LIST = re.compile(
+    r"\b(?:items?|lines?|lists?|files?|links?|results?|entries)\b", re.I
+)
+
+
+def _in_a_list(text: str) -> bool:
+    """Does *text* name a position on the screen ("the 6th item in the list")?"""
+    return bool(_POSITION.search(text) and _IN_A_LIST.search(text))
 
 
 def _opened_name(text: str) -> str:
@@ -473,7 +588,10 @@ def run(conv: str, said: str, run_tool=None):  # noqa: ANN001, PLR0912, PLR0915 
                 pilot_cursor.start()
             except Exception:
                 logger.warning("Pilot cursor failed to start", exc_info=True)
-        if first := _OPEN_FIRST.match(said.strip()):  # no model for the open itself
+        first = _OPEN_FIRST.match(said.strip())
+        if first and _in_a_list(first[1]):  # a position on screen: read it first
+            first = None
+        if first:  # no model for the open itself
             _status(f'open "{first[1]}"')
             STATE["step"] = 1
             _cursor(state="flying", verb="open", label=first[1][:40], step=1)
