@@ -441,6 +441,25 @@ export function UltronPage() {
   };
   // Owner lock: when on, only this window can change or restart Ultron.
   const [locked, setLocked] = useState(() => !!localStorage.getItem('ultron.owner'));
+  // Kept on the PC, so it also applies to the desktop voice and Telegram. null: no PC to ask.
+  const [adhd, setAdhd] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (!showSettings) return;
+    fetch(hub() + '/v1/ultron/accessibility', { headers: authHeaders() })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => setAdhd(d ? !!d.adhd : null))
+      .catch(() => setAdhd(null));
+  }, [showSettings]);
+  const toggleAdhd = (on: boolean) => {
+    setAdhd(on);
+    fetch(hub() + '/v1/ultron/accessibility', {
+      method: 'POST',
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ adhd: on }),
+    })
+      .then((r) => r.ok || setAdhd(!on))
+      .catch(() => setAdhd(!on));
+  };
   const toggleOwner = useCallback((on: boolean) => {
     if (on) {
       void fetch(hub() + '/v1/ultron/owner', { method: 'POST', headers: authHeaders() })
@@ -2148,6 +2167,16 @@ export function UltronPage() {
                 onSetup={() => setSetup('start')}
                 onForget={() => (forgetPcKeys(), savePhoneLink({ ...phoneLink, address: '', key: '', standalone: true, paid: '' }))} />
             )}
+            {adhd !== null && (
+              <fieldset>
+                <legend>Accessibility</legend>
+                <label className="jv-check">
+                  <input type="checkbox" checked={adhd} onChange={(e) => toggleAdhd(e.target.checked)} />
+                  ADHD mode (short answers, the next step first, one step at a time)
+                </label>
+              </fieldset>
+            )}
+
             <fieldset>
               <legend>Theme</legend>
               <div className="jv-swatches">
@@ -2712,6 +2741,7 @@ const CSS = `
 .jv-voice-line{flex:1;min-width:0;color:var(--text)}
 .jv-voice-rec{width:100%;color:var(--acc);animation:jv-blink 1s infinite}
 .jv-voice-actions{display:flex;gap:10px}
+.jv-voice-wait{margin:0;color:var(--muted);font-size:14px;line-height:1.45}
 .jv-voice-status{min-height:1.5em;color:var(--text)!important}
 .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 @keyframes jv-rot{to{transform:rotate(360deg)}}

@@ -40,13 +40,14 @@ import tomllib
 from ultron import languages
 from ultron.core.paths import get_config_dir
 from ultron.core.utils import open_path
+from ultron.first_run import ollama_host
 from ultron.server.ultron_safety import _lock, db, looks_secret
 
 logger = logging.getLogger(__name__)
 # httpx logs every request URL at INFO; Telegram URLs contain the bot token.
 logging.getLogger("httpx").setLevel(logging.WARNING)
 
-LOCAL_URL = os.environ.get("OLLAMA_HOST", "http://localhost:11434").rstrip("/")
+LOCAL_URL = ollama_host()
 VISION_MODEL = os.environ.get("ULTRON_VISION_MODEL", "qwen3.5:2b")
 # Loading the model takes ~17-50 s; kept loaded it answers in ~5 s. It holds
 # ~2.7 GB of the GPU's 4 GB while loaded. ponytail: "-1" (always loaded) by
@@ -170,8 +171,9 @@ TOOLS = [
     _fn("lock_pc", "Lock the PC now."),
     _fn(
         "power",
-        "Sleep, restart or shut down the PC (asks the user first).",
-        {"action": _S},
+        "Sleep, restart or shut down the PC (asks the user first). Turning it off is "
+        "'shut down', never 'sleep'.",
+        {"action": {"type": "string", "enum": ["sleep", "restart", "shut down"]}},
         ["action"],
     ),
 ]

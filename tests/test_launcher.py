@@ -87,12 +87,10 @@ def test_no_ollama_is_reported(ollama):
     assert not check.ok and "No Ollama at http://localhost:11434" in check.text
 
 
-def test_ollamas_own_host_form_in_windows_is_flagged(ollama, monkeypatch):
+def test_ollamas_own_host_form_in_windows_is_fine(ollama, monkeypatch):
     monkeypatch.setenv("OLLAMA_HOST", "0.0.0.0")
     ollama["http://localhost:11434"] = ["qwen3.5:2b"]
-    first = launcher.check_local({})[0]
-    assert not first.ok and "'0.0.0.0'" in first.text
-    assert "http://localhost:11434" in first.fix
+    assert launcher.check_local({})[0].ok
 
 
 class Proc:

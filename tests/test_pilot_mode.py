@@ -208,3 +208,28 @@ def test_typed_text_may_run_over_several_lines():
 def test_a_quote_that_never_closes_types_nothing():
     lines = list(p._lines(['type "one\ntwo\n', "press enter"]))
     assert [p.parse(line) for line in lines] == [None]
+
+
+def test_says_why_the_brain_failed(monkeypatch):
+    from ultron.server import ultron_brain
+
+    _, run_tool = _setup(monkeypatch, [])
+
+    def no_brain(msgs):
+        raise ultron_brain._NoBrain("My AI key is missing.")
+        yield  # pragma: no cover
+
+    monkeypatch.setattr(p, "_stream", no_brain)
+    assert list(p.run("t", "add 12 and 30 on the calculator", run_tool)) == [
+        "My AI key is missing."
+    ]
+
+    def broken(msgs):
+        raise RuntimeError("boom")
+        yield  # pragma: no cover
+
+    monkeypatch.setattr(p, "_stream", broken)
+    said = list(p.run("t", "add 12 and 30 on the calculator", run_tool))
+    assert said == [
+        "Pilot mode hit a problem talking to my brain. Try again in a moment."
+    ]

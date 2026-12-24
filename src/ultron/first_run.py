@@ -228,6 +228,15 @@ def ollama_url(text: str | None = None) -> str:
     return f"{u.scheme}://{host}:{port}"
 
 
+def ollama_host() -> str:
+    """OLLAMA_HOST as an address to call. A full one (https, its own port or path) stays
+    as it is; Ollama's short form ('0.0.0.0', 'localhost:11434') is completed."""
+    raw = os.environ.get("OLLAMA_HOST", "").strip().rstrip("/")
+    if "://" in raw and urlparse(raw).hostname not in ("0.0.0.0", "::"):
+        return raw
+    return ollama_url(raw)
+
+
 def ollama_list(url: str | None = None) -> list[LocalModel] | None:
     """The models in an Ollama, or None when nothing answers there."""
     try:

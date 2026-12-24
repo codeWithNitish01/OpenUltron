@@ -94,16 +94,6 @@ def check_local(keys: dict[str, str]) -> list[Check]:
     setup = f"run: {first_run.SETUP_HINT}"
     found = []
     saved = keys.get("OLLAMA_HOST", "")
-    env = os.environ.get("OLLAMA_HOST", "")
-    if not saved and env and env.rstrip("/") != first_run.ollama_url(env):
-        # Ultron's server reads OLLAMA_HOST as a full URL; Ollama's own form breaks it.
-        found.append(
-            Check(
-                False,
-                f"OLLAMA_HOST is '{env}' in Windows: Ultron needs a full address",
-                f"{setup} (it saves {first_run.ollama_url(env)})",
-            )
-        )
     url = first_run.ollama_url(saved or None)
     models = first_run.ollama_models(url)
     if models is None:

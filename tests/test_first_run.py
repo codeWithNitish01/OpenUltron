@@ -229,6 +229,24 @@ def test_ollama_addresses_people_type(typed, url):
     assert first_run.ollama_url(typed) == url
 
 
+@pytest.mark.parametrize(
+    ("env", "url"),
+    [
+        ("", "http://localhost:11434"),
+        ("0.0.0.0", "http://localhost:11434"),
+        ("http://0.0.0.0:11434", "http://localhost:11434"),
+        ("127.0.0.1:11435", "http://127.0.0.1:11435"),
+        # Full addresses are left alone: no port added, no path lost.
+        ("https://ollama.example.com/", "https://ollama.example.com"),
+        ("http://box/ollama", "http://box/ollama"),
+    ],
+)
+def test_ollama_host_accepts_ollamas_own_short_form(monkeypatch, env, url):
+    """'0.0.0.0' made every local answer 'Sorry, something went wrong there' (#221)."""
+    monkeypatch.setenv("OLLAMA_HOST", env)
+    assert first_run.ollama_host() == url
+
+
 def test_found_ollama_is_saved_with_its_model():
     values, _ = run("10", *OLLAMA_OK, "n", "")
     assert values["OLLAMA_HOST"] == DEFAULT
