@@ -1,10 +1,73 @@
 """Tray quick model switcher: the Model submenu and its API helpers."""
 
+import sys
+import types
 from unittest import mock
 
 import pytest
 
-pytest.importorskip("pystray")
+
+class _MenuItem:
+    """pystray's MenuItem, as far as the menus here use it: a label, an action, the
+    three attributes a menu reads when it opens, and a submenu in place of an action."""
+
+    def __init__(
+        self, text, action=None, checked=None, enabled=True, radio=False, **_kwargs
+    ):
+        self.text = text
+        self.radio = radio
+        self._checked = checked
+        self._enabled = enabled
+        # A menu passed where an action goes is a submenu. A menu is not callable
+        # and an action always is, so this needs no reference to the type above it.
+        self.submenu = action if action is not None and not callable(action) else None
+        self.action = None if self.submenu is not None else action
+
+    def __call__(self, icon=None):
+        return self.action(icon, self)
+
+    @property
+    def checked(self):
+        return (
+            bool(self._checked(self))
+            if callable(self._checked)
+            else bool(self._checked)
+        )
+
+    @property
+    def enabled(self):
+        return (
+            bool(self._enabled(self))
+            if callable(self._enabled)
+            else bool(self._enabled)
+        )
+
+
+class _Menu:
+    """pystray builds a menu from its items, or from one callable it calls on every
+    open — which is how the Model submenu follows the running server."""
+
+    SEPARATOR = _MenuItem("- - - -")
+
+    def __init__(self, *items):
+        self._given = items
+
+    @property
+    def items(self):
+        if len(self._given) == 1 and not isinstance(self._given[0], _MenuItem):
+            return list(self._given[0]())
+        return list(self._given)
+
+
+@pytest.fixture(autouse=True)
+def tray(monkeypatch):
+    """pystray is an optional extra (the ``ultron-desktop`` group) that the CI test
+    job does not install, and these menus are a pure function of it. It is stubbed
+    rather than skipped: a skip hid every test in this file on CI, and would have
+    let the Model item disappear unnoticed."""
+    monkeypatch.setitem(
+        sys.modules, "pystray", types.SimpleNamespace(Menu=_Menu, MenuItem=_MenuItem)
+    )
 
 
 def test_tray_brain_state_returns_json_or_empty():
