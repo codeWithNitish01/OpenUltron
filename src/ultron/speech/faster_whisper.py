@@ -77,8 +77,20 @@ class FasterWhisperBackend(SpeechBackend):
         )
         return fallback
 
+    def _load_model(self, device: str, compute_type: str) -> WhisperModel:
+        return WhisperModel(
+            self._model_size,
+            device=device,
+            compute_type=compute_type,
+        )
+
     def _ensure_model(self) -> WhisperModel:
-        """Lazy-load the Whisper model on first use."""
+        """Lazy-load the Whisper model on first use.
+
+        On Windows with an NVIDIA GPU but no CUDA runtime (no ``cublas64_12.dll``),
+        CTranslate2 reports a CUDA device yet loading/transcribing fails. Fall back
+        to CPU (int8) instead of failing every transcription.
+        """
         if self._model is None:
             if WhisperModel is None:
                 self._last_error = (
@@ -87,11 +99,21 @@ class FasterWhisperBackend(SpeechBackend):
                 )
                 raise ImportError(self._last_error)
             compute_type = self._resolve_compute_type()
-            self._model = WhisperModel(
-                self._model_size,
-                device=self._device,
-                compute_type=compute_type,
-            )
+            try:
+                self._model = self._load_model(self._device, compute_type)
+            except Exception as exc:
+                if self._device in ("auto", "cuda", "gpu"):
+                    logger.warning(
+                        "Faster-Whisper could not start on device=%r (%s); falling back to CPU",
+                        self._device,
+                        exc,
+                    )
+                    self._device = "cpu"
+                    compute_type = self._resolve_compute_type()
+                    self._model = self._load_model("cpu", compute_type)
+                else:
+                    self._last_error = str(exc)
+                    raise
         self._last_error = None
         return self._model
 
@@ -122,8 +144,24 @@ class FasterWhisperBackend(SpeechBackend):
                 if hotwords := os.environ.get("ULTRON_STT_HOTWORDS", "").strip():
                     kwargs["hotwords"] = hotwords  # names Whisper mishears
 
-                segments_iter, info = model.transcribe(tmp.name, **kwargs)
-                segments_list = list(segments_iter)
+                try:
+                    segments_iter, info = model.transcribe(tmp.name, **kwargs)
+                    segments_list = list(segments_iter)
+                except Exception as exc:
+                    # CUDA libraries often fail at transcribe time, not load time
+                    # (e.g. "Library cublas64_12.dll is not found or cannot be loaded").
+                    if self._device not in ("auto", "cuda", "gpu"):
+                        raise
+                    logger.warning(
+                        "Faster-Whisper failed on device=%r (%s); retrying on CPU",
+                        self._device,
+                        exc,
+                    )
+                    self._device = "cpu"
+                    self._model = None
+                    cpu_model = self._ensure_model()
+                    segments_iter, info = cpu_model.transcribe(tmp.name, **kwargs)
+                    segments_list = list(segments_iter)
             finally:
                 try:
                     os.unlink(tmp.name)
