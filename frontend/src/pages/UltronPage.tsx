@@ -504,6 +504,21 @@ export function UltronPage() {
     actions?: { ts: number; tool: string; args: string; result: string }[];
     health?: { score: number; at: number; items: { name: string; score: number; detail: string }[] } | null;
   };
+  // The release check asks GitHub, so it is fetched on its own schedule, not with
+  // the 2.5 s stats poll. It only ever says a version exists; updating stays manual.
+  type Release = { current: string; latest: string | null; available: boolean; command: string };
+  const [release, setRelease] = useState<Release | null>(null);
+  const [relDismissed, setRelDismissed] = useState(() => sessionStorage.getItem('ultron.release.dismissed') === '1');
+  useEffect(() => {
+    const load = () =>
+      fetch(hub() + '/v1/ultron/update', { headers: authHeaders() })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d: Release | null) => d && setRelease(d))
+        .catch(() => undefined);
+    load();
+    const id = setInterval(load, 600000);
+    return () => clearInterval(id);
+  }, []);
   const [stats, setStats] = useState<Stats | null>(null);
   const [cpuHist, setCpuHist] = useState<number[]>([]);
   useEffect(() => {
@@ -1915,6 +1930,23 @@ export function UltronPage() {
             <dd>{settings.engine === 'ultron' ? 'Ultron' : settings.engine === 'browser' ? pickBrowserVoice(settings.browserVoice)?.name.replace(/^Microsoft /, '') || 'Browser' : `Kokoro · ${settings.kokoroVoice}`}</dd>
             <dt>Uptime</dt>
             <dd>{stats ? uptime(stats.uptime_s) : 'connecting…'}</dd>
+            {release?.available && release.latest && !relDismissed && (
+              <>
+                <dt>Update</dt>
+                <dd title={`Run: ${release.command || 'ultron self-update'}`}>
+                  <a href={`https://${REPO}/releases`} target="_blank" rel="noopener noreferrer">v{release.latest} is out</a>{' '}
+                  <button
+                    className="jv-later"
+                    onClick={() => {
+                      setRelDismissed(true);
+                      sessionStorage.setItem('ultron.release.dismissed', '1');
+                    }}
+                  >
+                    Dismiss
+                  </button>
+                </dd>
+              </>
+            )}
           </dl>
           </div>
           </div>
@@ -2508,7 +2540,7 @@ const CSS = `
 @keyframes jv-rise{to{opacity:1;transform:none}}
 .jv-support .jv-punch{margin:6px 0 2px;font:600 19px/1.4 "Segoe UI",system-ui,sans-serif;letter-spacing:.01em;text-transform:none;color:var(--text)}
 .jv-cuppa{display:inline-block;min-width:3.4em;color:color-mix(in srgb,var(--acc) 55%,#fff);animation:jv-rise .3s forwards;opacity:0;transform:translateY(6px)}
-.jv-support-foot a{color:color-mix(in srgb,var(--acc) 55%,#fff)}.jv-later{background:none;border:none;color:var(--muted);text-decoration:underline dotted;cursor:pointer;font:inherit}
+.jv-support-foot a,.jv-panel dl a{color:color-mix(in srgb,var(--acc) 55%,#fff)}.jv-later{background:none;border:none;color:var(--muted);text-decoration:underline dotted;cursor:pointer;font:inherit}
 .jv-support-cards .jv-reset{height:auto;padding:8px 16px;white-space:nowrap;text-decoration:none;font-size:13px;margin-top:auto}
 .jv-pair code{user-select:all;word-break:break-all;color:var(--acc)}
 .jv-splash{position:fixed;inset:0;z-index:30;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;background:var(--bg);pointer-events:none;animation:jv-splash 2.6s ease forwards}

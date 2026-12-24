@@ -158,6 +158,9 @@ class FakeApp:
     def _events(self):
         pass
 
+    def _ask_update(self):
+        pass
+
 
 @pytest.fixture
 def boot(monkeypatch):
@@ -190,7 +193,7 @@ def test_boot_goes_online_when_the_server_is_up(boot):
     boot["run"]()
     app = boot["app"]
     assert app.states == ["starting", "idle"] and app.notes == []
-    assert boot["started_threads"] == ["ultron-events", "ultron-ears"]
+    assert boot["started_threads"] == ["ultron-events", "ultron-ears", "ultron-update"]
     assert app.spoken == ["Ultron online."]
 
 

@@ -26,6 +26,7 @@ from ultron.server.dashboard import dashboard_router
 from ultron.server.digest_routes import create_digest_router
 from ultron.server.research_router import router as research_router
 from ultron.server.routes import router
+from ultron.server.update_routes import create_update_router
 from ultron.server.upload_router import router as upload_router
 
 logger = logging.getLogger(__name__)
@@ -487,6 +488,7 @@ def create_app(
     from ultron.server.ultron_brain import ultron_router
 
     app.include_router(ultron_router)
+    app.include_router(create_update_router())  # its guard is the brain's
     ultron_voice.warm()  # first spoken reply otherwise waits on scipy's import
     app_tracker.start()  # Windows app-usage sampler (app names only, local DB)
     assistant_tools.start()  # reminders + daily morning brief

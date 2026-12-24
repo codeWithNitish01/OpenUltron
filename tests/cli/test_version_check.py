@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import json
 import time
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
@@ -16,6 +17,7 @@ from ultron.cli._version_check import (
     _fetch_latest_stable,
     _get_latest_version,
     check_for_updates,
+    update_state,
 )
 
 
@@ -29,15 +31,18 @@ def _clean_env(monkeypatch, tmp_path):
     monkeypatch.setattr(_version_check, "_CACHE_PATH", tmp_path / "version-check.json")
 
 
-def _pypi_response(
-    versions: dict[str, list] | None = None, info_version: str = ""
-) -> io.BytesIO:
-    """Build a minimal PyPI JSON payload."""
-    payload = {
-        "info": {"version": info_version},
-        "releases": versions if versions is not None else {},
-    }
+def _releases(*tags: str, **flags: bool) -> io.BytesIO:
+    """Build a minimal GitHub releases payload, newest first.
+
+    ``flags`` apply to every entry, e.g. ``_releases("v1.0.0", draft=True)``.
+    """
+    payload = [{"tag_name": tag, **flags} for tag in tags]
     return io.BytesIO(json.dumps(payload).encode())
+
+
+def _served(body: io.BytesIO):
+    """Patch the poll to answer with ``body``, as the GitHub API would."""
+    return patch("urllib.request.urlopen", return_value=_FakeResponse(body.getvalue()))
 
 
 class _FakeResponse:
@@ -121,60 +126,48 @@ class TestConfigDisabled:
 
 
 class TestFetchLatestStable:
-    def test_picks_highest_non_dev_release(self):
-        body = _pypi_response(
-            versions={
-                "1.0.0": [{}],
-                "1.0.1": [{}],
-                "1.0.2.dev500": [{}],
-                "1.0.2.dev499": [{}],
-            },
-            info_version="1.0.2.dev500",  # PyPI's "latest upload" may be a dev
+    def test_picks_the_highest_desktop_release(self):
+        body = _releases(
+            "android-v2.0.0",
+            "ultron-v1.1.0",
+            "v1.0.4",
+            "ultron-v1.2.0",
+            "not-a-release",
         )
-        with patch(
-            "urllib.request.urlopen", return_value=_FakeResponse(body.getvalue())
-        ):
-            assert _fetch_latest_stable() == "1.0.1"
+        with _served(body):
+            assert _fetch_latest_stable() == "1.2.0"
 
-    def test_returns_info_version_when_no_stable(self):
-        body = _pypi_response(
-            versions={"1.0.0.dev1": [{}]},
-            info_version="1.0.0.dev1",
-        )
-        with patch(
-            "urllib.request.urlopen", return_value=_FakeResponse(body.getvalue())
-        ):
-            # No stable release yet — fall back to info.version so we still
-            # report *something* rather than silently returning None.
-            assert _fetch_latest_stable() == "1.0.0.dev1"
+    def test_an_android_release_is_never_offered(self):
+        """The repository also ships ``android-*``; a desktop user cannot install it."""
+        with _served(_releases("android-v9.9.9")):
+            assert _fetch_latest_stable() is None
 
-    def test_skips_invalid_version_strings(self):
-        body = _pypi_response(
-            versions={
-                "1.0.0": [{}],
-                "garbage-version": [{}],
-                "1.1.0": [{}],
-            },
-            info_version="1.1.0",
+    def test_skips_drafts_and_prereleases(self):
+        payload = json.loads(
+            _releases("ultron-v1.1.0", "ultron-v1.2.0", "ultron-v1.3.0").getvalue()
         )
-        with patch(
-            "urllib.request.urlopen", return_value=_FakeResponse(body.getvalue())
-        ):
+        # The newest two are either a draft or a prerelease, so 1.1.0 answers.
+        payload[1]["draft"] = True
+        payload[2]["prerelease"] = True
+        with _served(io.BytesIO(json.dumps(payload).encode())):
             assert _fetch_latest_stable() == "1.1.0"
+
+    def test_skips_tags_that_are_not_versions(self):
+        with _served(_releases("nightly", "v1.0", "v1.0.0.1", "v1.0.0")):
+            assert _fetch_latest_stable() == "1.0.0"
+
+    def test_no_releases_at_all_is_none(self):
+        with _served(_releases()):
+            assert _fetch_latest_stable() is None
+
+    def test_an_unexpected_payload_is_none(self):
+        """A rate-limit body is a dict, not a list: no nudge beats a wrong one."""
+        with _served(io.BytesIO(json.dumps({"message": "rate limited"}).encode())):
+            assert _fetch_latest_stable() is None
 
     def test_network_error_returns_none(self):
         with patch("urllib.request.urlopen", side_effect=OSError("offline")):
             assert _fetch_latest_stable() is None
-
-    def test_filters_prereleases(self):
-        body = _pypi_response(
-            versions={"1.0.0": [{}], "1.1.0rc1": [{}], "1.1.0b2": [{}]},
-            info_version="1.1.0rc1",
-        )
-        with patch(
-            "urllib.request.urlopen", return_value=_FakeResponse(body.getvalue())
-        ):
-            assert _fetch_latest_stable() == "1.0.0"
 
 
 class TestGetLatestVersion:
@@ -194,21 +187,15 @@ class TestGetLatestVersion:
         cache.write_text(
             json.dumps({"last_check": time.time() - 999_999, "latest_version": "0.0.1"})
         )
-        body = _pypi_response(versions={"1.2.3": [{}]}, info_version="1.2.3")
-        with patch(
-            "urllib.request.urlopen", return_value=_FakeResponse(body.getvalue())
-        ):
+        with _served(_releases("ultron-v1.2.3")):
             assert _get_latest_version("1.0.0") == "1.2.3"
 
-    def test_empty_version_is_not_cached(self, tmp_path):
-        """An empty PyPI ``info.version`` must not poison the cache for 24h."""
+    def test_no_release_is_not_cached(self, tmp_path):
+        """An empty answer must not stop the next check from asking again."""
         cache = _version_check._CACHE_PATH
-        body = _pypi_response(versions={}, info_version="")
-        with patch(
-            "urllib.request.urlopen", return_value=_FakeResponse(body.getvalue())
-        ):
+        with _served(_releases("android-v9.9.9")):
             assert _get_latest_version("1.0.0") is None
-        assert not cache.exists(), "empty version must not be written to cache"
+        assert not cache.exists(), "an empty answer must not be written to cache"
 
     def test_cached_empty_string_returns_none(self, tmp_path):
         """A previously-cached empty string from older builds must not crash."""
@@ -218,6 +205,61 @@ class TestGetLatestVersion:
         with patch("urllib.request.urlopen") as mock_open:
             assert _get_latest_version("1.0.0") is None
             mock_open.assert_not_called()
+
+
+class TestUpdateState:
+    """What the HUD and the tray show. It never prints, never raises."""
+
+    def test_a_newer_release_is_offered_with_the_install_command(self, monkeypatch):
+        monkeypatch.setattr(_version_check, "_get_latest_version", lambda _c: "1.2.0")
+        monkeypatch.setattr(
+            "ultron.cli._install_detect.detect_install",
+            lambda: SimpleNamespace(upgrade_command="ultron self-update"),
+        )
+        state = update_state("1.1.0")
+        assert state == {
+            "current": "1.1.0",
+            "latest": "1.2.0",
+            "available": True,
+            "command": "ultron self-update",
+        }
+
+    @pytest.mark.parametrize("latest", ["1.1.0", "1.0.9"])
+    def test_the_same_or_an_older_release_is_not_offered(self, monkeypatch, latest):
+        monkeypatch.setattr(_version_check, "_get_latest_version", lambda _c: latest)
+        state = update_state("1.1.0")
+        assert state["latest"] == latest
+        assert state["available"] is False and state["command"] == ""
+
+    def test_no_answer_is_not_an_update(self, monkeypatch):
+        monkeypatch.setattr(_version_check, "_get_latest_version", lambda _c: None)
+        assert update_state("1.1.0")["available"] is False
+
+    def test_an_unparseable_latest_version_does_not_raise(self, monkeypatch):
+        monkeypatch.setattr(_version_check, "_get_latest_version", lambda _c: "1.2.x")
+        assert update_state("1.1.0")["available"] is False
+
+    @pytest.mark.parametrize(
+        "current", ["0.0.0+unknown", "0.0.1.dev1+unknown.gc1af3c94"]
+    )
+    def test_a_source_build_is_never_nagged(self, monkeypatch, current):
+        """``0.0.0+unknown`` is not an old release, so it must not poll either."""
+        with patch("ultron.cli._version_check._get_latest_version") as latest:
+            state = update_state(current)
+        latest.assert_not_called()
+        assert state["available"] is False and state["latest"] is None
+
+    def test_a_user_who_opted_out_is_not_nagged(self, monkeypatch):
+        monkeypatch.setenv("OPENJARVIS_NO_UPDATE_CHECK", "1")
+        with patch("ultron.cli._version_check._get_latest_version") as latest:
+            assert update_state("1.1.0")["available"] is False
+        latest.assert_not_called()
+
+    def test_ci_is_not_nagged(self, monkeypatch):
+        monkeypatch.setenv("CI", "true")
+        with patch("ultron.cli._version_check._get_latest_version") as latest:
+            assert update_state("1.1.0")["available"] is False
+        latest.assert_not_called()
 
 
 class TestCheckForUpdates:

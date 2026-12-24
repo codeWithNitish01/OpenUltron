@@ -1,10 +1,11 @@
-"""Check for newer Ultron releases on PyPI."""
+"""Check for newer Ultron releases on this repository's GitHub releases."""
 
 from __future__ import annotations
 
 import json
 import logging
 import os
+import re
 import sys
 import time
 from pathlib import Path
@@ -15,7 +16,18 @@ logger = logging.getLogger(__name__)
 
 _CACHE_PATH = get_config_dir() / "version-check.json"
 _CACHE_TTL = 86400  # 24 hours
-_PYPI_API = "https://pypi.org/pypi/openjarvis/json"
+# Where this build actually comes from. It used to poll PyPI's "openjarvis", which
+# is the upstream project: a fork user on 1.0.4 of *this* code was told to upgrade
+# to a 1.0.4 wheel of *that* one, and `ultron self-update` then ran `git pull` on a
+# checkout that was already current. One literal constant, query included, because
+# urllib supports file:// and the security scanner requires a fixed URL.
+_RELEASES_URL = (
+    "https://api.github.com/repos/codeWithNitish01/OpenUltron/releases?per_page=50"
+)
+
+# `ultron-v1.2.0` is a desktop release; `android-v1.0.4-test` cannot be installed
+# on a PC, and telling a desktop user about it is worse than saying nothing.
+_RELEASE_TAG = re.compile(r"^(?:ultron-)?v(?P<version>\d+\.\d+\.\d+)$")
 
 
 def _config_path() -> Path:
@@ -147,8 +159,45 @@ def _do_check() -> None:
         pass
 
 
+def update_state(current: str | None = None) -> dict[str, object]:
+    """What the desktop and the HUD show about updates: no printing, never raises.
+
+    A source build and an opted-out user get an honest ``available: false`` rather
+    than a prompt they cannot act on — ``0.0.0+unknown`` is not an old release, and
+    comparing it with a real one would nag forever. The command comes from the same
+    install detection ``ultron self-update`` uses, so the advice matches the machine.
+    """
+    import ultron
+
+    now = current or ultron.__version__
+    state: dict[str, object] = {
+        "current": now,
+        "latest": None,
+        "available": False,
+        "command": "",
+    }
+    if "unknown" in now.lower() or _check_disabled():
+        return state
+    latest = _get_latest_version(now)
+    if latest is None:
+        return state
+    state["latest"] = latest
+    try:
+        from packaging.version import InvalidVersion, Version
+
+        newer = Version(latest) > Version(now)
+    except (InvalidVersion, TypeError):
+        newer = False
+    if newer:
+        from ultron.cli._install_detect import detect_install
+
+        state["available"] = True
+        state["command"] = detect_install().upgrade_command
+    return state
+
+
 def _get_latest_version(current: str) -> str | None:
-    """Return the latest non-prerelease version string from cache or PyPI.
+    """Return the latest stable release of this repository, from cache or GitHub.
 
     Returns ``None`` on network/parse failures rather than caching a stale
     or empty result. Dev/pre-release versions (``.devN``, ``aN``, ``bN``,
@@ -187,37 +236,33 @@ def _get_latest_version(current: str) -> str | None:
 
 
 def _fetch_latest_stable() -> str | None:
-    """Query PyPI and return the highest non-prerelease version, or ``None``."""
+    """The highest stable release of this repository, or ``None``.
+
+    Drafts and prereleases are skipped, and so is every tag that is not a version
+    of this app: the repository also publishes ``android-*`` releases, and those
+    are not something a desktop user can install. A rate-limited or offline API
+    is a silent ``None`` — no nudge is better than a wrong one.
+    """
     try:
         import urllib.request
 
-        with urllib.request.urlopen(_PYPI_API, timeout=3) as resp:
-            data = json.loads(resp.read())
+        # The URL is the literal above; urllib's file:// support cannot be reached.
+        # nosemgrep: dynamic-urllib-use-detected
+        with urllib.request.urlopen(_RELEASES_URL, timeout=4) as resp:  # noqa: S310
+            releases = json.loads(resp.read())
     except Exception as exc:
-        logger.debug("PyPI poll failed: %s", exc)
+        logger.debug("Release poll failed: %s", exc)
+        return None
+    if not isinstance(releases, list):
         return None
 
-    try:
-        from packaging.version import InvalidVersion, Version
-    except ImportError:
-        # Fall back to the raw info.version if packaging isn't installed.
-        return data.get("info", {}).get("version") or None
-
-    releases = data.get("releases", {})
-    stable: list[Version] = []
-    for raw in releases.keys():
-        try:
-            v = Version(raw)
-        except InvalidVersion:
+    found = []
+    for release in releases:
+        if not isinstance(release, dict) or release.get("draft"):
             continue
-        if v.is_prerelease or v.is_devrelease:
+        if release.get("prerelease"):
             continue
-        stable.append(v)
-
-    if stable:
-        return str(max(stable))
-
-    # No stable releases yet — fall back to info.version (handles brand-new
-    # projects that have only published dev releases).
-    info_version = data.get("info", {}).get("version")
-    return info_version or None
+        match = _RELEASE_TAG.match(str(release.get("tag_name") or ""))
+        if match:
+            found.append(tuple(int(part) for part in match.group(1).split(".")))
+    return ".".join(str(part) for part in max(found)) if found else None
