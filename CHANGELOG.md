@@ -10,6 +10,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+**Coding tasks for a local model.** `code_task` hands small steps in a git repository
+to a local model through OpenCode, after you confirm. `ULTRON_CODE_MODEL` names the model.
+
 **Accessibility: ADHD mode.** Settings, then **Accessibility**. Ultron answers with
 the next step first, in a few short sentences, one step at a time. Off by default.
 The switch is kept on the PC, so it also applies to the desktop voice and Telegram.
