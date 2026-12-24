@@ -1664,18 +1664,6 @@ export function UltronPage() {
           }}
         />
       )}
-      {vision && !onPhone() && visionFloat === 'none' && (
-        <div className="jv-captions" aria-live="polite">
-          {[...log]
-            .filter((l) => l.role !== 'system')
-            .slice(-2)
-            .map((l, i) => (
-              <p key={i} className={`jv-cap jv-cap-${l.role}`}>
-                {l.text || '···'}
-              </p>
-            ))}
-        </div>
-      )}
       {headKept.current && (
         <div className="jv-humanoid" style={covered || look !== 'humanoid' ? { display: 'none' } : shown !== look ? { opacity: 0 } : undefined} aria-hidden>
           <iframe ref={humanoidRef} src={`${humanoidOrigin}/sentinel/index.html`} title="Ultron humanoid" tabIndex={-1}
@@ -2003,6 +1991,22 @@ export function UltronPage() {
           </aside>
         )}
         </div>
+        {/* Fullscreen vision is the only place the captions render, and there the status
+            line ("Listening for “Ultron”" or "Listening · follow-up 12s") is the only cue
+            that voice is on. In the stage's own stack the captions sit above the input bar
+            and push the status up instead of covering it (#250). */}
+        {vision && !onPhone() && visionFloat === 'none' && (
+          <div className="jv-captions" aria-live="polite">
+            {[...log]
+              .filter((l) => l.role !== 'system')
+              .slice(-2)
+              .map((l, i) => (
+                <p key={i} className={`jv-cap jv-cap-${l.role}`}>
+                  {l.text || '···'}
+                </p>
+              ))}
+          </div>
+        )}
       </main>
 
       <form className="jv-bar" onSubmit={sendTyped}>
@@ -2573,14 +2577,16 @@ const CSS = `
 .jv-icon-on{color:#fff;background:var(--acc)}
 .jv-vision-full{background:transparent}
 .jv-vision-full .jv-grid,.jv-vision-full .jv-humanoid{display:none}
-.jv-vision-full .jv-stage{pointer-events:none}
+.jv-vision-full .jv-stage{pointer-events:none;flex-direction:column;justify-content:flex-end;gap:14px;padding-bottom:14px}
 .jv-vision-full .jv-stage>*{pointer-events:auto}
 .jv-vision-full .jv-core,.jv-vision-full .jv-panel,.jv-vision-full .jv-right,.jv-vision-full .jv-live,.jv-vision-full .jv-credit,.jv-vision-full .jv-sub{display:none}
-.jv-vision-full .jv-core-wrap{align-self:end;margin-bottom:6px}
+.jv-vision-full .jv-stage .jv-core-wrap{align-self:center;margin-bottom:6px}
 .jv-vision-full .jv-status{background:rgba(0,0,0,.55);padding:6px 12px;border-radius:999px}
+.jv-vision-full .jv-captions{pointer-events:none}
+.jv-vision-full .jv-vis-help{bottom:104px}
 .jv-vision-mini>:not(.jv-vis){display:none!important}
-.jv-captions{position:fixed;left:50%;bottom:150px;transform:translateX(-50%);z-index:2;width:min(760px,86vw);
-  display:flex;flex-direction:column;gap:6px;align-items:center;pointer-events:none;text-align:center}
+.jv-captions{z-index:2;width:min(760px,86vw);display:flex;flex-direction:column;gap:6px;align-items:center;
+  pointer-events:none;text-align:center}
 .jv-cap{margin:0;padding:8px 14px;border-radius:12px;background:rgba(0,0,0,.62);color:#fff;font-size:17px;line-height:1.4;
   max-height:5.6em;overflow:hidden;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical}
 .jv-cap-user{font-size:14px;color:rgba(255,255,255,.75)}
