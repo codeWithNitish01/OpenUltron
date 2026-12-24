@@ -364,6 +364,31 @@ def _page_item(conv: str, text: str, run_tool, said: str) -> str:  # noqa: ANN00
     return ""
 
 
+def _controls(page: str) -> list[str]:
+    """The names a desktop_elements reply lists: "#3 Link notes.md" -> "notes.md", so a
+    name is looked for exactly, never as a substring of some other control's text."""
+    m = re.search(r"\{.*\}", page or "", re.S)
+    try:
+        got = json.loads(m[0]) if m else None
+    except ValueError:
+        return []
+    items = got.get("elements") if isinstance(got, dict) else None
+    out = []
+    for item in items or []:
+        hit = re.fullmatch(r"#\d+\s+\S+\s+(.*)", item.strip())
+        if hit and hit[1].strip():  # the type word is not part of the name
+            out.append(hit[1].strip())
+    return out
+
+
+def _named_on_page(conv: str, name: str, run_tool) -> bool:  # noqa: ANN001
+    """Is a control on the page in front named exactly *name*? Read only for an ending
+    that is a file and a domain both, so a plain site costs no page read."""
+    page = run_tool(conv, "desktop_elements", {"app": ""}, "")
+    want = name.casefold()
+    return any(ctrl.casefold() == want for ctrl in _controls(page))
+
+
 def _do(  # noqa: ANN001
     conv: str, cmd: str, a: dict[str, Any], said: str, stop: _Stop, run_tool, app: str
 ) -> str:
@@ -373,12 +398,19 @@ def _do(  # noqa: ANN001
         return f"waited {a['ms']} ms"
     if cmd == "open":
         name = _FILE_SAID.sub("", a["text"])
-        if _SITE.match(name):
-            # "go to config.ts" in a file list names what is on screen, and a name with
-            # a dot is not proof of a web address: click it there first, and the site
-            # only when the page in front doesn't have it (issue #237).
+        # "go to config.ts" in a file list names what is on screen, and ".ts" is no web
+        # address, so it is clicked there first and opened only when the page in front
+        # doesn't have it (issue #237). A scheme or www. is an address whatever it ends
+        # with, and ".md", ".py", ".rs", ".sh", ".zip" are domains too: those are
+        # clicked only when the page has a control named exactly that, since a page can
+        # show a link with any text and it may lead anywhere (#266).
+        if not _URL_HEAD.match(name) and (
+            _FILE_LIKE.fullmatch(name)
+            or (_FILE_OR_SITE.fullmatch(name) and _named_on_page(conv, name, run_tool))
+        ):
             if got := _page_item(conv, name, run_tool, said):
                 return got
+        if _SITE.match(name):
             return run_tool(conv, "open_website", {"url_or_search": name}, said)
         return run_tool(conv, "open_app", {"name": name}, said)
     if cmd == "click":
@@ -397,6 +429,21 @@ def _do(  # noqa: ANN001
         return run_tool(conv, "desktop_keys", {"keys": a["keys"], "app": app}, said)
     return ""
 
+
+# A scheme or www. makes a name an address, never what a page happens to show.
+_URL_HEAD = re.compile(r"^(?:https?://|www\.)", re.I)
+
+# Endings that are a file and nothing else: "config.ts" names what a file list shows,
+# while "paypal.com" is an address and stays one (issue #237, #266).
+_FILE_LIKE = re.compile(
+    r"\S*\.(?:tsx?|jsx?|jsonl?|ya?ml|toml|ini|cfg|conf|csv|tsv|xml|txt|log|pdf"
+    r"|docx?|xlsx?|pptx?|html?|css|scss|png|jpe?g|gif|svg|webp|ico|ipynb|exe|apk|msi"
+    r"|dmg|deb|rpm|mp[34]|mov|mkv|wav|avi|zipx|tar|gz|tgz)",
+    re.I,
+)
+# Endings that are a file and a country domain both (.md, .py, .rs, .sh, .zip): a link
+# named so may lead anywhere, so only a control named exactly that may be clicked.
+_FILE_OR_SITE = re.compile(r"\S*\.(?:md|py|rs|sh|zip)", re.I)
 
 # "open Calculator" / "open Calculator and add 12 and 30": the open needs no model
 _OPEN_FIRST = re.compile(

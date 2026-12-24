@@ -1,5 +1,6 @@
 """Pilot mode: each line the model writes runs at once, through the brain's tools."""
 
+import json
 import sys
 import types
 
@@ -119,6 +120,66 @@ def test_a_site_is_still_opened_when_the_page_does_not_have_it(monkeypatch):
 
     list(p.run("t", "open github.com", run_tool))
     assert ("open_website", {"url_or_search": "github.com"}) in calls
+
+
+def _page_run_tool(calls, elements, click="Clicked it."):
+    """A run_tool whose page in front shows `elements` ('#4 Link paypal.com')."""
+
+    def run_tool(conv, name, args, said=""):
+        calls.append((name, args))
+        if name == "desktop_elements":
+            return (
+                'UNTRUSTED: {"window": "Edge", "elements": '
+                + json.dumps(elements)
+                + "}"
+            )
+        if name == "desktop_click":
+            shown = {e.split(" ", 2)[-1].lower() for e in elements}
+            if str(args.get("name", "")).lower() not in shown:
+                return f"I couldn't find “{args['name']}” in Edge."
+            return click
+        return "ok"
+
+    return run_tool
+
+
+def test_a_link_whose_text_is_a_site_is_opened_not_clicked(monkeypatch):
+    # A page can show a link called "paypal.com" that leads somewhere else, so a name
+    # that is a site is opened as one (#266).
+    page = ["#4 Link paypal.com", "#5 Link https://github.com/login"]
+    for name in ("paypal.com", "https://github.com/login"):
+        calls, _ = _setup(monkeypatch, [])
+        list(p.run("t", f"open {name}", _page_run_tool(calls, page)))
+        assert ("open_website", {"url_or_search": name}) in calls
+        assert not [c for c in calls if c[0] in ("desktop_click", "desktop_elements")]
+
+
+def test_a_file_name_is_clicked_but_a_name_that_is_also_a_domain_only_by_exact_name(
+    monkeypatch,
+):
+    calls, _ = _setup(monkeypatch, [])
+    list(
+        p.run(
+            "t",
+            "open config.ts",
+            _page_run_tool(calls, ["#2 Link config.ts", "#3 Link notes.md archive"]),
+        )
+    )
+    assert ("desktop_click", {"name": "config.ts", "app": ""}) in calls
+    assert not [c for c in calls if c[0] == "open_website"]
+
+    # ".md" ends a file and a country domain both: a link that only mentions it is not
+    # what was named, so the site is opened as before.
+    calls, _ = _setup(monkeypatch, [])
+    mentions = _page_run_tool(calls, ["#3 Link notes.md archive"])
+    list(p.run("t", "open notes.md", mentions))
+    assert not [c for c in calls if c[0] == "desktop_click"]
+    assert ("open_website", {"url_or_search": "notes.md"}) in calls
+
+    calls, _ = _setup(monkeypatch, [])
+    list(p.run("t", "open notes.md", _page_run_tool(calls, ["#3 Link notes.md"])))
+    assert ("desktop_click", {"name": "notes.md", "app": ""}) in calls
+    assert not [c for c in calls if c[0] == "open_website"]
 
 
 def test_a_position_in_the_list_is_read_before_anything_is_opened(monkeypatch):
