@@ -1229,6 +1229,14 @@ class UltronApp:
         "starting": (110, 110, 110),
         "failed": (180, 0, 200),
     }
+    # One line per brain mode from /v1/ultron/brain, for the tray tooltip and menu.
+    # "Local" is a privacy fact, not a technical one, so it says so: nothing leaves the PC.
+    MODES = {
+        "local": "local (nothing leaves this PC)",
+        "hybrid": "hybrid (cloud, then local)",
+        "cloud": "cloud",
+        "none": "no brain (see desktop.log)",
+    }
     TIPS = {
         "idle": 'Ultron: say "Ultron"',
         "follow": "Ultron: listening for your follow-up",
@@ -1252,6 +1260,8 @@ class UltronApp:
         self.pilot_info = {"step": 0, "since": 0.0, "took": 0.0}
         self.conversing = False
         self.state = ""
+        self.mode = ""  # "local" / "hybrid" / "cloud" / "none", from the server
+        self.mode_checked = 0.0
         self.icon = None
         self.done = False
 
@@ -1270,7 +1280,26 @@ class UltronApp:
         self.state = state
         report_state(state)
         self.icon.icon = self._image(self.COLORS[state])
-        self.icon.title = self.TIPS[state]
+        self._retitle()
+
+    def _retitle(self) -> None:
+        """The tooltip says both what it is doing and where the answers come from: the
+        second half is what tells a user with a dead key that the PC is answering."""
+        if self.icon is None:
+            return
+        tip = self.TIPS.get(self.state or "starting", "Ultron")
+        word = self.MODES.get(self.mode)
+        self.icon.title = f"{tip} · {word}" if word else tip
+
+    def _read_mode(self) -> None:
+        try:
+            d = httpx.get(f"{API}/v1/ultron/brain", timeout=5).json()
+        except Exception:
+            return
+        mode = d.get("mode") if isinstance(d, dict) else None
+        if mode in self.MODES and mode != self.mode:
+            self.mode = mode
+            self._retitle()
 
     def _events(self) -> None:
         """Speak reminders / morning brief and pause while the HUD listens."""
@@ -1291,6 +1320,9 @@ class UltronApp:
                 }
                 if d.get("restart_at", 0) > self.started:  # "Ultron, restart yourself"
                     self._restart()
+                if self.mode_checked < time.time() - 30:
+                    self.mode_checked = time.time()
+                    self._read_mode()
                 for ev in d.get("events", []):
                     if (
                         time.time() - ev.get("ts", 0) < 600
@@ -1369,6 +1401,11 @@ class UltronApp:
                 "Private voice (offline, robotic)",
                 self._toggle("private_voice"),
                 checked=lambda _i: self.s["private_voice"],
+            ),
+            Item(
+                lambda _i: f"Brain: {self.MODES.get(self.mode, 'checking…')}",
+                lambda *_: None,
+                enabled=False,
             ),
             Item("Microphone", pystray.Menu(*mics)),
             Item(
