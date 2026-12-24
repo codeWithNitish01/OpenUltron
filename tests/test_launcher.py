@@ -906,8 +906,11 @@ def test_what_windows_said_is_what_the_user_reads(profile, written):
 
 
 def test_a_quote_in_a_folder_is_just_a_character(profile, written, tmp_path):
-    """No script is written any more, so a quote needs no escaping and stays one."""
-    odd = tmp_path / 'a "quoted" folder'
+    """No script is written any more, so a quote needs no escaping and stays one.
+
+    A single quote, because Windows refuses ``"`` in a folder name (WinError 123).
+    """
+    odd = tmp_path / "it's a folder"
     odd.mkdir()
 
     launcher.write_shortcut(odd / "Ultron.lnk")
