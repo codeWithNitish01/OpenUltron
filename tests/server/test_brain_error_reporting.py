@@ -116,7 +116,7 @@ def test_diagnostics_endpoint_reports_local_and_cloud_config(
     monkeypatch.setenv("ULTRON_API_BASE", "https://example.invalid/v1")
     monkeypatch.setenv("ULTRON_API_KEY", "sk-test-1234567890")
     monkeypatch.setenv("OLLAMA_HOST", "http://127.0.0.1:11434")
-    monkeypatch.setattr(b, "LOCAL_MODEL", "qwen3:4b")
+    monkeypatch.setattr(b, "_local_model", lambda: "qwen3:4b")
     monkeypatch.setattr(b, "LOCAL_URL", "http://127.0.0.1:11434")
 
     app = FastAPI()

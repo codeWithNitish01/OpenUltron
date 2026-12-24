@@ -2219,6 +2219,8 @@ def hud_listening() -> bool:
     from ultron.server import assistant_tools
 
     return time.time() - assistant_tools._HUD_LISTENING["at"] < HUD_LISTENING_S
+
+
 def reply_stream(
     conv: str, messages: list[dict[str, Any]], *, local_only: bool = False
 ):

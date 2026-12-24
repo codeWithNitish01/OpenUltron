@@ -4,6 +4,7 @@ installed, and chosen when they are used, not when the module is imported
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 from typing import Any
@@ -156,11 +157,17 @@ print(f"{time.monotonic() - t:.3f}")
 
 def test_importing_them_does_not_wait_on_ollama():
     """Both modules used to call Ollama while they were imported."""
+    # A copy of this environment, so Windows still finds its own runtime (SYSTEMROOT),
+    # and PYTHONPATH still points at the checkout under test rather than an install.
     out = subprocess.run(
         [sys.executable, "-c", NO_OLLAMA],
         capture_output=True,
         text=True,
-        env={"OLLAMA_HOST": "http://127.0.0.1:9", "PATH": "/usr/bin:/bin"},
+        env={
+            **os.environ,
+            "OLLAMA_HOST": "http://127.0.0.1:9",
+            "PATH": "/usr/bin:/bin",
+        },
         timeout=120,
     )
     assert out.returncode == 0, out.stderr

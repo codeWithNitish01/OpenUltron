@@ -16,6 +16,9 @@ from fastapi.testclient import TestClient
 
 from ultron.server import ultron_brain, vision_mode
 
+# The one local model these tests install; the chip must name this, not a guess.
+LOCAL = "qwen3.5:2b"
+
 
 @pytest.fixture
 def app(monkeypatch):
@@ -51,11 +54,11 @@ def _setup(monkeypatch, *, omni, local, direct):
 
 
 def test_local_only_when_nothing_cloud_answers(app, monkeypatch):
-    _setup(monkeypatch, omni=None, local=["qwen3.5:2b"], direct=False)
+    _setup(monkeypatch, omni=None, local=[LOCAL], direct=False)
     assert app.get("/v1/ultron/brain").json() == {
         "mode": "local",
         "provider": "Ollama",
-        "local_model": ultron_brain.LOCAL_MODEL,
+        "local_model": LOCAL,
     }
 
 
@@ -103,12 +106,12 @@ def test_an_nvidia_key_alone_makes_no_cloud_brain(app, monkeypatch):
     monkeypatch.delenv("ULTRON_PROVIDER", raising=False)
     monkeypatch.setenv("NVIDIA_API_KEY", "k")
     monkeypatch.setattr(vision_mode, "_DOWN", {})
-    _probe(monkeypatch, omni=None, local=["qwen3.5:2b"])
+    _probe(monkeypatch, omni=None, local=[LOCAL])
 
     assert app.get("/v1/ultron/brain").json() == {
         "mode": "local",
         "provider": "Ollama",
-        "local_model": ultron_brain.LOCAL_MODEL,
+        "local_model": LOCAL,
     }
 
     posted = []
