@@ -500,13 +500,14 @@ def _method(ptr: ctypes.c_void_p, index: int, *argtypes: object):
     return _WINFUNCTYPE(ctypes.c_long, ctypes.c_void_p, *argtypes)(table[index])
 
 
-def _call(ptr: ctypes.c_void_p, index: int, what: str, *args: tuple[object, object]):
-    """Call a vtable slot with (ctype, value) pairs, refusing what Windows does."""
+def _call(
+    ptr: ctypes.c_void_p, index: int, what: str, *args: tuple[object, object]
+) -> None:
+    """Call a vtable slot with (ctype, value) pairs, reporting what Windows refuses."""
     call = _method(ptr, index, *[kind for kind, _ in args])
     hr = call(ptr, *[value for _, value in args])
     if _failed(hr):
         raise _refused(hr, what)
-    return hr
 
 
 def _release(ptr: ctypes.c_void_p) -> None:
