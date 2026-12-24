@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import os
+from collections.abc import Iterator
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
@@ -22,6 +24,29 @@ from ultron.cli.doctor_cmd import (
 )
 from ultron.core.config import UltronConfig
 from ultron.core.registry import EngineRegistry
+
+# The fix paths export these so the running process picks the value up. That is
+# deliberate product behaviour, but monkeypatch can only undo what it wrote
+# itself, and the model is read from the environment when it is used -- so an
+# exported model would be the one every later test in the process resolves.
+_FIXED_ENV = ("OLLAMA_HOST", "OMNIROUTE_LOCAL_FALLBACK")
+
+
+@pytest.fixture(autouse=True)
+def _the_fixes_do_not_leak_out() -> Iterator[None]:
+    """Keep what the fix paths export inside this module's own tests.
+
+    Restored by hand, to the exact prior state (unset stays unset): a variable
+    these tests export would otherwise still be set for every test that runs
+    after them in the same process.
+    """
+    saved = {key: os.environ.get(key) for key in _FIXED_ENV}
+    yield
+    for key, value in saved.items():
+        if value is None:
+            os.environ.pop(key, None)
+        else:
+            os.environ[key] = value
 
 
 class TestDoctorHelp:

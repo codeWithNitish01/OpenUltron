@@ -48,14 +48,23 @@ DEFAULTS: dict[str, Any] = {
 }
 
 _CACHE: dict[str, Any] | None = None
-_CACHE_STAMP: float | None = None
+_CACHE_STAMP: tuple[float, tuple[str, ...]] | None = None
 
 
-def _stamp() -> float:
+def _stamp() -> tuple[float, tuple[str, ...]]:
+    """What a cached read is valid for: the file's mtime AND the environment.
+
+    The environment is a source as well (a shell export, or apply_env after a
+    save), so it belongs in the key. Without it, a machine with no
+    cloud-keys.env stamps -1.0 forever and the first read is served for the life
+    of the process: the doctor switching the local model, or a settings save,
+    would change nothing the running server could see.
+    """
     try:
-        return keys_file().stat().st_mtime
+        mtime = keys_file().stat().st_mtime
     except OSError:
-        return -1.0
+        mtime = -1.0
+    return mtime, tuple(os.environ.get(key, "") for key in MIRRORED.values())
 
 
 def keys_file() -> Path:
