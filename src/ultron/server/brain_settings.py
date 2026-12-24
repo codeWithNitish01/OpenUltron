@@ -4,18 +4,15 @@ The HUD's Settings drawer (and the tray's quick model switcher) read and change 
 through ``ultron_brain``'s routes instead of hand-editing ``cloud-keys.env`` and
 restarting Ultron.
 
-Storage:
-- Non-secret choices (provider, cloud model, local model, vision model, mode, api base)
-  live in ``~/.openjarvis/brain-settings.json``; they are also mirrored into
-  ``cloud-keys.env`` so the next start keeps them.
-- API keys are written write-only to ``cloud-keys.env`` (the same file
-  ``Start Ultron.cmd --setup`` writes) and are never returned by any endpoint: the
-  status only says whether a key is set.
+Storage: one file, ``~/.openjarvis/cloud-keys.env`` — the same one
+``Start Ultron.cmd --setup`` writes. Choices and keys both live there, so a change
+made in either place is the change that is used: two stores meant the JSON always
+won and a ``--setup`` edit was silently ignored. API keys are write-only; no
+endpoint returns one, the status only says whether a key is set.
 """
 
 from __future__ import annotations
 
-import json
 import os
 import tempfile
 from pathlib import Path
@@ -26,7 +23,7 @@ from ultron.core.paths import get_config_dir
 MODES = ("cloud-first", "local-only")
 LIMITS = ("local", "cloud")
 
-# Keys in cloud-keys.env this module manages (mirrored from the JSON on change).
+# Keys in cloud-keys.env this module reads and writes.
 MIRRORED = {
     "provider": "ULTRON_PROVIDER",
     "api_base": "ULTRON_API_BASE",
@@ -37,17 +34,6 @@ MIRRORED = {
     "mode": "ULTRON_BRAIN_MODE",
     "allow_cloud_fallback": "ULTRON_ALLOW_CLOUD_FALLBACK",
 }
-SECRET_KEYS = (
-    "ULTRON_API_KEY",
-    "OPENAI_API_KEY",
-    "ANTHROPIC_API_KEY",
-    "GEMINI_API_KEY",
-    "ZAI_API_KEY",
-    "DEEPSEEK_API_KEY",
-    "OPENROUTER_API_KEY",
-    "NVIDIA_API_KEY",
-)
-
 DEFAULTS: dict[str, Any] = {
     "provider": "",
     "api_base": "",
@@ -62,21 +48,14 @@ DEFAULTS: dict[str, Any] = {
 }
 
 _CACHE: dict[str, Any] | None = None
-_CACHE_STAMP: tuple[float, float] | None = None
+_CACHE_STAMP: float | None = None
 
 
-def _stamp() -> tuple[float, float]:
-    def mtime(p: Path) -> float:
-        try:
-            return p.stat().st_mtime
-        except OSError:
-            return -1.0
-
-    return (mtime(settings_file()), mtime(keys_file()))
-
-
-def settings_file() -> Path:
-    return get_config_dir() / "brain-settings.json"
+def _stamp() -> float:
+    try:
+        return keys_file().stat().st_mtime
+    except OSError:
+        return -1.0
 
 
 def keys_file() -> Path:
@@ -102,9 +81,35 @@ def read_env_file(path: Path | None = None) -> dict[str, str]:
     return values
 
 
+class UnsafeValue(ValueError):
+    """A setting would break cloud-keys.env (a line break, a quote, an escape)."""
+
+
+def check_value(field: str, value: str) -> str:
+    """Refuse anything that cannot sit on one ``KEY=value`` line.
+
+    ``_write_env_key`` writes ``key=value`` raw, so a newline in a value would
+    append a second setting (``cloud_model="x\\nOLLAMA_HOST=..."`` wrote an
+    OLLAMA_HOST line), and the reader strips quotes so a leading quote would
+    change the value it reads back. Keys are not exempt: the same file holds them.
+    """
+    text = str(value)
+    for ch in ("\r", "\n", "\0"):
+        if ch in text:
+            raise UnsafeValue(f"{field} must be a single line (no line breaks)")
+    if any(ord(c) < 32 or ord(c) == 127 for c in text):
+        raise UnsafeValue(f"{field} must not contain control characters")
+    if text != text.strip():
+        raise UnsafeValue(f"{field} must not start or end with a space")
+    if text[:1] in ("'", '"') or text[-1:] in ("'", '"'):
+        raise UnsafeValue(f"{field} must not start or end with a quote")
+    return text
+
+
 def _write_env_key(key: str, value: str, path: Path | None = None) -> None:
     """Set KEY=value in cloud-keys.env, keeping every other line, atomically."""
     path = path or keys_file()
+    check_value(key, value)
     try:
         lines = path.read_text(encoding="utf-8-sig").splitlines()
     except OSError:
@@ -139,16 +144,6 @@ def _write_env_key(key: str, value: str, path: Path | None = None) -> None:
             pass
 
 
-def _load_disk() -> dict[str, Any]:
-    try:
-        data = json.loads(settings_file().read_text(encoding="utf-8"))
-        if not isinstance(data, dict):
-            return {}
-        return data
-    except (OSError, ValueError):
-        return {}
-
-
 def _as_bool(value: Any) -> bool:
     if isinstance(value, bool):
         return value
@@ -156,19 +151,26 @@ def _as_bool(value: Any) -> bool:
 
 
 def read() -> dict[str, Any]:
-    """Effective settings: JSON overrides, then cloud-keys.env, then defaults."""
+    """Effective settings: defaults, then cloud-keys.env, then the environment.
+
+    The file wins over the environment on purpose. The environment only holds a
+    value the file has none for (a provider exported by a shell), so a setting
+    saved here is the one in use and a key replaced here is not shadowed by the
+    copy the process started with.
+    """
     global _CACHE, _CACHE_STAMP
     stamp = _stamp()
     if _CACHE is not None and _CACHE_STAMP == stamp:
         return dict(_CACHE)
     env = read_env_file()
-    disk = _load_disk()
     out = dict(DEFAULTS)
     for field, env_key in MIRRORED.items():
-        if env_key in env and env.get(env_key, "") != "":
+        if env_key in env:
+            # Present, even when empty: an empty line is a value the user cleared,
+            # and falling through to the environment would resurrect the old one.
             out[field] = env[env_key]
-        if field in disk and disk.get(field) not in (None, ""):
-            out[field] = disk[field]
+        elif os.environ.get(env_key, "").strip():
+            out[field] = os.environ[env_key]
     # Boolean: file value may be a str "true"/"false".
     out["allow_cloud_fallback"] = _as_bool(out.get("allow_cloud_fallback", False))
     if out.get("mode") not in MODES:
@@ -182,9 +184,12 @@ def get(field: str, default: Any = None) -> Any:
 
 
 def update(changes: dict[str, Any], path: Path | None = None) -> dict[str, Any]:
-    """Persist non-secret settings (JSON + cloud-keys.env) and return the new state."""
-    path = path or settings_file()
-    current = read()
+    """Persist changed settings to cloud-keys.env and return the new state.
+
+    Only the keys named in ``changes`` are written, so every other line — another
+    setting, a comment, a key — is left exactly as it was.
+    """
+    path = path or keys_file()
     allowed = set(MIRRORED)
     cleaned: dict[str, Any] = {}
     for field, value in changes.items():
@@ -197,24 +202,17 @@ def update(changes: dict[str, Any], path: Path | None = None) -> dict[str, Any]:
                 raise ValueError(f"mode must be one of: {', '.join(MODES)}")
             cleaned[field] = value
         else:
-            cleaned[field] = "" if value is None else str(value).strip()
-    current.update(cleaned)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(dir=str(path.parent), suffix=".tmp")
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            json.dump(current, fh, indent=2)
-        os.replace(tmp, path)
-    finally:
-        try:
-            os.unlink(tmp)
-        except OSError:
-            pass
-    env_path = keys_file()
+            text = "" if value is None else str(value).strip()
+            cleaned[field] = "" if value is None else check_value(field, text)
+    # A provider's base URL belongs to that provider: keeping the old one after a
+    # switch sent the new provider's key to the old provider's address.
+    if "provider" in cleaned and "api_base" not in cleaned:
+        cleaned["api_base"] = ""
     for field, value in cleaned.items():
-        env_key = MIRRORED[field]
         env_value = ("true" if value else "false") if isinstance(value, bool) else value
-        _write_env_key(env_key, env_value, env_path)
+        _write_env_key(MIRRORED[field], env_value, path)
+    current = read()
+    current.update(cleaned)
     return current
 
 
@@ -230,6 +228,9 @@ def set_api_key(provider: str, key: str) -> None:
         raise ValueError(f"unknown provider: {provider!r}")
     key_name = PROVIDERS[name][1]
     _write_env_key(key_name, key)
+    # The process reads the key from the environment first, so a new one would be
+    # shadowed by the old until a restart: adopt it now.
+    os.environ[key_name] = key
 
 
 def key_is_set(provider: str) -> bool:

@@ -91,8 +91,7 @@ def _endpoint(model: str) -> tuple[str, dict[str, str], str]:
 
     base, key_name, default = PROVIDERS[name]
     base = (
-        brain_settings.get("api_base")
-        or os.environ.get("ULTRON_API_BASE", base)
+        brain_settings.get("api_base") or os.environ.get("ULTRON_API_BASE", base)
     ).rstrip("/")
     key = os.environ.get(key_name) or _load_keys().get(key_name, "")
     if model in (
@@ -149,6 +148,7 @@ def local_only_mode() -> bool:
 
 def allow_cloud_fallback() -> bool:
     return bool(brain_settings.get("allow_cloud_fallback"))
+
 
 # The yes and no words come from the language packs (src/ultron/languages).
 _YES = re.compile(
@@ -923,9 +923,7 @@ def _local_stream(messages: list[dict[str, Any]]):
             if chunk.get("done"):
                 break
     if not marked:
-        _BRAIN.update(
-            model=current_local_model(), ms=int((time.time() - t) * 1000)
-        )
+        _BRAIN.update(model=current_local_model(), ms=int((time.time() - t) * 1000))
     return {"role": "assistant", "content": content}
 
 
@@ -1086,6 +1084,7 @@ def _local_only_stream(messages: list[dict[str, Any]], own_browser: bool = True)
                 own_browser,
                 current_cloud_model(),
                 local_down=True,
+                local_only_done=True,
             )
         )
 
@@ -1097,6 +1096,7 @@ def _chat_stream(  # -> Generator[str, None, dict]
     effort: str | None = None,
     waits: tuple[int, ...] = (1, 2),
     local_down: bool = False,
+    local_only_done: bool = False,
 ):
     """Streamed completion with tools: yields text deltas, returns the full
     message (content + tool_calls). The combo, then the local model, if it fails first.
@@ -1107,7 +1107,10 @@ def _chat_stream(  # -> Generator[str, None, dict]
     Cloud failure only falls back to the local model when
     ULTRON_ALLOW_CLOUD_FALLBACK is on; otherwise the error is raised."""
     global _OMNIROUTE_DOWN_UNTIL
-    if local_only_mode():
+    # `local_only_done` is set by the one caller that *is* the local-only path: it
+    # reached here as the allow_cloud_fallback branch, and re-entering local-only
+    # mode here called it again, over and over, until the stack ran out.
+    if local_only_mode() and not local_only_done:
         return (yield from _local_only_stream(messages, own_browser))
     model = model or current_cloud_model()
     url, headers, model_id = _endpoint(model)
@@ -1194,7 +1197,11 @@ def _chat_stream(  # -> Generator[str, None, dict]
             _say_route("cloud", f"{model} failed ({exc}); asking {cloud_model}")
             return (
                 yield from _chat_stream(
-                    _unsigned(messages), own_browser, cloud_model, effort
+                    _unsigned(messages),
+                    own_browser,
+                    cloud_model,
+                    effort,
+                    local_only_done=local_only_done,
                 )
             )
         if (
@@ -3116,6 +3123,8 @@ def ultron_health(request: Request) -> dict[str, Any]:
     """Per-dependency status: the brain, OmniRoute, Ollama and the microphone."""
     _check(request)
     return dependency_health(request)
+
+
 class _BrainSettingsUpdate(BaseModel):
     provider: str | None = None
     api_base: str | None = None
@@ -3182,9 +3191,7 @@ def ultron_settings_get(request: Request) -> dict[str, Any]:
 
 
 @ultron_router.post("/v1/ultron/settings")
-def ultron_settings_set(
-    req: _BrainSettingsUpdate, request: Request
-) -> dict[str, Any]:
+def ultron_settings_set(req: _BrainSettingsUpdate, request: Request) -> dict[str, Any]:
     """Change provider/models/mode at runtime (also saved for the next start)."""
     _check(request, json_body=True)
     _local_only(request)
@@ -3296,7 +3303,8 @@ def ultron_test_model(req: _BrainTest, request: Request) -> dict[str, Any]:
         return {
             "ok": False,
             "target": req.target,
-            "model": req.model or (
+            "model": req.model
+            or (
                 current_cloud_model()
                 if req.target == "cloud"
                 else current_local_model()
