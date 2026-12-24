@@ -931,14 +931,15 @@ def _unsigned(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 def _provider_label() -> str:
     """Which provider the brain talks to, for plain error messages: the name set in
-    ULTRON_PROVIDER (e.g. 'custom'), or 'OmniRoute' when none is set."""
+    ULTRON_PROVIDER (e.g. 'custom'), or 'OmniRoute' when none is set.
+
+    The name only. `ULTRON_API_BASE` used to be added in brackets, and that sentence
+    is spoken and then copied into a public issue: a base with a login or a `?key=`
+    in it would be read out, and the name is what tells the user which key to check."""
     name = os.environ.get("ULTRON_PROVIDER", "").strip().lower()
     if not name or name not in PROVIDERS:
         return "OmniRoute"
     if name == "custom":
-        base = os.environ.get("ULTRON_API_BASE", "").strip().rstrip("/")
-        if base:
-            return f"custom provider ({base})"
         return "custom provider"
     return name
 
@@ -2510,8 +2511,10 @@ def _explain_brain_error(exc: Exception) -> dict[str, Any]:
     """A brain failure as a plain cause and concrete next steps.
 
     ``message`` is shown and spoken, so it never carries exception text: the raw
-    failure goes in ``error``, for the report panel and the log only."""
-    url, model = _wiring()
+    failure goes in ``error``, for the report panel and the log only. The address is
+    not part of the detail at all: it can carry a login, and the report's diagnostics
+    section asks for the wiring explicitly."""
+    _, model = _wiring()
     provider = os.environ.get("ULTRON_PROVIDER", "").strip().lower() or "omniroute"
     status = _error_status(exc)
     cause = "error"
@@ -2564,10 +2567,11 @@ def _explain_brain_error(exc: Exception) -> dict[str, Any]:
         ]
     elif isinstance(exc, (*_UNREACHABLE, TimeoutError)):
         cause = "connection"
-        where = f" at {url}" if url else ""
+        # The provider's name, never its address: this sentence is spoken, and a base
+        # URL can carry a login. LOCAL_URL is the loopback Ollama, safe to name.
         message = (
-            f"I can't reach my AI brain{where}. Check the network, or start Ollama "
-            f"at {LOCAL_URL} to use the offline model."
+            f"I can't reach my AI brain ({provider}). Check the network, or start "
+            f"Ollama at {LOCAL_URL} to use the offline model."
         )
         steps = ["ultron doctor --try", f"Check Ollama is running at {LOCAL_URL}"]
     return {
@@ -2576,7 +2580,6 @@ def _explain_brain_error(exc: Exception) -> dict[str, Any]:
         "steps": steps,
         "provider": provider,
         "model": model,
-        "url": url,
         "error": f"{type(exc).__name__}: {exc}"[:400],
     }
 

@@ -3,7 +3,8 @@
  *
  * Captures the last browser console errors/warnings on the page, builds a
  * markdown report (error, model, backend, diagnostics, console), and offers
- * copy / GitHub issue. Browser console errors are NEVER auto-sent: the user
+ * copy / GitHub issue. Everything that goes into either one is redacted first:
+ * a report is meant to be pasted into a public issue. Browser console errors are NEVER auto-sent: the user
  * explicitly ticks "include console errors" before they are added to the report.
  *
  * Manual extraction (when the page can't help):
@@ -100,11 +101,34 @@ export function formatConsoleEntries(list: ConsoleEntry[]): string {
     .join('\n');
 }
 
+/**
+ * Everything that looks like a credential, replaced by `<redacted>`.
+ *
+ * The report is pasted into a public issue, so this covers every provider the app
+ * can be pointed at, a `?key=` in a URL, and the Windows user name inside a path
+ * (a stack trace usually carries both). It over-redacts on purpose: a lost detail
+ * costs a question, a leaked key is permanent.
+ */
 export function redactSecrets(text: string): string {
-  return text
-    .replace(/(Bearer\s+)[A-Za-z0-9._\-]{10,}/gi, '$1<redacted>')
-    .replace(/\b(sk|ghp|gho|ghs|xoxb|xoxp|AKIA)[A-Za-z0-9_\-]{12,}\b/g, '<redacted>')
-    .replace(/((?:api[_-]?key|token|password|secret)\s*[=:]\s*)[^\s"']{8,}/gi, '$1<redacted>');
+  return (
+    text
+      .replace(/(Bearer\s+)[A-Za-z0-9._\-]{10,}/gi, '$1<redacted>')
+      .replace(/\b(sk|ghp|gho|ghs|xoxb|xoxp|AKIA)[A-Za-z0-9_\-]{12,}\b/g, '<redacted>')
+      // Provider-prefixed keys: Google, NVIDIA, Groq, Anthropic, OpenRouter, Stripe.
+      .replace(/\bAIza[0-9A-Za-z_\-]{20,}/g, '<redacted>')
+      .replace(/\bnvapi-[0-9A-Za-z_\-]{20,}/g, '<redacted>')
+      .replace(/\bgsk_[0-9A-Za-z]{20,}/g, '<redacted>')
+      .replace(/\bsk-ant-[0-9A-Za-z_\-]{20,}/g, '<redacted>')
+      .replace(/\bsk-or-v1-[0-9a-f]{20,}/g, '<redacted>')
+      .replace(/\b(rk|pk)_(live|test)_[0-9A-Za-z]{16,}/g, '<redacted>')
+      // `?key=`, `&api_key=`, `?token=` and their friends, inside any URL.
+      .replace(/([?&](?:key|api[_-]?key|access[_-]?token|token|sig|signature)=)[^&\s"']{4,}/gi, '$1<redacted>')
+      .replace(/((?:api[_-]?key|token|password|secret|passwd)\s*[=:]\s*)[^\s"']{6,}/gi, '$1<redacted>')
+      // A URL's user:password (https://user:pw@host) keeps the host, drops the login.
+      .replace(/(\/\/)[^/\s:@]+:[^/\s@]+@/g, '$1<redacted>@')
+      // C:\Users\<name> and /home/<name>: the account name is personal data.
+      .replace(/([A-Za-z]:\\Users\\|\/home\/|\/Users\/)[^\\/\s"']+/g, '$1<user>')
+  );
 }
 
 export function buildIssueBody(
@@ -114,16 +138,19 @@ export function buildIssueBody(
   const lines: string[] = [];
   lines.push('### What happened');
   lines.push('');
-  lines.push(input.message || '(no message)');
-  if (input.cause) lines.push('', `**Cause:** ${input.cause}`);
+  // Every field goes through redactSecrets, not just the raw error: a `message` is
+  // built from exception text often enough to carry a key or an account name.
+  lines.push(redactSecrets(input.message || '(no message)'));
+  if (input.cause) lines.push('', `**Cause:** ${redactSecrets(input.cause)}`);
   if (input.steps?.length) {
     lines.push('', '**What to try:**');
-    for (const s of input.steps) lines.push(`- ${s}`);
+    for (const s of input.steps) lines.push(`- ${redactSecrets(s)}`);
   }
   lines.push('', '### Environment');
   lines.push('');
   lines.push(`- Model: ${input.model || '(unknown)'}`);
-  lines.push(`- Backend/provider: ${input.backend || '(unknown)'}${input.provider ? ` / ${input.provider}` : ''}`);
+  const who = [input.backend, input.provider].filter(Boolean).join(' / ') || '(unknown)';
+  lines.push(`- Backend/provider: ${who}`);
   lines.push(`- User agent: ${typeof navigator !== 'undefined' ? navigator.userAgent : '(unknown)'}`);
   if (input.error) {
     lines.push('', '### Error');
@@ -134,7 +161,7 @@ export function buildIssueBody(
   if (input.diagnostics) {
     lines.push('', '### Diagnostics');
     lines.push('```json');
-    lines.push(JSON.stringify(input.diagnostics, null, 2).slice(0, 6000));
+    lines.push(redactSecrets(JSON.stringify(input.diagnostics, null, 2).slice(0, 6000)));
     lines.push('```');
   }
   if (opts.includeConsole) {
@@ -148,3 +175,50 @@ export function buildIssueBody(
 }
 
 export const ISSUE_NEW_URL = 'https://github.com/codeWithNitish01/OpenUltron/issues/new';
+
+/** GitHub stops accepting a prefilled body well before this (a long URL 414s). */
+export const ISSUE_URL_BUDGET = 6000;
+
+/**
+ * The report as a link GitHub will accept.
+ *
+ * A pre-filled issue body travels in the URL, so a long error plus the console box
+ * makes one thousands of characters past what GitHub takes and the link opens
+ * nothing. The link therefore carries the essentials (what happened, cause, steps,
+ * model, provider, the first lines of the error) and says so; the panel's Copy
+ * button still hands over the full text.
+ */
+export function buildIssueLink(
+  report: ErrorReportInput,
+  opts: { consoleEntries?: ConsoleEntry[]; includeConsole?: boolean } = {},
+): { url: string; shortened: boolean } {
+  const title = `[UI error] ${redactSecrets(report.message || 'Ultron error').slice(0, 90)}`;
+  const full = buildIssueBody(report, opts);
+  const url = (body: string) =>
+    `${ISSUE_NEW_URL}?title=${encodeURIComponent(title)}&body=${encodeURIComponent(body)}`;
+  if (url(full).length <= ISSUE_URL_BUDGET) return { url: url(full), shortened: false };
+
+  const lines: string[] = ['### What happened', '', redactSecrets(report.message || '(no message)')];
+  if (report.cause) lines.push('', `**Cause:** ${redactSecrets(report.cause)}`);
+  if (report.steps?.length) {
+    lines.push('', '**What to try:**');
+    for (const s of report.steps) lines.push(`- ${redactSecrets(s)}`);
+  }
+  lines.push('', '### Environment', '');
+  lines.push(`- Model: ${report.model || '(unknown)'}`);
+  const who = [report.backend, report.provider].filter(Boolean).join(' / ') || '(unknown)';
+  lines.push(`- Backend/provider: ${who}`);
+  if (report.error) {
+    lines.push('', '### Error (first lines)', '```');
+    lines.push(redactSecrets(report.error.slice(0, 1200)));
+    lines.push('```');
+  }
+  lines.push('', '_The full report, with the console output, is in the app under "Copy details"._');
+  const body = lines.join('\n');
+  const shortened = url(body);
+  // Still too long (a huge message): cut the body itself rather than hand GitHub a
+  // link it refuses. The tail that goes is repeated in "Copy details".
+  if (shortened.length <= ISSUE_URL_BUDGET) return { url: shortened, shortened: true };
+  const room = Math.max(400, Math.floor((ISSUE_URL_BUDGET - url('').length) / 4));
+  return { url: url(body.slice(0, room) + '\n\n_(shortened for the link)_'), shortened: true };
+}

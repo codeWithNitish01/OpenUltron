@@ -259,11 +259,16 @@ def test_shut_down_and_sleep_are_offered_as_different_choices():
 
 
 def test_the_reason_names_the_provider(monkeypatch):
-    """The user must know which provider hit its limit, not just 'my AI provider'."""
+    """The user must know which provider hit its limit, not just 'my AI provider'.
+
+    The name only: the sentence is spoken, and ULTRON_API_BASE can carry a login.
+    """
     monkeypatch.setenv("ULTRON_PROVIDER", "custom")
-    monkeypatch.setenv("ULTRON_API_BASE", "https://api.moonshot.ai/v1")
+    monkeypatch.setenv("ULTRON_API_BASE", "https://user:hunter2@api.moonshot.ai/v1")
     said = ultron_brain._why_no_brain(RuntimeError("x"), {"Authorization": "Bearer k"})
-    assert "custom provider (https://api.moonshot.ai/v1)" in said
+    assert "custom provider" in said
+    assert "api.moonshot.ai" not in said
+    assert "hunter2" not in said
 
     monkeypatch.setenv("ULTRON_PROVIDER", "nvidia")
     monkeypatch.delenv("ULTRON_API_BASE", raising=False)

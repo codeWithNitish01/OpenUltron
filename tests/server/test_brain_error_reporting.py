@@ -65,10 +65,17 @@ def test_explain_overloaded_provider() -> None:
     assert "overloaded" in detail["message"]
 
 
-def test_explain_connection_error() -> None:
+def test_explain_connection_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The provider's name, never its address: the sentence is spoken."""
+    monkeypatch.setenv("ULTRON_PROVIDER", "custom")
+    monkeypatch.setenv("ULTRON_API_BASE", "https://user:hunter2@api.moonshot.ai/v1")
     detail = b._explain_brain_error(httpx.ConnectError("connect timeout"))
     assert detail["cause"] == "connection"
     assert "can't reach" in detail["message"]
+    assert "custom" in detail["message"]
+    assert "api.moonshot.ai" not in detail["message"]
+    assert "hunter2" not in detail["message"]
+    assert "url" not in detail
 
 
 def test_explain_bad_url_error() -> None:

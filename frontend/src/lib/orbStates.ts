@@ -87,7 +87,6 @@ export type BrainErrorDetail = {
   steps?: string[];
   provider?: string;
   model?: string;
-  url?: string;
   error?: string;
 };
 

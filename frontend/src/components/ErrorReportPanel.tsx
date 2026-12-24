@@ -1,8 +1,8 @@
 import { useMemo, useState } from 'react';
 import { AlertTriangle, Check, Clipboard, ExternalLink, X } from 'lucide-react';
 import {
-  ISSUE_NEW_URL,
   buildIssueBody,
+  buildIssueLink,
   formatConsoleEntries,
   getConsoleEntries,
   type ErrorReportInput,
@@ -36,8 +36,12 @@ export function ErrorReportPanel({ report, onDismiss }: Props) {
     }
   }
 
-  const title = encodeURIComponent(`[UI error] ${report.message.slice(0, 90)}`);
-  const issueUrl = `${ISSUE_NEW_URL}?title=${title}&body=${encodeURIComponent(body)}`;
+  // The link carries a shortened body: a long error plus the console box makes a URL
+  // GitHub refuses, so the essentials go in the link and the full text stays here.
+  const issue = useMemo(
+    () => buildIssueLink(report, { consoleEntries, includeConsole }),
+    [report, consoleEntries, includeConsole],
+  );
 
   return (
     <div
@@ -82,7 +86,7 @@ export function ErrorReportPanel({ report, onDismiss }: Props) {
               {copied ? 'Copied' : 'Copy details'}
             </button>
             <a
-              href={issueUrl}
+              href={issue.url}
               target="_blank"
               rel="noreferrer"
               className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border text-xs"
@@ -90,6 +94,12 @@ export function ErrorReportPanel({ report, onDismiss }: Props) {
             >
               <ExternalLink size={13} /> Report as GitHub issue
             </a>
+            {issue.shortened && (
+              <span className="text-[11px]" style={{ color: 'var(--color-text-secondary)' }}>
+                The issue gets the essentials (GitHub refuses very long links); “Copy details” has
+                everything.
+              </span>
+            )}
             <label className="inline-flex items-center gap-1.5 text-xs cursor-pointer" style={{ color: 'var(--color-text-secondary)' }}>
               <input
                 type="checkbox"

@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  ISSUE_NEW_URL,
   buildIssueBody,
+  buildIssueLink,
   clearConsoleEntries,
   formatConsoleEntries,
   getConsoleEntries,
@@ -62,5 +64,71 @@ describe('errorReport', () => {
     expect(typeof api.get).toBe('function');
     expect(typeof api.clear).toBe('function');
     expect(typeof api.issue).toBe('function');
+  });
+});
+
+describe('redaction of real provider keys', () => {
+  it('removes the keys the review listed, and a ?key= in a URL', () => {
+    const text = [
+      'google AIzaSyD-1234567890abcdefghijklmnop',
+      'nvidia nvapi-AbCdEf0123456789GhIjKlMn',
+      'groq gsk_abcdefghijklmnopqrstuvwx',
+      'anthropic sk-ant-api03-abcdefghijklmnopqrstuv',
+      'GET https://api.example.com/v1/chat?key=sk_live_abcdef&top=1',
+    ].join('\n');
+    const out = redactSecrets(text);
+    for (const secret of ['AIzaSyD-1234567890abcdefghijklmnop', 'nvapi-', 'gsk_abcdefghijklmnopqrstuvwx', 'sk-ant-api03', 'sk_live_abcdef']) {
+      expect(out).not.toContain(secret);
+    }
+    expect(out).toContain('top=1'); // the rest of the query survives
+  });
+
+  it('removes a Windows or POSIX account name from a path', () => {
+    const out = redactSecrets(String.raw`C:\Users\elton\AppData\Local\ultron.log and /home/elton/keys`);
+    expect(out).not.toContain('elton');
+    expect(out).toContain('<user>');
+  });
+
+  it('removes a login from a URL but keeps the host', () => {
+    const out = redactSecrets('https://elton:hunter2@example.com/v1');
+    expect(out).not.toContain('hunter2');
+    expect(out).toContain('example.com');
+  });
+
+  it('redacts the message and cause too, not only the raw error', () => {
+    const body = buildIssueBody({
+      message: 'Failed with key sk-abcdefghijklmnopqrstuvwx',
+      cause: 'nvapi-AbCdEf0123456789GhIjKlMn',
+    });
+    expect(body).not.toContain('sk-abcdefghijklmnopqrstuvwx');
+    expect(body).not.toContain('nvapi-AbCdEf0123456789GhIjKlMn');
+    expect(body).toContain('Failed with key <redacted>');
+  });
+});
+
+describe('the GitHub issue link', () => {
+  const consoleBox = Array.from({ length: 120 }, (_, i) => ({
+    level: 'error' as const,
+    text: `line ${i} ${'x'.repeat(180)}`,
+    at: '2026-01-01T00:00:00Z',
+  }));
+
+  it('stays a link GitHub accepts when the report is long', () => {
+    const { url, shortened } = buildIssueLink(
+      { message: 'Model failed', error: 'E'.repeat(4000) },
+      { consoleEntries: consoleBox, includeConsole: true },
+    );
+    expect(shortened).toBe(true);
+    expect(url.length).toBeLessThanOrEqual(9000);
+    expect(url.startsWith(ISSUE_NEW_URL)).toBe(true);
+    const body = decodeURIComponent(url.split('&body=')[1]);
+    expect(body).toContain('Model failed');
+    expect(body).toContain('Copy details');
+  });
+
+  it('keeps the whole report in the link when it fits', () => {
+    const { url, shortened } = buildIssueLink({ message: 'Model failed', cause: 'auth' });
+    expect(shortened).toBe(false);
+    expect(decodeURIComponent(url)).toContain('**Cause:** auth');
   });
 });

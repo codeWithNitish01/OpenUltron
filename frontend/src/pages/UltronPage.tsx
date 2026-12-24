@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type React from 'react';
 import { useNavigate } from 'react-router';
 import { ChevronDown, Crosshair, Eye, History, LayoutGrid, Mic, MicOff, Send, Settings2, Square, X } from 'lucide-react';
-import { authHeaders, synthesizeSpeech, transcribeAudio } from '../lib/api';
+import { authHeaders, fetchUltronDiagnostics, synthesizeSpeech, transcribeAudio } from '../lib/api';
 import { cameraCommand, checkLink, fetchHistory, hub, isSynced, listenOnce, loadLink, logTurn, LOOK_SAID, askedLook, lookCommand, onPhone, saveLink, shownLook, speakNative, stopNative, type Cam, type PhoneLink } from '../lib/phone';
 import { drawSphere, fire, makeMesh } from '../lib/neuralSphere';
 import { isHindi, replyIn } from '../lib/language';
@@ -965,6 +965,9 @@ export function UltronPage() {
       const s = settingsRef.current;
       orbRef.current.effort = 'easy';
       orbRef.current.tools = 0;
+      // A new question retires the last error: whatever it was about is over, and a
+      // panel that outlives its failure reads as a current one (the X still works).
+      setErrorReport(null);
       go('thinking');
       say({ role: 'user', text });
       if (LEARN_VOICE.test(text)) setTour(VOICE);
@@ -1165,6 +1168,13 @@ export function UltronPage() {
                 model: detail?.model || s.model,
                 backend: 'ultron brain (/v1/ultron/reply/stream)',
                 error: detail?.error,
+              });
+              // The wiring goes in the report's Diagnostics section, so a maintainer
+              // sees provider/model/URLs without asking for them. Late by a moment:
+              // it fills the panel that is already on screen.
+              void fetchUltronDiagnostics().then((diagnostics) => {
+                if (!diagnostics || runId !== runIdRef.current) return;
+                setErrorReport((prev) => (prev ? { ...prev, diagnostics } : prev));
               });
             }
           };
