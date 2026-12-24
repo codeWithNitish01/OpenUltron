@@ -44,7 +44,7 @@ _PATTERNS = [
 # "password: hunter2", "PIN is 4821", "api key = abc..."
 _LABELLED = re.compile(
     r"(?i)\b(password|passcode|passwd|pwd|pin|cvv|cvc|secret|api[ _-]?key|access[ _-]?token|auth[ _-]?token)"
-    r"(\s*(?:is|:|=|-)\s*)(\S+)"
+    r"(\s*(?:is|:|=|-)\s*)([^\s&]+)"
 )
 # "Your OTP is 482913", "verification code: 5521"
 _OTP = re.compile(
@@ -64,34 +64,136 @@ def _luhn(digits: str) -> bool:
     return total % 10 == 0
 
 
+# Words that make a key name (env var, env-file line, JSON field, query param) secret.
+_SECRET_WORDS = (
+    "KEY",
+    "TOKEN",
+    "PASSWORD",
+    "PASSWD",
+    "SECRET",
+    "COOKIE",
+    "SESSION",
+    "AUTH",
+)
+_SECRET_WORDS_ENV = ("KEY", "TOKEN", "PASSWORD", "SECRET", "_ICS")
+# JSON / env-file / query names that are secret when their value looks like one.
+_JSON_SECRET = re.compile(
+    r"(?i)(\"[A-Za-z0-9_.-]*(?:api[_-]?key|access[_-]?token|refresh[_-]?token|"
+    r"auth[_-]?token|id[_-]?token|launch[_-]?token|session[_-]?id|sessionid|"
+    r"session[_-]?token|secret|password|passwd|cookie|set-cookie|bearer|token|"
+    r"authorization)\"\s*:\s*\")((?:\\.|[^\"\\]){4,})(\")"
+)
+# KEY=value lines (env files, logs): any key that names a secret.
+_ENV_LINE = re.compile(
+    r"(?im)^([ \t]*(?:export[ \t]+)?[A-Za-z0-9_.-]*"
+    r"(?:KEY|TOKEN|PASSWORD|PASSWD|SECRET|COOKIE|SESSION|AUTH)[A-Za-z0-9_.-]*[ \t]*=)"
+    r"([^\r\n]*)"
+)
+# Cookie / Set-Cookie headers and common session cookie pairs.
+_COOKIE_HEADER = re.compile(r"(?im)^([ \t]*(?:set-)?cookie[ \t]*:[ \t]*).*$")
+_COOKIE_PAIR = re.compile(
+    r"(?i)\b(sessionid|session_id|sid|hsid|ssid|apisid|sapisid|__secure-[a-z0-9_-]+|"
+    r"xs|s|nid|launch_token|connect\.sid|csrf_token|csrftoken|_gh_sess|"
+    r"__requestverificationtoken)(\s*=\s*)([^;&\s\"']+)"
+)
+# "Bearer <anything>" (any length >= 8) and Authorization headers.
+_BEARER = re.compile(r"(?i)\b(bearer[ \t]+)([A-Za-z0-9._~+/=-]{8,})")
+_AUTH_HEADER = re.compile(r"(?im)^([ \t]*authorization[ \t]*:[ \t]*)(.+)$")
+# URL query params that are secret.
+_QUERY_PARAM = re.compile(
+    r"(?i)([?&](?:access_token|refresh_token|id_token|api_key|apikey|key|token|"
+    r"password|passwd|secret|session|sessionid|auth|authorization|cookie)=)([^&#\s]+)"
+)
+
+
 def _env_secrets() -> list[str]:
-    words = (
-        "KEY",
-        "TOKEN",
-        "PASSWORD",
-        "SECRET",
-        "_ICS",
-    )  # _ICS: the private calendar address
     return sorted(
         {
-            v
+            v.strip()
             for k, v in os.environ.items()
-            if any(w in k.upper() for w in words) and len(v.strip()) >= 8
+            if any(w in k.upper() for w in _SECRET_WORDS_ENV) and len(v.strip()) >= 8
         },
         key=len,
         reverse=True,
     )
 
 
+_FILE_SECRETS_CACHE: dict[str, Any] = {"path": None, "stamp": None, "values": []}
+
+
+def _file_secrets() -> list[str]:
+    """Secret values stored in Ultron's keys file (cloud-keys.env).
+
+    Values in that file are NOT necessarily in os.environ (e.g. a HUD read of the
+    file, or a key saved for a provider that isn't active), so they must be hidden
+    explicitly. Cached by (path, mtime) so redact() stays cheap.
+    """
+    try:
+        from ultron.core.paths import get_config_dir as _cfg
+
+        path = _cfg() / "cloud-keys.env"
+        try:
+            mtime = path.stat().st_mtime
+        except OSError:
+            return []
+        if (
+            _FILE_SECRETS_CACHE["path"] == path
+            and _FILE_SECRETS_CACHE["stamp"] == mtime
+        ):
+            return list(_FILE_SECRETS_CACHE["values"])
+        values: list[str] = []
+        try:
+            text = path.read_text(encoding="utf-8-sig")
+        except OSError:
+            text = ""
+        for raw in text.splitlines():
+            line = raw.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            k, v = line.split("=", 1)
+            v = v.strip().strip("\"'")
+            if (
+                any(w in k.strip().upper() for w in _SECRET_WORDS_ENV)
+                and len(v) >= 8
+            ):
+                values.append(v)
+        values = sorted(set(values), key=len, reverse=True)
+        _FILE_SECRETS_CACHE.update(path=path, stamp=mtime, values=values)
+        return list(values)
+    except Exception:
+        return []
+
+
+def _redact_lines(text: str) -> str:
+    """Per-line key=value redaction: keep the key, hide the value."""
+    out: list[str] = []
+    for line in text.split("\n"):
+        m = _ENV_LINE.match(line)
+        if m:
+            out.append(f"{m.group(1)}{HIDDEN}")
+        else:
+            out.append(line)
+    return "\n".join(out)
+
+
 def redact(text: str) -> str:
     if not text:
         return text
-    for value in _env_secrets():
+    for value in (*_env_secrets(), *_file_secrets()):
         text = text.replace(value, HIDDEN)
     for pat in _PATTERNS:
         text = pat.sub(HIDDEN, text)
+    text = _JSON_SECRET.sub(lambda m: f"{m.group(1)}{HIDDEN}{m.group(3)}", text)
+    text = _redact_lines(text)
+    text = _COOKIE_HEADER.sub(lambda m: f"{m.group(1)}{HIDDEN}", text)
+    text = _COOKIE_PAIR.sub(lambda m: f"{m.group(1)}{m.group(2)}{HIDDEN}", text)
+    text = _BEARER.sub(lambda m: f"{m.group(1)}{HIDDEN}", text)
     text = _LABELLED.sub(lambda m: f"{m.group(1)}{m.group(2)}{HIDDEN}", text)
     text = _OTP.sub(lambda m: f"{m.group(1)}{m.group(2)}{HIDDEN}", text)
+    # Authorization headers and URL query params run last: the labelled pattern
+    # would otherwise eat "access_token=[hidden]" and everything after it.
+    text = _AUTH_HEADER.sub(lambda m: f"{m.group(1)}{HIDDEN}", text)
+    text = _QUERY_PARAM.sub(lambda m: f"{m.group(1)}{HIDDEN}", text)
 
     def card(m: re.Match[str]) -> str:
         digits = re.sub(r"\D", "", m.group(0))
