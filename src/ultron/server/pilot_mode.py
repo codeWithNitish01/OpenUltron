@@ -140,14 +140,20 @@ class _Stop:
         presses: list[float] = []
         was_down = False
         user32.GetAsyncKeyState(0x1B)  # forget a press from before this run
+        looked = time.time()
         while not self._done.is_set():
-            # Held now, or tapped since the last look: a busy PC can miss a quick tap.
-            down = bool(user32.GetAsyncKeyState(0x1B) & 0x8001)
-            if down and not was_down and time.time() > self.quiet_until:
-                presses = [t for t in presses if time.time() - t < 1.0] + [time.time()]
-                if len(presses) >= 2:
+            # 0x8000: held now. 1: pressed since the last look (late on a busy PC).
+            state, now = user32.GetAsyncKeyState(0x1B), time.time()
+            held, away = bool(state & 0x8000), now - looked
+            # After a long gap a key still down may be a second press. Else it is one
+            # long press: Windows repeats a held key.
+            new = state & 0x8001 if not was_down else state & 1 and away > 0.1
+            if new and now > self.quiet_until:
+                presses = [t for t in presses if now - t < 1.0] + [now]
+                # A long gap can hide two presses as one: better stop than miss.
+                if len(presses) >= 2 or away > 0.25:
                     self.why = "You pressed Esc twice, so I stopped."
-            was_down = down
+            was_down, looked = held, now
             time.sleep(0.025)
 
     def mark(self) -> None:  # where our last action left the pointer
