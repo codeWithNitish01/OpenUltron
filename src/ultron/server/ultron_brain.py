@@ -1104,8 +1104,10 @@ def _chat_stream(  # -> Generator[str, None, dict]
     answers: silence is worse than a backup model.
 
     Local-only mode (runtime setting) uses the local Ollama model directly.
-    Cloud failure only falls back to the local model when
-    ULTRON_ALLOW_CLOUD_FALLBACK is on; otherwise the error is raised."""
+    One direction needs a setting, the other does not: when the *local* model
+    fails, the cloud model is only tried if ULTRON_ALLOW_CLOUD_FALLBACK is on
+    (otherwise the error is raised); when the *cloud* fails, the local model is
+    always tried. That setting is only for going from local to cloud."""
     global _OMNIROUTE_DOWN_UNTIL
     # `local_only_done` is set by the one caller that *is* the local-only path: it
     # reached here as the allow_cloud_fallback branch, and re-entering local-only
@@ -3192,9 +3194,16 @@ def ultron_settings_get(request: Request) -> dict[str, Any]:
 
 @ultron_router.post("/v1/ultron/settings")
 def ultron_settings_set(req: _BrainSettingsUpdate, request: Request) -> dict[str, Any]:
-    """Change provider/models/mode at runtime (also saved for the next start)."""
+    """Change provider/models/mode at runtime (also saved for the next start).
+
+    With the owner lock on, only the owner may.
+    """
     _check(request, json_body=True)
     _local_only(request)
+    from ultron import owner_lock
+
+    if owner_lock.locked() and not owner_lock.owner_ok.get():
+        raise HTTPException(status_code=403, detail="Owner lock is on")
     changes = req.model_dump(exclude_unset=True)
     api_key = changes.pop("api_key", None)
     if "provider" in changes and changes["provider"] not in (
@@ -3246,9 +3255,16 @@ class _BrainTest(BaseModel):
 
 @ultron_router.post("/v1/ultron/test")
 def ultron_test_model(req: _BrainTest, request: Request) -> dict[str, Any]:
-    """Send a tiny prompt to the local or cloud model and show what answered."""
+    """Send a tiny prompt to the local or cloud model and show what answered.
+
+    With the owner lock on, only the owner may.
+    """
     _check(request, json_body=True)
     _local_only(request)
+    from ultron import owner_lock
+
+    if owner_lock.locked() and not owner_lock.owner_ok.get():
+        raise HTTPException(status_code=403, detail="Owner lock is on")
     prompt = "Say OK in one word."
     started = time.time()
     try:

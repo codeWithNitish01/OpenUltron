@@ -391,3 +391,26 @@ def test_pilot_keeps_the_screen_local_in_local_only_mode(
     assert "".join(pilot_mode._stream([{"role": "user", "content": "hi"}])) == (
         "local only"
     )
+
+
+def test_with_the_owner_lock_on_only_the_owner_changes_settings(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A locked instance refuses provider/key changes (and the model test) to
+    everyone but the owner, as /v1/ultron/tools already does."""
+    from ultron import owner_lock
+
+    monkeypatch.setattr(owner_lock, "KEY", tmp_path / "owner.key")
+    key = owner_lock.enable()
+    assert (
+        client.post("/v1/ultron/settings", json={"provider": "openrouter"}).status_code
+        == 403
+    )
+    assert client.post("/v1/ultron/test", json={"target": "local"}).status_code == 403
+    owner = {"x-ultron-owner": key}
+    assert (
+        client.post(
+            "/v1/ultron/settings", json={"provider": "openrouter"}, headers=owner
+        ).status_code
+        == 200
+    )
