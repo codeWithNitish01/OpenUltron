@@ -119,7 +119,8 @@ class PilotRulesTest {
     @Test fun saysWhyNoAiAnswered() {
         assertTrue("limit" in PilotRules.silent(429))
         assertTrue("key" in PilotRules.silent(401))
-        assertTrue("Try again" in PilotRules.silent(503))
+        assertTrue("(error 503). Try again" in PilotRules.silent(503)) // the code, so a report says why (issue #312)
+        assertFalse("error" in PilotRules.silent(0))
     }
 
     @Test fun aResultMustBeOnTheScreen() {

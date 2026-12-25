@@ -49,7 +49,6 @@ export const es: Dictionary = {
   'Exit vision': 'Salir de visión',
   'Vision mode: show Ultron anything through your webcam': 'Modo visión: muéstrale lo que quieras a Ultron con tu cámara',
   'Activity log': 'Registro de actividad',
-  'Everything Ultron did': 'Todo lo que hizo Ultron',
   'Exit voice mode (Esc)': 'Salir del modo de voz (Esc)',
   'Hands-free': 'Manos libres',
   'Hands-free on': 'Manos libres activado',
@@ -385,4 +384,33 @@ export const es: Dictionary = {
     'Solo nube: los mensajes van a {provider}; no hay un modelo local de respaldo.',
   'Hybrid: {provider} answers first; {model} answers when it is unreachable.':
     'Híbrido: {provider} responde primero; {model} responde cuando no está disponible.',
+  'Activity log: every tool Ultron used, newest first, with secrets hidden':
+    'Registro de actividad: cada herramienta que usó Ultron, la más reciente primero, con los secretos ocultos',
+  'Settings: look, voice, language, privacy and which AI answers':
+    'Ajustes: aspecto, voz, idioma, privacidad y qué IA responde',
+  'Vision mode: show Ultron anything through your webcam (one frame per question).':
+    'Modo visión: muéstrale a Ultron cualquier cosa con tu cámara web (una imagen por pregunta).',
+  'Start listening (Space)': 'Empezar a escuchar (Espacio)',
+  'Tools menu: everything Ultron can use, switched on or off. Type / to filter.':
+    'Menú de herramientas: todo lo que Ultron puede usar, activado o desactivado. Escribe / para filtrar.',
+  'How Ultron looks on screen: the orb, or the full-screen humanoid sentinel.':
+    'Cómo se ve Ultron en pantalla: el orbe o el centinela humanoide a pantalla completa.',
+  'The orb renderer. Neural orb is the WebGL particle cloud; Classic web is lighter and needs no WebGL.':
+    'Cómo se dibuja el orbe. El orbe neuronal es la nube de partículas WebGL; la web clásica es más ligera y no necesita WebGL.',
+  'Cloud first asks the free cloud router first and falls back to the local Ollama model. Local only never sends your prompt off this PC (slower).':
+    'Nube primero pregunta antes al enrutador gratuito en la nube y, si falla, usa el modelo local de Ollama. Solo local nunca envía tu mensaje fuera de este PC (más lento).',
+  'How your speech becomes text. Instant uses the browser recognizer (fast, audio goes to Microsoft/Google). Private runs Whisper locally (2–4 s slower, nothing leaves this PC).':
+    'Cómo tu voz se convierte en texto. Instantáneo usa el reconocedor del navegador (rápido, el audio va a Microsoft/Google). Privado ejecuta Whisper en local (2–4 s más lento, nada sale de este PC).',
+  'The language you speak to Ultron in. Hindi makes Ultron reply in Hindi.':
+    'El idioma en el que le hablas a Ultron. Con hindi, Ultron responde en hindi.',
+  'How Ultron sounds. Ultron is the deep metallic voice, browser is instant neural voices, Kokoro is local (~3 s per sentence, private).':
+    'Cómo suena Ultron. Ultron es la voz grave y metálica, navegador son voces neuronales instantáneas, Kokoro es local (~3 s por frase, privado).',
+  "How long Ultron's spoken answers are: short and snappy, or detailed.":
+    'Qué tan largas son las respuestas habladas de Ultron: cortas y ágiles, o detalladas.',
+  'While Ultron is speaking, start talking to interrupt it. Works best with headphones.':
+    'Mientras Ultron habla, empieza a hablar para interrumpirlo. Funciona mejor con auriculares.',
+  'Ultron starts listening on its own after each reply, without pressing Space or the mic button.':
+    'Ultron empieza a escuchar solo después de cada respuesta, sin pulsar Espacio ni el botón del micrófono.',
+  'Only start listening when you say “Ultron”. Follow-up questions within 30 seconds don’t need it again.':
+    'Solo empieza a escuchar cuando dices “Ultron”. Las preguntas de seguimiento en 30 segundos no lo necesitan otra vez.',
 };
