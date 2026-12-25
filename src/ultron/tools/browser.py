@@ -11,37 +11,28 @@ from ultron.tools._stubs import BaseTool, ToolSpec
 
 
 class _BrowserSession:
-    """Manages a shared Playwright browser session (lazy init)."""
+    """Shared failover browser session (lazy init).
+
+    Backends are started on first use and retried in order by
+    :class:`~ultron.tools.browser_backends.FailoverBrowser`; tools keep using
+    the same page-like interface.
+    """
 
     def __init__(self) -> None:
-        self._playwright = None
         self._browser = None
-        self._page = None
-
-    def _ensure_browser(self) -> None:
-        if self._page is not None:
-            return
-        try:
-            from playwright.sync_api import sync_playwright
-        except ImportError:
-            raise ImportError(
-                "playwright not installed. Install with: uv sync --extra browser"
-            )
-        self._playwright = sync_playwright().start()
-        self._browser = self._playwright.chromium.launch(headless=True)
-        self._page = self._browser.new_page()
 
     @property
     def page(self):
-        self._ensure_browser()
-        return self._page
+        if self._browser is None:
+            from ultron.tools.browser_backends import FailoverBrowser
+
+            self._browser = FailoverBrowser()
+        return self._browser.page
 
     def close(self) -> None:
-        if self._browser:
+        if self._browser is not None:
             self._browser.close()
-        if self._playwright:
-            self._playwright.stop()
-        self._playwright = self._browser = self._page = None
+            self._browser = None
 
 
 _session = _BrowserSession()
