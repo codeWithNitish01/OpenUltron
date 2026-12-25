@@ -41,7 +41,7 @@ const CLOUDS: Record<Provider, { name: string; base: string; text: string[]; see
     base: 'https://generativelanguage.googleapis.com/v1beta/openai',
     text: ['gemini-3.5-flash-lite', 'gemini-3.8-flash'],
     sees: ['gemini-3.5-flash-lite', 'gemini-3.8-flash'],
-    drives: ['gemini-3.8-flash'],
+    drives: ['gemini-3.8-flash', 'gemini-3.5-flash-lite'], // lite: when flash is overloaded (issue #312)
     more: { reasoning_effort: 'low', max_tokens: 2000 }, // it can't stop thinking, and that counts as length
   },
   claude: {
