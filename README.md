@@ -99,6 +99,7 @@ You can use either one alone. If you have both, [link them](#pc-and-phone-togeth
 ### 📱 On the phone
 
 - **Instant commands.** Alarms, timers, reminders, flashlight, volume, battery, music, calls, opening apps and settings pages. They need no AI key, and all but playing a new song work without internet.
+- **Routines.** *"When I say movie time, volume 40, turn off the flashlight and open Netflix."* Then just say *"Movie time."*
 - **Pilot.** It reads the buttons on the screen, then taps, scrolls and types for you. A **STOP** button stays on top. It refuses banking, payment and password apps, and never types into password boxes.
 - **Camera.** Translate a menu, ask what something is, or count calories, with the back camera, the front one, or both at once.
 - **Weather, news and web search**, with no PC needed.
