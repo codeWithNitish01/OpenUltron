@@ -86,7 +86,7 @@ It builds on [OpenPhoneUse](https://github.com/joungminsung/OpenPhoneUse) (MIT):
 ## "Hey Ultron" (Android 10 or newer)
 
 Calls Ultron by its name while the app is closed, or the screen is off. Off until you switch it on:
-Settings > **"Hey Ultron"**.
+Settings > **Voice and language** > **"Hey Ultron"**.
 
 - **First time**: it downloads a voice model once (5.3 MB, from its author's page on ModelScope),
   after you agree to the size. Every file is checked against a fixed SHA-256 before it is used. Then Android
