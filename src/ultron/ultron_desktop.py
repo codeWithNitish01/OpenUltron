@@ -20,6 +20,7 @@ Privacy by design:
 from __future__ import annotations
 
 import collections
+import concurrent.futures
 import ctypes
 import json
 import logging
@@ -39,7 +40,7 @@ from urllib.parse import urlparse
 import httpx
 import numpy as np
 
-from ultron import first_run, voice_id
+from ultron import first_run, smart_turn, voice_id
 from ultron.core.paths import get_config_dir
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -72,6 +73,7 @@ _DEFAULTS = {
     "follow_up_s": 8,
     "pause_s": 1.1,
 }
+_THINKING_S = 2.5  # longest silence waited through when you sound mid-sentence
 _HALLUCINATION = re.compile(
     r"^\W*(thank you|thanks for watching|you|bye|\.+|okay)\W*$", re.I
 )
@@ -742,6 +744,8 @@ class Ears:
     def __init__(self, app: UltronApp):
         self.app = app
         self.restart = threading.Event()
+        self.turn: smart_turn.SmartTurn | None = None  # None: go by silence alone
+        self._asker = concurrent.futures.ThreadPoolExecutor(1)
 
     def _models(self):
         from faster_whisper import WhisperModel
@@ -775,6 +779,7 @@ class Ears:
         wake, stt = self._models()
         log.info("Ears ready")
         voice_id.ensure_model()  # first start: fetch it now, for the voice setup
+        threading.Thread(target=self._load_turn, daemon=True).start()
         while True:
             self.restart.clear()
             dev = pick_mic(self.app.s["mic"])
@@ -878,19 +883,39 @@ class Ears:
                     "speaking" if mouth.speaking else "follow" if follow else "idle"
                 )
 
+    def _load_turn(self) -> None:
+        self.turn = smart_turn.load()
+
     def _hear(self, stream, stt, frames, noise, wake_word: bool) -> None:
         s = self.app.s
         start = last_voice = time.time()
         voiced = bool(frames)
+        answer = None  # Smart Turn's: did that sound finished?
         while time.time() - start < 20:
             chunk = stream.read(CHUNK)[0][:, 0]
             frames.append(chunk)
             if float(np.sqrt(np.mean(chunk.astype(np.float32) ** 2))) > max(
                 noise * 2.5, 400
             ):
-                last_voice, voiced = time.time(), True
-            if voiced and time.time() - last_voice > s["pause_s"]:
-                break
+                last_voice, voiced, answer = time.time(), True, None
+            quiet = time.time() - last_voice
+            # Ask once, just before the pause is up, beside the microphone. It judges best
+            # with 0.3 s of silence at the end. Under 1.5 s ("stop", "yes") is too short.
+            if (
+                self.turn
+                and voiced
+                and answer is None
+                and quiet > s["pause_s"] - 0.3
+                and len(frames) * CHUNK / SR - quiet > 1.5
+            ):
+                heard = np.concatenate(frames[-120:]).astype(np.float32) / 32768.0
+                heard = heard[: len(heard) - max(int((quiet - 0.3) * SR), 0)]
+                answer = self._asker.submit(self.turn.finished, heard)
+            if voiced and quiet > s["pause_s"]:
+                if answer is None or quiet > _THINKING_S:
+                    break
+                if answer.done() and (answer.exception() or answer.result()):
+                    break
             if not voiced and time.time() - start > 5:
                 self.app.set_state("idle")
                 if wake_word:
