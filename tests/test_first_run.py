@@ -67,6 +67,16 @@ def test_nvidia_setup():
     assert values["ULTRON_BRAIN_MODEL"] == ""  # empty = the provider's default
 
 
+def test_ok_at_the_model_question_means_the_default(home):
+    """Issue #302: "ok" after "[OK] The key works." was saved as the model name."""
+    values, _ = run("1", "nvapi-test-key-123456", "ok", *OLLAMA_OK, "n", "")
+    assert values["ULTRON_BRAIN_MODEL"] == ""
+    # A saved "ok" is not offered again: Enter now gives the default.
+    first_run.write_keys({**values, "ULTRON_BRAIN_MODEL": "ok"})
+    again, _ = run("1", "", "", *OLLAMA_OK, "n", "", first_time=False)
+    assert again["ULTRON_BRAIN_MODEL"] == ""
+
+
 def test_skip_at_the_first_question():
     values, _ = run("s")
     assert values is None
