@@ -107,7 +107,7 @@ def test_when_every_model_fails_the_reason_is_worded_for_the_user(ai, monkeypatc
     ai.lines["own"] = [httpx.ReadTimeout("x")]
     ai.lines["brain"] = [httpx.ConnectError("refused")]
     ai.lines[b.LOCAL_MODEL] = [httpx.ConnectError("no local")]
-    with pytest.raises(b._NoBrain, match="I can't reach my AI brain") as excinfo:
+    with pytest.raises(b._NoBrain, match="OmniRoute.*running") as excinfo:
         list(pm._stream([]))
     # the raw failure stays out of what the user hears
     assert "no local" not in str(excinfo.value)
