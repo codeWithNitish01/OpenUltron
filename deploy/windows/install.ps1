@@ -585,36 +585,6 @@ if (Test-Path (Join-Path $frontendDir 'package.json')) {
 }
 
 # ---------------------------------------------------------------------------
-# 9c. Desktop and Start Menu shortcuts
-# ---------------------------------------------------------------------------
-# src/ultron/shortcuts.py is the only implementation, so the installer and
-# `Start Ultron.cmd --shortcuts` write the same shortcuts in the same folders.
-# It asks Windows for the real Desktop and Programs folders instead of guessing
-# them, which matters when OneDrive backup has moved the Desktop to
-# OneDrive\Desktop. The module has its own argument parser (the `ultron` click
-# CLI has no --shortcuts command), so invoke the module.
-if (Test-Path (Join-Path $srcDir 'Start Ultron.cmd')) {
-    Write-Info "Creating Desktop and Start Menu shortcuts..."
-    Push-Location $srcDir
-    try {
-        # No `2>&1` merge here either - see Invoke-NpmStep above. Output already
-        # goes to the console, and $LASTEXITCODE stays trustworthy.
-        & $uvExe run --project $srcDir python -m ultron.shortcuts
-        if ($LASTEXITCODE -eq 0) {
-            Write-Ok "Desktop and Start Menu shortcuts created"
-        } else {
-            Write-Warn2 "Shortcut creation failed (exit $LASTEXITCODE) - run 'python -m ultron.shortcuts' in `"$srcDir`" to see why."
-        }
-    } catch {
-        Write-Warn2 "Could not create shortcuts: $($_.Exception.Message)"
-    } finally {
-        Pop-Location
-    }
-} else {
-    Write-Warn2 "Start Ultron.cmd not found - skipping shortcuts."
-}
-
-# ---------------------------------------------------------------------------
 # 10. Optional: register the scheduled-task service
 # ---------------------------------------------------------------------------
 
@@ -680,11 +650,18 @@ if ($shouldInstallService) {
 if ($frontendBuilt) {
     Write-Info "Running 'ultron doctor' for a final check..."
     Push-Location $srcDir
+    # $uvExe, not bare `uv` (the resolved path is what the rest of this script
+    # uses), and stderr is merged the way Invoke-NpmStep does it: 'Continue'
+    # keeps native stderr from becoming a terminating error on PS7, and the
+    # previous preference is restored afterwards.
+    $prevPref = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
     try {
-        & uv run --project $srcDir ultron doctor 2>&1 | Out-Host
+        & $uvExe run --project $srcDir ultron doctor 2>&1 | Out-Host
     } catch {
         Write-Warn2 "Could not run 'ultron doctor': $($_.Exception.Message)"
     } finally {
+        $ErrorActionPreference = $prevPref
         Pop-Location
     }
 }

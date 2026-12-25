@@ -2,7 +2,6 @@
 and say plainly what is wrong when something is.
 
 1. First start (no cloud-keys.env yet), or --setup: the setup questions (skippable).
-   --shortcuts: create the Desktop and Start Menu shortcuts and exit (Windows).
 2. Checks: which AI is set up, Ollama and the offline model, the window's packages.
    They only warn: Ultron can still start without each of them.
 3. A copy already running: open its window; a stuck one: offer to stop it.
@@ -335,19 +334,10 @@ def main(argv: list[str] | None = None) -> int:
         "--setup", action="store_true", help="ask the setup questions again"
     )
     ap.add_argument("--no-start", action="store_true", help="setup and checks only")
-    ap.add_argument(
-        "--shortcuts",
-        action="store_true",
-        help="create Desktop and Start Menu shortcuts, then exit (Windows)",
-    )
     args = ap.parse_args(argv)
 
     say("Ultron")
     say("------")
-    if args.shortcuts:
-        from ultron import shortcuts
-
-        return shortcuts.main(["--desktop", "--start-menu"])
     interactive = sys.stdin is not None and sys.stdin.isatty()
     try:
         first_run.ensure(force=args.setup, interactive=interactive, say=say)
