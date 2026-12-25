@@ -4,6 +4,7 @@ import type {
   ChatMessage,
   LiveEnergyMetrics,
   LogEntry,
+  MessageRating,
   ModelInfo,
   MessageTelemetry,
   ResearchSearchTrace,
@@ -202,6 +203,10 @@ interface AppState {
     audio?: { url: string },
     researchTraces?: ResearchSearchTrace[],
     researchSources?: ResearchSource[],
+  ) => void;
+  setMessageRating: (
+    messageId: string,
+    patch: Partial<MessageRating>,
   ) => void;
   setStreamState: (state: Partial<StreamState>) => void;
   resetStream: () => void;
@@ -467,6 +472,25 @@ export const useAppStore = create<AppState>((set, get) => {
         if (get().activeId === conversationId) {
           set({ messages: [...conv.messages] });
         }
+      }
+    },
+
+    setMessageRating: (messageId: string, patch: Partial<MessageRating>) => {
+      const store = loadConversations();
+      let found = false;
+      for (const conv of Object.values(store.conversations)) {
+        const msg = conv.messages.find((m) => m.id === messageId);
+        if (msg) {
+          msg.rating = { ...(msg.rating ?? { kind: 'up', accuracy: null, tags: [], ratedAt: null }), ...patch, ratedAt: Date.now() };
+          found = true;
+        }
+      }
+      if (!found) return;
+      saveConversations(store);
+      const activeId = get().activeId;
+      if (activeId) {
+        const active = store.conversations[activeId];
+        if (active) set({ messages: [...active.messages] });
       }
     },
 
