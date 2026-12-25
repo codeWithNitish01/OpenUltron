@@ -681,6 +681,7 @@ def _modules() -> tuple[Any, ...]:
     from ultron.server import (
         assistant_tools,
         browser_control,
+        coding_tools,
         pc_control,
         self_dev,
         sentinel_mode,
@@ -692,6 +693,7 @@ def _modules() -> tuple[Any, ...]:
         assistant_tools,
         sentinel_mode,
         self_dev,
+        coding_tools,
     ]
     if desktop_control_enabled():
         from ultron.server import desktop_control
