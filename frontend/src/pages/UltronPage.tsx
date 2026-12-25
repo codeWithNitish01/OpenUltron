@@ -2627,7 +2627,8 @@ const CSS = `
 .jv-look-humanoid .jv-core-wrap{align-self:end;margin-bottom:6px}
 
 .jv-look-humanoid{background:#030102;--panel:rgba(10,2,3,.28)}
-.jv-top,.jv-stage,.jv-bar{z-index:1}
+.jv-top{z-index:2}
+.jv-stage,.jv-bar{z-index:1}
 .jv-fold{display:flex;align-items:center;gap:10px;width:100%;min-height:28px;padding:0;border:0;background:none;color:var(--acc);cursor:pointer;font:inherit;text-align:left}
 .jv-fold h2{margin:0!important}
 .jv-fold h2{flex:none}
