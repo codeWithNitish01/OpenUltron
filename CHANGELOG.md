@@ -39,6 +39,8 @@ Test APKs are on the [releases page](https://github.com/codeWithNitish01/OpenUlt
 Up to 1.0.4 it also gained Pilot (taps, scrolls and types in your apps, and asks
 before it posts, sends, buys or deletes), instant commands that need no AI key,
 and weather, news, web search and memory without the PC.
+1.0.6 adds updates from inside the app, a Settings menu with a page per topic, a
+default look of your choice, answers in the language you speak, and a quicker Pilot.
 
 **Phone pairing on the PC** (`src/ultron/phone_link.py`). Settings → Phone →
 **Pair my phone** makes a pairing key in `~/.openjarvis/phone.key`. Requests
