@@ -18,6 +18,8 @@
         <intent><action android:name="android.intent.action.TTS_SERVICE" /></intent>
         <!-- Pilot: find and open the app you name. -->
         <intent><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent>
+        <!-- which app is the home screen: teaching a task starts there -->
+        <intent><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.HOME" /></intent>
     </queries>
 
     <!-- AndroidTV support -->
