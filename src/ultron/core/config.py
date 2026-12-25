@@ -1234,6 +1234,29 @@ class AnalyticsConfig:
 
 
 @dataclass(slots=True)
+class AttemptLedgerConfig:
+    """Local attempt ledger and per-task-type brute-force settings.
+
+    Kept separate from the external analytics (PostHog) config: this is
+    purely local, nothing leaves the machine.
+    """
+
+    enabled: bool = True
+    path: str = field(
+        default_factory=lambda: str(get_data_dir() / "attempt_ledger.jsonl")
+    )
+    # Per task type: candidate models tried in one brute-force round.
+    # The service hard-caps this at 3 candidates per type per round.
+    task_models: dict[str, list[str]] = field(default_factory=dict)
+    default_model: str = ""
+    max_candidates_per_type: int = 3
+    # Stored per-task-type consent; no consent => default model only.
+    consent: dict[str, bool] = field(default_factory=dict)
+    per_attempt_token_cap: int = 4096  # worst-case estimate = attempts x cap
+    max_total_tokens_per_run: int = 0  # 0 = no hard cap
+
+
+@dataclass(slots=True)
 class TracesConfig:
     """Trace system settings."""
 
@@ -1791,6 +1814,7 @@ class UltronConfig:
     server: ServerConfig = field(default_factory=ServerConfig)
     telemetry: TelemetryConfig = field(default_factory=TelemetryConfig)
     analytics: AnalyticsConfig = field(default_factory=AnalyticsConfig)
+    attempt_ledger: AttemptLedgerConfig = field(default_factory=AttemptLedgerConfig)
     traces: TracesConfig = field(default_factory=TracesConfig)
     channel: ChannelConfig = field(default_factory=ChannelConfig)
     security: SecurityConfig = field(default_factory=SecurityConfig)

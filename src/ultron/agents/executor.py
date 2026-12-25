@@ -6,6 +6,7 @@ import json
 import logging
 import threading
 import time
+import uuid
 from typing import TYPE_CHECKING, Any
 
 from ultron.agents._stubs import AgentResult
@@ -17,6 +18,7 @@ from ultron.agents.errors import (
     retry_delay,
 )
 from ultron.agents.tool_resolver import resolve_agent_tools
+from ultron.analytics.ledger import AttemptLedger, AttemptRecord
 from ultron.core.events import EventBus, EventType
 
 if TYPE_CHECKING:
@@ -121,12 +123,14 @@ class AgentExecutor:
         event_bus: EventBus,
         system: Any = None,
         trace_store: Any = None,
+        ledger: AttemptLedger | None = None,
     ) -> None:
         self._system = system
         self._manager = manager
         self._bus = event_bus
         self._trace_store = trace_store
         self._toolkit_local = threading.local()
+        self._ledger = ledger or AttemptLedger()
 
     def set_system(self, system: Any) -> None:
         """Deferred system injection — called after UltronSystem is constructed."""
@@ -283,11 +287,12 @@ class AgentExecutor:
             self._bus.subscribe(EventType.TOOL_CALL_END, _on_tool_end)
 
         tick_start = time.time()
+        run_id = uuid.uuid4().hex
         result = None
         error_info = None
 
         try:
-            result = self._run_with_retries(agent)
+            result = self._run_with_retries(agent, run_id)
         except AgentTickError as e:
             error_info = e
         finally:
@@ -312,14 +317,29 @@ class AgentExecutor:
                     trace_steps,
                 )
 
-    def _run_with_retries(self, agent: dict) -> AgentResult:
-        """Invoke the agent, retrying on RetryableError up to _MAX_RETRIES."""
+    def _run_with_retries(self, agent: dict, run_id: str) -> AgentResult:
+        """Invoke the agent, retrying on RetryableError up to _MAX_RETRIES.
+
+        Every invocation (including retries) is recorded in the attempt
+        ledger: attempt number, provider, model, tokens, wall time and
+        outcome.
+        """
         last_error: AgentTickError | None = None
 
         for attempt in range(_MAX_RETRIES):
+            attempt_no = attempt + 1
+            start = time.time()
             try:
-                return self._invoke_agent(agent)
+                result = self._invoke_agent(agent)
             except AgentTickError as e:
+                self._record_attempt(
+                    agent,
+                    run_id,
+                    attempt_no,
+                    start,
+                    "failed",
+                    self._ledger_error_class(e),
+                )
                 if not e.retryable or attempt == _MAX_RETRIES - 1:
                     raise
                 last_error = e
@@ -333,10 +353,20 @@ class AgentExecutor:
                     e,
                 )
                 time.sleep(delay)
+                continue
             except Exception as e:
                 classified = classify_error(e)
+                self._record_attempt(
+                    agent,
+                    run_id,
+                    attempt_no,
+                    start,
+                    "failed",
+                    self._ledger_error_class(classified),
+                )
                 if not classified.retryable or attempt == _MAX_RETRIES - 1:
                     raise classified from e
+                last_error = classified
                 delay = retry_delay(attempt)
                 logger.info(
                     "Agent %s tick retry %d/%d in %ds: %s",
@@ -347,9 +377,69 @@ class AgentExecutor:
                     e,
                 )
                 time.sleep(delay)
+                continue
+            self._record_attempt(
+                agent,
+                run_id,
+                attempt_no,
+                start,
+                "ok",
+                None,
+                result.metadata or {},
+            )
+            return result
 
         # Should not reach here, but just in case
         raise last_error or FatalError("max retries exhausted")
+
+    def _record_attempt(
+        self,
+        agent: dict[str, Any],
+        run_id: str,
+        attempt_no: int,
+        start: float,
+        outcome: str,
+        error_class: str | None,
+        usage: dict[str, Any] | None = None,
+    ) -> None:
+        """Record one model-call attempt in the local ledger.
+
+        Best-effort: a ledger failure must never fail a tick.
+        """
+        try:
+            engine = getattr(self._system, "engine", None)
+            provider = (
+                getattr(engine, "provider", None)
+                or getattr(engine, "engine_id", "")
+                or "unknown"
+            )
+            agent_type = str(agent.get("agent_type", ""))
+            task_type = "monitoring" if "monitor" in agent_type else "chat"
+            usage = usage or {}
+            record = AttemptRecord(
+                run_id=run_id,
+                attempt=attempt_no,
+                task_type=task_type,
+                model=str(agent.get("config", {}).get("model", "") or ""),
+                provider=str(provider),
+                prompt_tokens=int(usage.get("prompt_tokens", 0) or 0),
+                completion_tokens=int(usage.get("completion_tokens", 0) or 0),
+                total_tokens=int(usage.get("total_tokens", 0) or 0),
+                wall_time_seconds=time.time() - start,
+                outcome=outcome,
+                error_class=error_class,
+            )
+            self._ledger.append(record)
+        except Exception:
+            logger.debug("Attempt ledger recording failed", exc_info=True)
+
+    @staticmethod
+    def _ledger_error_class(error: AgentTickError) -> str:
+        if isinstance(error, EscalateError):
+            return "escalate"
+        if isinstance(error, FatalError):
+            return "fatal"
+        return "retryable"
 
     def _invoke_agent(self, agent: dict) -> AgentResult:
         """Invoke one agent while owning every resource its resolver opens."""
