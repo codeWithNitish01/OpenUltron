@@ -17,7 +17,7 @@ def home(monkeypatch, tmp_path):
     monkeypatch.setenv("OPENJARVIS_HOME", str(tmp_path))
     monkeypatch.delenv("OLLAMA_HOST", raising=False)
     monkeypatch.setattr(first_run, "ollama_list", ollama({DEFAULT: [QWEN]}))
-    monkeypatch.setattr(first_run, "check_key", lambda base, key: True)
+    monkeypatch.setattr(first_run, "check_key", lambda *a: True)
     return tmp_path
 
 
@@ -90,7 +90,7 @@ def test_ctrl_c_or_closed_input_skips(stop):
 
 def test_refused_key_can_be_typed_again(monkeypatch):
     results = iter([False, True])
-    monkeypatch.setattr(first_run, "check_key", lambda base, key: next(results))
+    monkeypatch.setattr(first_run, "check_key", lambda *a: next(results))
     values, _ = run(
         "1", "bad-key-123456789", "y", "good-key-123456789", "", *OLLAMA_OK, "n", ""
     )
@@ -398,6 +398,31 @@ def test_check_key_reads_the_providers_answer(monkeypatch, status_code, verdict)
     assert REAL_CHECK_KEY("https://api.example.com/v1/", "k") is verdict
 
 
+@pytest.mark.parametrize(("chat", "verdict"), [(403, False), (401, False), (400, True)])
+def test_a_models_list_open_to_anyone_does_not_prove_the_key(
+    monkeypatch, chat, verdict
+):
+    """Issue #309: NVIDIA lists its models for any key, so a bad one looked good."""
+    asked = []
+
+    def post(url, **kw):
+        asked.append((url, kw["json"]))
+        return FakeResponse(chat)
+
+    monkeypatch.setattr(first_run.httpx, "get", lambda url, **kw: FakeResponse(200))
+    monkeypatch.setattr(first_run.httpx, "post", post)
+    assert REAL_CHECK_KEY("https://api.example.com/v1/", "k", "m") is verdict
+    assert asked == [("https://api.example.com/v1/chat/completions", {"model": "m"})]
+
+
+def test_setup_checks_the_key_with_the_providers_model(monkeypatch):
+    seen = []
+    monkeypatch.setattr(first_run, "check_key", lambda *a: seen.append(a) or True)
+    run("1", "nvapi-test-key-123456", "", *OLLAMA_OK, "n", "")
+    base, _, model = PROVIDERS["nvidia"]
+    assert seen == [(base, "nvapi-test-key-123456", model)]
+
+
 def test_check_key_offline_cant_tell(monkeypatch):
     def offline(url, **kw):
         raise first_run.httpx.ConnectError("offline")
@@ -479,13 +504,13 @@ def test_a_number_out_of_range_is_asked_again():
 
 
 def test_a_key_that_cant_be_checked_is_saved_anyway(monkeypatch):
-    monkeypatch.setattr(first_run, "check_key", lambda base, key: None)
+    monkeypatch.setattr(first_run, "check_key", lambda *a: None)
     values, _ = run("1", "nvapi-unchecked-key", "", *OLLAMA_OK, "n", "")
     assert values["NVIDIA_API_KEY"] == "nvapi-unchecked-key"
 
 
 def test_a_refused_key_is_kept_when_not_typed_again(monkeypatch):
-    monkeypatch.setattr(first_run, "check_key", lambda base, key: False)
+    monkeypatch.setattr(first_run, "check_key", lambda *a: False)
     values, _ = run("1", "refused-key-12345", "n", "", *OLLAMA_OK, "n", "")
     assert values["NVIDIA_API_KEY"] == "refused-key-12345"
 

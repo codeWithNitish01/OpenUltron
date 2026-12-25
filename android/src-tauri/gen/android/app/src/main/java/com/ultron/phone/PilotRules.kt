@@ -44,7 +44,8 @@ object PilotRules {
     fun silent(code: Int): String = when (code) {
         429, 402 -> "My AI's limit is used up for now. Try again later, or add another free key in Settings, AI and keys."
         401, 403 -> "My AI key wasn't accepted. Please check it in Settings, AI and keys."
-        else -> "None of my AIs answered. Try again in a moment."
+        0 -> "None of my AIs answered. Try again in a moment." // no answer in time, or an empty one
+        else -> "None of my AIs answered (error $code). Try again in a moment."
     }
 
     private val RESULT = Regex("""(?:=|\b(?:is|equals|shows?))\s*(-?\d[\d,.]*)""", RegexOption.IGNORE_CASE)
