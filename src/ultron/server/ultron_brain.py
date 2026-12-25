@@ -997,6 +997,13 @@ def _why_no_brain(exc: Exception, headers: dict[str, str]) -> str:
         return f"I've reached my AI provider's usage limit on {who}. Try again later."
     if status >= 500:
         return f"My AI provider {who} is overloaded right now. Try again in a moment."
+    if who == "OmniRoute" and (status in (400, 404) or isinstance(exc, _UNREACHABLE)):
+        # A fresh OmniRoute answers 400: it doesn't know "ultron-free" yet.
+        problem = "may have no AI set up yet" if status else "isn't running"
+        return (
+            f"OmniRoute, which connects me to an AI, {problem}. To pick an AI with a "
+            "free key instead, close me and run Start Ultron.cmd --setup."
+        )
     return (
         f"I can't reach my AI brain ({who}) right now. Details are in "
         "desktop-services.log."
