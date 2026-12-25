@@ -56,6 +56,8 @@ class PilotRoute(val url: String, val key: String, val body: JSONObject)
 class PilotService : AccessibilityService() {
     private class Item(val node: AccessibilityNodeInfo, val label: String, val pkg: String, val title: String = "") {
         var switch: AccessibilityNodeInfo? = null // itself, or the one switch in this row
+        var row: List<String> = emptyList() // the texts in the list row around it
+        val near by lazy { Lessons.near(row) }
     }
     private class Screen(val pkg: String, val text: String, val items: List<Item>)
     private class Stopped(why: String) : Exception(why)
@@ -272,7 +274,7 @@ class PilotService : AccessibilityService() {
                         return
                     }
                     val on = item?.let { turns(it) } ?: e.isChecked.takeIf { item == null && Regex("Switch|CheckBox|Toggle").containsMatchIn(e.className ?: "") }
-                    val a = Act("click", pkg, label.take(160), (n ?: item?.node)?.let { codeName(it) } ?: "", on = on, title = item?.title ?: n?.let { titled(it) } ?: parts.firstOrNull() ?: "")
+                    val a = Act("click", pkg, label.take(160), (n ?: item?.node)?.let { codeName(it) } ?: "", on = on, title = item?.title ?: n?.let { titled(it) } ?: parts.firstOrNull() ?: "", near = item?.near ?: n?.let { nearNow(it, pkg) } ?: "")
                     if (!Lessons.findable(a)) throw Stopped("That button has no name I could find again, so I can't learn this one.")
                     note(a)
                 }
@@ -356,7 +358,7 @@ class PilotService : AccessibilityService() {
             val item = screen.items.filter { (it.node.isClickable || it.node.isCheckable || it.node.isEditable) && it.node.run { getBoundsInScreen(r); r.contains(x, y) } }
                 .minByOrNull { it.node.getBoundsInScreen(r); r.width().toLong() * r.height() } ?: return teachBar("I can't see a button there.")
             if (item.node.isPassword) throw Stopped(NO_SECRETS)
-            val a = Act("click", item.pkg, item.label, codeName(item.node), on = turns(item), title = item.title)
+            val a = Act("click", item.pkg, item.label, codeName(item.node), on = turns(item), title = item.title, near = item.near)
             val (at, problem) = Lessons.find(spots(screen), a)
             if (!item.node.isEditable && (at == null || screen.items[at] !== item)) return teachBar(if (Lessons.findable(a)) "I couldn't repeat that: ${problem.ifEmpty { "another button has the same name" }}." else "That button has no name I could find again.")
             hand.post {
@@ -502,7 +504,7 @@ class PilotService : AccessibilityService() {
         return null
     }
 
-    private fun spots(screen: Screen) = screen.items.map { Spot(it.pkg, it.label, codeName(it.node), it.node.isEditable, it.title) }
+    private fun spots(screen: Screen) = screen.items.map { Spot(it.pkg, it.label, codeName(it.node), it.node.isEditable, it.title, it.near) }
 
     /** Waits for the step's control (longer while the app is loading), then scrolls down to look for it. */
     private fun seek(a: Act): Triple<Item?, Screen, String> {
@@ -622,9 +624,10 @@ class PilotService : AccessibilityService() {
         return Screen(front, PilotRules.listed(out.toString()).take(9000), items)
     }
 
-    private fun walk(n: AccessibilityNodeInfo, pkg: String, items: MutableList<Item>, out: StringBuilder, seen: MutableSet<String>) {
+    private fun walk(n: AccessibilityNodeInfo, pkg: String, items: MutableList<Item>, out: StringBuilder, seen: MutableSet<String>, row: MutableList<String>? = null) {
         if (!n.isVisibleToUser || items.size >= 120) return
         val own = own(n)
+        if (own.isNotEmpty()) row?.add(own)
         val use = n.isClickable || n.isEditable || n.isCheckable
         var at: Item? = null
         if (use || n.isScrollable) {
@@ -632,6 +635,7 @@ class PilotService : AccessibilityService() {
             val label = own.ifEmpty { joined(parts) }
             val item = Item(n, label, pkg, if (parts.size > 1) titled(n) ?: parts[0] else parts.firstOrNull() ?: "")
             at = item
+            row?.let { item.row = it } // still filling up: complete once the whole row is read
             val kind = when { n.isEditable -> "field"; n.isCheckable -> "switch"; n.isClickable -> "button"; else -> "scroll area" }
             items.add(item)
             out.append("#${items.size} $kind \"${PilotRules.redact(label.ifEmpty { codeName(n) })}\"")
@@ -646,9 +650,43 @@ class PilotService : AccessibilityService() {
             out.append("text \"${PilotRules.redact(own)}\"\n")
         }
         val from = items.size
-        for (i in 0 until n.childCount) n.getChild(i)?.let { walk(it, pkg, items, out, seen) }
+        if (row == null && (n.collectionInfo != null || n.className?.let { it.endsWith("RecyclerView") || it.endsWith("ListView") } == true)) rows(n, pkg, items, out, seen)
+        else for (i in 0 until n.childCount) n.getChild(i)?.let { walk(it, pkg, items, out, seen, row) }
         at?.switch = if (n.isCheckable) n else items.subList(from, items.size).filter { it.node.isCheckable }.singleOrNull()?.node
     }
+
+    /** Reads a list and keeps the texts of each row together. */
+    private fun rows(list: AccessibilityNodeInfo, pkg: String, items: MutableList<Item>, out: StringBuilder, seen: MutableSet<String>) {
+        var row = ArrayList<String>()
+        val names = HashSet<String>()
+        for (i in 0 until list.childCount) {
+            val n = list.getChild(i) ?: continue
+            val name = codeName(n)
+            if (n.childCount > 0) {
+                val from = items.size
+                walk(n, pkg, items, out, seen, if (page(n)) null else ArrayList())
+                // The row itself: its words say which one it is, unless they are the same for every row ("Alarm").
+                items.getOrNull(from)?.takeIf { it.node == n }?.let { me ->
+                    val own = own(n)
+                    if (own.isEmpty() || own.any(Char::isDigit) || me.row.count { it == own } > 1) me.row = emptyList()
+                }
+            } else {
+                // Android often leaves the row out and gives its parts side by side: a name that comes back starts the next one.
+                if (name.isNotEmpty() && !names.add(name)) { row = ArrayList(); names.clear(); names.add(name) }
+                walk(n, pkg, items, out, seen, if (name.isEmpty()) null else row)
+            }
+        }
+    }
+
+    /** The number of the row around [n], when you tapped before I had read the screen again. */
+    private fun nearNow(n: AccessibilityNodeInfo, pkg: String): String {
+        val items = ArrayList<Item>()
+        rootInActiveWindow?.let { walk(it, pkg, items, StringBuilder(), HashSet()) }
+        return items.firstOrNull { it.node == n }?.near ?: ""
+    }
+
+    /** A page you swipe through is in a list too, but it takes nearly the whole screen. */
+    private fun page(n: AccessibilityNodeInfo) = Rect().also { n.getBoundsInScreen(it) }.height() > resources.displayMetrics.heightPixels * 0.7
 
     private fun own(n: AccessibilityNodeInfo): String {
         val hint = if (android.os.Build.VERSION.SDK_INT >= 26) n.hintText else null
@@ -746,8 +784,11 @@ class PilotService : AccessibilityService() {
         if (n.isPassword) throw Stopped("That's a password box. Please fill it in yourself.")
         val label = own(n).ifEmpty { inside(n) } // as it reads now, not as it did before
         val drafted = screen.items.any { it.node.isEditable && it.node.refresh() && !it.node.isShowingHintText && !it.node.text.isNullOrBlank() && !PilotRules.enterIsSafe(it.label, codeName(it.node)) }
-        if (!n.isEditable && PilotRules.risky(label, codeName(n), drafted) && !yes("Tap \"${label.ifEmpty { "a button with no name" }}\" in ${appName(item.pkg)}?"))
-            throw Stopped("Okay, I didn't do it.")
+        if (!n.isEditable && PilotRules.risky(label, codeName(n), drafted)) {
+            if (!yes("Tap \"${label.ifEmpty { "a button with no name" }}\" in ${appName(item.pkg)}?${if (item.near.isEmpty()) "" else " It's next to \"${item.near.replace("\n", ", ")}\"."}")) throw Stopped("Okay, I didn't do it.")
+            // A list reuses its rows: after your Yes, this must still be the one I asked about.
+            if (item.near.isNotEmpty() && readOnce().items.none { it.node == n && it.near == item.near }) throw Stopped("The screen changed while I asked, so I didn't tap.")
+        }
         return n.refresh() && push(n)
     }
 
