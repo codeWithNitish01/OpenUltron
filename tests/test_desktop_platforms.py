@@ -323,3 +323,23 @@ def test_the_voice_thread_starts_com_on_windows(monkeypatch):
     mouth.ready = NS(get=lambda: (_ for _ in ()).throw(Stop))
     with pytest.raises(Stop):
         mouth._loop()
+
+
+def test_skips_the_macs_loopback_microphones(monkeypatch):
+    """Zoom, Loom, Steam and BlackHole each add a "microphone" that hears no one."""
+    _on(monkeypatch, "mac")
+    names = [
+        "ZoomAudioDevice",
+        "LoomAudioDevice",
+        "Steam Streaming Microphone",
+        "BlackHole 2ch",
+        "MacBook Pro Microphone",
+    ]
+    devices = [{"name": n, "max_input_channels": 2, "hostapi": 0} for n in names]
+    sd = ModuleType("sounddevice")
+    sd.default = NS(hostapi=0, device=[0, 1])  # a call app made itself the default
+    sd.query_hostapis = lambda: [{"name": "Core Audio"}]
+    sd.query_devices = lambda i=None: devices if i is None else devices[i]
+    monkeypatch.setitem(sys.modules, "sounddevice", sd)
+    assert d.pick_mic("") == 4
+    assert d.list_mics() == ["MacBook Pro Microphone"]

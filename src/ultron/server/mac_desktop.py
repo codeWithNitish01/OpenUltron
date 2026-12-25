@@ -235,11 +235,14 @@ def _ours(pid: int) -> bool:
 class Window:
     """What desktop_control asks of a uiautomation window control."""
 
-    def __init__(self, pid: int):
+    def __init__(self, pid: int, wake: bool = True):
         self.NativeWindowHandle = pid
         self.app = _AX["AXUIElementCreateApplication"](pid)
         _AX["AXUIElementSetMessagingTimeout"](self.app, 2.0)  # a frozen app
-        if pid not in _READY:  # Chrome and Electron apps build their tree on request
+        # Chrome and Electron apps build their tree on request. The request stays on
+        # for the app's life and makes Chrome's windows sluggish, so only an app Ultron
+        # is about to read is asked, never one it only glanced at for its title.
+        if wake and pid not in _READY:
             _READY.add(pid)
             for flag in ("AXManualAccessibility", "AXEnhancedUserInterface"):
                 _AX["AXUIElementSetAttributeValue"](self.app, flag, True)
@@ -303,7 +306,7 @@ def _find_hwnd(want: str, alias: str, min_rank: int = 1) -> int | None:
         names = {owner.lower(), _process(pid)}
         rank = 4 if alias in names else 2 if any(alias in n for n in names) else 0
         if not rank and min_rank == 1:
-            title = Window(pid).Name.lower()
+            title = Window(pid, wake=False).Name.lower()
             rank = 3 if title == want else 1 if want in title else 0
         if rank >= min_rank and (best is None or rank > best[0]):
             best = (rank, pid)
