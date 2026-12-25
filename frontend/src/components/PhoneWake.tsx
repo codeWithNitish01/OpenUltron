@@ -10,7 +10,7 @@ const HEARS: Record<Wake['hears'], string> = {
   off: 'Not running. Close Ultron and open it again.',
 };
 
-/** Settings on the phone: "Hey Ultron" while Ultron is closed. Off until you switch it on. */
+/** Settings, Voice and language: "Hey Ultron" while Ultron is closed. Off until you switch it on. */
 export function PhoneWake() {
   const [wake, setWake] = useState<Wake | null>(null);
   const [ask, setAsk] = useState<'get' | 'delete' | null>(null);
@@ -50,10 +50,18 @@ export function WakeCard(p: {
         <p className="jv-hint">Calling Ultron by its name while it is closed needs Android 10 or newer.</p>
       ) : (
         <>
-          <label className="jv-check">
-            <input type="checkbox" checked={wake.on} disabled={wake.model === 'loading'} onChange={(e) => p.onFlip(e.target.checked)} />
-            Listen for “Hey Ultron” while Ultron is closed
-          </label>
+          <div className="ps-card">
+            <label className="ps-row">
+              <span><b>Listen while Ultron is closed</b><small>Say “Hey Ultron” and it opens</small></span>
+              <input type="checkbox" role="switch" checked={wake.on} disabled={wake.model === 'loading'} onChange={(e) => p.onFlip(e.target.checked)} />
+            </label>
+            {wake.on && (
+              <label className="ps-row">
+                <span><b>Also while the screen is off</b><small>Uses more battery</small></span>
+                <input type="checkbox" role="switch" checked={wake.screenOff} onChange={(e) => p.onAct(wakeTurn(true, e.target.checked))} />
+              </label>
+            )}
+          </div>
           {!wake.on && ask !== 'get' && wake.model !== 'loading' && (
             <p className="jv-hint">Your phone listens for the name itself: nothing is recorded or sent. A notification shows while it listens. It uses some battery.</p>
           )}
@@ -72,10 +80,6 @@ export function WakeCard(p: {
           {wake.on && (
             <>
               <p className="jv-hint" role="status">{wake.notice ? HEARS[wake.hears] : 'Ultron’s notifications are blocked, and it doesn’t listen without its notice. Allow them in Android’s settings for Ultron, then open Ultron again.'}</p>
-              <label className="jv-check">
-                <input type="checkbox" checked={wake.screenOff} onChange={(e) => p.onAct(wakeTurn(true, e.target.checked))} />
-                Also while the screen is off (uses more battery)
-              </label>
               {!wake.opens && (
                 <>
                   <p className="jv-hint">When you call, you get a notification to tap. To let Ultron open by itself, allow “Display over other apps”.</p>
