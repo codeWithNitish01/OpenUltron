@@ -103,6 +103,7 @@ Say or type "let me teach you to turn on dark theme", open the app and do it onc
   and with gesture navigation, it tells you: undo it, press **Tap** on the bar and touch the button again.
 - Use **Back** and **Enter** on the bar too: Android doesn't report the gesture or the keyboard's own key.
 - A button that is missing or could be two things stops the task. Ultron never guesses.
+- A number that says which one it is has to match: the 9:00 alarm is never taken for the 3:33 one. Only a count may change ("3 unread").
 - It asks before the same taps as Pilot. It never learns passwords, codes or card numbers.
 - Tasks stay on the phone. "What have I taught you" lists them, "forget how to ..." removes one.
 
