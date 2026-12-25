@@ -21,7 +21,6 @@ import { PhoneSettings, pageBefore, WhatsNew, type SettingsPage } from '../compo
 import { UpdateSheet, useUpdate } from '../components/PhoneUpdate';
 import { LinkQr, PhoneScan } from '../components/PhoneLink';
 import { PhoneSetup, type SetupStep } from '../components/PhoneSetup';
-import { PhoneWake } from '../components/PhoneWake';
 import { onCalled, wakeBusy } from '../lib/wake';
 import { answer, cloudNames, forgetPcKeys, gemmaState, pcKeys, routes as phoneRoutes, warmGemma, why } from '../lib/brain';
 import { hydrateVault } from '../lib/vault';
@@ -1509,6 +1508,7 @@ export function UltronPage() {
   const calledRef = useRef(() => {});
   calledRef.current = () => {
     if (scan || setup) return; // in the middle of setting it up
+    if (updates.open) updates.close();
     setShowSettings(false);
     setSheet(null);
     setPilotCard(null);
