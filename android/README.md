@@ -86,8 +86,10 @@ names of the buttons on the screen, asks your AI for the next step, and taps, ty
 Say or type "let me teach you to turn on dark theme", open the app and do it once, then press
 **Done**. From then on "turn on dark theme" repeats those steps, without asking an AI.
 
-- The bar shows every step it noticed. Some apps (those made with Jetpack Compose) don't tell Android
-  about a tap: go back, press **Tap** on the bar and touch the button again.
+- Open the app and wait for "Go ahead": Ultron starts it from its first page, where the repeat will too.
+- The bar shows every step it noticed. Some apps (YouTube, and those made with Jetpack Compose) don't tell
+  Android about a tap. If a page opened, Ultron goes back by itself and asks for that touch again. Otherwise,
+  and with gesture navigation, it tells you: undo it, press **Tap** on the bar and touch the button again.
 - Use **Back** and **Enter** on the bar too: Android doesn't report the gesture or the keyboard's own key.
 - A button that is missing or could be two things stops the task. Ultron never guesses.
 - It asks before the same taps as Pilot. It never learns passwords, codes or card numbers.
