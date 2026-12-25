@@ -40,8 +40,9 @@ default look of your choice, answers in the language you speak, and a quicker Pi
 
 **"Hey Ultron" on Android** (10 or newer). Say the name and Ultron opens and listens,
 also when the app is closed or the screen is off. Off by default: Settings →
-**"Hey Ultron"** downloads a 5.3 MB voice model after you agree. The phone recognizes the
-name itself, nothing is recorded or sent, and a notification shows while it listens.
+Voice and language → **"Hey Ultron"** downloads a 5.3 MB voice model after you agree. The
+phone recognizes the name itself, nothing is recorded or sent, and a notification shows
+while it listens.
 
 **Phone pairing on the PC** (`src/ultron/phone_link.py`). Settings → Phone →
 **Pair my phone** makes a pairing key in `~/.openjarvis/phone.key`. Requests
