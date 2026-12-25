@@ -159,6 +159,13 @@ class TestDatasetInstantiation:
         assert ds.dataset_id == "toolcall15"
         assert ds.dataset_name == "ToolCall-15"
 
+    def test_gha_check(self) -> None:
+        from ultron.evals.datasets.gha_check import GHACheckDataset
+
+        ds = GHACheckDataset()
+        assert ds.dataset_id == "gha_check"
+        assert ds.dataset_name == "GitHub Actions Check"
+
 
 # ---------------------------------------------------------------------------
 # Scorer instantiation tests
@@ -289,6 +296,12 @@ class TestScorerInstantiation:
         s = ToolCall15Scorer(_mock_backend(), "test-model")
         assert s.scorer_id == "toolcall15"
 
+    def test_gha_check_scorer(self) -> None:
+        from ultron.evals.scorers.gha_check import GHACheckScorer
+
+        s = GHACheckScorer(_mock_backend(), "test-model")
+        assert s.scorer_id == "gha_check"
+
 
 # ---------------------------------------------------------------------------
 # CLI factory tests
@@ -315,6 +328,7 @@ ALL_BENCHMARKS = [
     "livecodebench",
     "liveresearch",
     "toolcall15",
+    "gha_check",
 ]
 
 
@@ -373,7 +387,7 @@ class TestConfigBenchmarks:
     def test_benchmarks_count(self) -> None:
         from ultron.evals.core.config import KNOWN_BENCHMARKS
 
-        assert len(KNOWN_BENCHMARKS) == 32
+        assert len(KNOWN_BENCHMARKS) == 33
 
 
 # ---------------------------------------------------------------------------

@@ -153,6 +153,10 @@ BENCHMARKS = {
         "category": "agentic",
         "description": "ToolCall-15 tool calling benchmark",
     },
+    "gha_check": {
+        "category": "agentic",
+        "description": "Check GitHub Actions failing runs with gh",
+    },
 }
 
 BACKENDS = {
@@ -426,6 +430,10 @@ def _build_dataset(benchmark: str, subset: str | None = None):
         from ultron.evals.datasets.toolcall15 import ToolCall15Dataset
 
         return ToolCall15Dataset()
+    elif benchmark == "gha_check":
+        from ultron.evals.datasets.gha_check import GHACheckDataset
+
+        return GHACheckDataset()
     else:
         raise click.ClickException(f"Unknown benchmark: {benchmark}")
 
@@ -590,6 +598,10 @@ def _build_scorer(benchmark: str, judge_backend, judge_model: str):
         from ultron.evals.scorers.toolcall15 import ToolCall15Scorer
 
         return ToolCall15Scorer(judge_backend, judge_model)
+    elif benchmark == "gha_check":
+        from ultron.evals.scorers.gha_check import GHACheckScorer
+
+        return GHACheckScorer(judge_backend, judge_model)
     else:
         raise click.ClickException(f"Unknown benchmark: {benchmark}")
 

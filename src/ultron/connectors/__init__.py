@@ -129,6 +129,11 @@ except ImportError:
     pass
 
 try:
+    import ultron.connectors.events  # noqa: F401
+except ImportError:
+    pass
+
+try:
     import ultron.connectors.github_notifications  # noqa: F401
 except ImportError:
     pass
