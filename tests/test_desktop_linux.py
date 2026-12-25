@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import sys
+import types
 
 import pytest
 
@@ -56,6 +57,7 @@ def _fake_bin(dir_, name):
 
 def test_finds_omniroute_on_path(monkeypatch, tmp_path):
     monkeypatch.setenv("PATH", str(tmp_path))
+    monkeypatch.delenv("APPDATA", raising=False)
     assert ultron_desktop._omniroute_cmd() is None
     exe = _fake_bin(tmp_path, "omniroute")
     assert ultron_desktop._omniroute_cmd() == str(exe)
@@ -67,3 +69,31 @@ def test_finds_a_chromium_family_browser(monkeypatch, tmp_path):
     _fake_bin(tmp_path, "brave")
     chromium = _fake_bin(tmp_path, "chromium")
     assert ultron_desktop._find_browser() == chromium  # earlier in the list wins
+
+
+def test_tk_opens_before_the_tray_starts(monkeypatch):
+    """The other way round, Tk and pystray can deadlock and freeze the X display."""
+    order = []
+
+    class Icon:
+        def __init__(self, *_a):
+            pass
+
+        def run_detached(self):
+            order.append("tray")
+
+    class Widget:
+        def __init__(self, _app):
+            order.append("tk")
+
+        def run(self):
+            order.append("loop")
+
+    monkeypatch.setitem(sys.modules, "pystray", types.SimpleNamespace(Icon=Icon))
+    monkeypatch.setattr(ultron_desktop, "Widget", Widget)
+    app = ultron_desktop.UltronApp.__new__(ultron_desktop.UltronApp)
+    app.done = False
+    app._boot = app.menu = lambda: None
+    app._image = lambda _color: None
+    app.run()
+    assert order == ["tk", "tray", "loop"]

@@ -248,7 +248,7 @@ def test_pointer_and_double_esc():
     mac._move(200, 300)
     time.sleep(0.2)
     assert pilot_mode._cursor_pos() == (200, 300)
-    assert pilot_mode._esc_down() is False
+    assert pilot_mode._esc_state() == 0
 
 
 def test_desktop_control_is_off_when_it_cant_work(monkeypatch):

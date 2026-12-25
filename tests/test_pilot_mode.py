@@ -432,10 +432,8 @@ def test_open_app_understands_edge_browser(monkeypatch):
 
 
 def test_esc_twice_stops_a_run(monkeypatch):
-    keys = iter(
-        [False, True, False, True] + [False] * 400
-    )  # first: an old press, forgotten
-    monkeypatch.setattr(p, "_esc_down", lambda: next(keys, False))
+    keys = iter([0, 0x8000, 0, 0x8000] + [0] * 400)  # first: an old press, forgotten
+    monkeypatch.setattr(p, "_esc_state", lambda: next(keys, 0))
     stop = p._Stop()
     for _ in range(80):
         if stop.why:
@@ -447,7 +445,7 @@ def test_esc_twice_stops_a_run(monkeypatch):
 
 @pytest.mark.skipif(sys.platform != "win32", reason="reads Windows' own key state")
 def test_reads_esc_and_the_pointer_on_windows():
-    assert p._esc_down() in (True, False)
+    assert isinstance(p._esc_state(), int)
     x, y = p._cursor_pos()
     assert isinstance(x, int) and isinstance(y, int)
 

@@ -270,6 +270,13 @@ def ensure_ollama(url: str, enabled: bool, out) -> str | None:  # noqa: ANN001
     return None
 
 
+def _ultron_cmd() -> list[str]:
+    """Runs Ultron's CLI: never ultron.exe, which Smart App Control blocks (#46).
+    Windows keeps its fixed venv path; elsewhere the running interpreter is the venv's."""
+    exe = str(ROOT / ".venv" / "Scripts" / "python.exe") if IS_WIN else sys.executable
+    return [exe, "-m", "ultron.cli"]
+
+
 def _spawn(what: str, cmd: list[str], out, cwd: Path) -> subprocess.Popen | None:  # noqa: ANN001
     """Start a hidden background service. A failure is logged and returns None: one
     service that can't start must not stop the others (or the tray) from coming up."""
@@ -1823,8 +1830,10 @@ class UltronApp:
     def run(self) -> None:
         import pystray
 
-        # macOS: Tk must create the app object before the tray icon asks for it.
-        widget = Widget(self) if IS_MAC else None
+        # Not on Windows, Tk opens before the tray starts. Linux: Tk holds the GIL while it
+        # connects to X, and pystray grabs the whole X server for a moment: together they
+        # deadlock. macOS: Tk must create the app object before the tray icon asks for it.
+        widget = None if IS_WIN else Widget(self)
         self.icon = pystray.Icon(
             "ultron",
             self._image(self.COLORS["starting"]),
@@ -1832,13 +1841,12 @@ class UltronApp:
             self.menu(),
         )
         threading.Thread(target=self._boot, daemon=True, name="ultron-boot").start()
-        if widget:
+        if IS_MAC:
             self.icon.run_detached(setup=lambda _icon: None)
             self.icon.visible = True  # here, on the main thread
         else:
             self.icon.run_detached()  # tray in the background; the widget needs the main thread
-            widget = Widget(self)
-        widget.run()
+        (widget or Widget(self)).run()
         if self.done:
             # Daemon threads still hold native PortAudio/ctranslate2/COM state; Py_FinalizeEx
             # crashes with 0xc0000374 on Windows, causing watchdog() to restart after Quit.

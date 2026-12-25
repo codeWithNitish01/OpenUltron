@@ -56,6 +56,9 @@ class NIMEngine(InferenceEngine):
 
         api_key = os.environ.get("NIM_API_KEY") or os.environ.get("NVIDIA_API_KEY", "")
         self._api_key = api_key if api_key else None
+        # NVIDIA's hosted API needs a key, so without one there is nothing to
+        # probe: engine discovery must not contact it on a local-only setup.
+        self._configured = bool(self._api_key) or self._host != self._default_host
 
         headers = {}
         if self._api_key:
@@ -271,6 +274,8 @@ class NIMEngine(InferenceEngine):
             raise
 
     def list_models(self) -> List[str]:
+        if not self._configured:
+            return []
         try:
             resp = self._client.get(
                 f"{self._api_prefix}/models",
@@ -288,6 +293,9 @@ class NIMEngine(InferenceEngine):
         return [m["id"] for m in data.get("data", [])]
 
     def health(self) -> bool:
+        if not self._configured:
+            logger.debug("NIM skipped: no NIM_API_KEY, NVIDIA_API_KEY or NIM_HOST set")
+            return False
         try:
             resp = self._client.get(
                 f"{self._api_prefix}/health/ready",
