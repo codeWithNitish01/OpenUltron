@@ -8,7 +8,7 @@ vi.mock('@tauri-apps/api/core', () => ({
   },
 }));
 
-import { facts, memoryCommand, memoryNote, readNews, readResults, wants } from './skills';
+import { facts, memoryCommand, HANDS_NOTE, memoryNote, readNews, readResults, wants } from './skills';
 
 beforeEach(() => {
   const kept = new Map<string, string>();
@@ -88,4 +88,10 @@ it('asks for the city once, then keeps it', async () => {
 it('says so when it could not check', async () => {
   vi.stubGlobal('fetch', async () => Promise.reject(new Error('offline')));
   expect(await facts('search for cheap flights', go())).toMatch(/couldn’t check/);
+});
+
+it('tells the phone chat that it has no hands, and points to Pilot', () => {
+  expect(HANDS_NOTE).toMatch(/cannot open apps.*take pictures/);
+  expect(HANDS_NOTE).toMatch(/Never say you did/);
+  expect(HANDS_NOTE).toMatch(/Pilot.*crosshair/);
 });

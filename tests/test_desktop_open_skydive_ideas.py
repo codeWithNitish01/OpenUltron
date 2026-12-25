@@ -8,6 +8,7 @@ import pytest
 
 pytest.importorskip("uiautomation")
 
+from tests.clock_fakes import own_clock  # noqa: E402
 from ultron.server import desktop_control as d  # noqa: E402
 from ultron.server import ultron_brain as b  # noqa: E402
 
@@ -123,7 +124,7 @@ def test_click_reports_whether_the_page_changed(monkeypatch):
     monkeypatch.setattr(d.screen_text, "ocr", lambda img: [])
     monkeypatch.setattr(d, "click_at", lambda *a, **k: None)
     monkeypatch.setattr(d, "_dialogs", lambda w: set())
-    monkeypatch.setattr(d.time, "sleep", lambda s: None)
+    own_clock(monkeypatch, d, sleep=lambda s: None)
     assert "; the page changed" in d.execute("click", {"name": "Unmute", "at": [5, 5]})
     # a slow page: unchanged on the first looks, changed by the third
     pages = iter(
@@ -329,7 +330,7 @@ def test_a_click_that_opens_a_dialog_says_so(monkeypatch):
     monkeypatch.setattr(d, "focus", lambda h: True)
     monkeypatch.setattr(d.screen_text, "ocr", lambda img: [])
     monkeypatch.setattr(d, "click_at", lambda *a, **k: None)
-    monkeypatch.setattr(d.time, "sleep", lambda s: None)
+    own_clock(monkeypatch, d, sleep=lambda s: None)
     got = d.execute("click", {"name": "Reel", "at": [5, 5]})
     assert "“Open” opened over the page" in got and "esc" in got
 
@@ -356,7 +357,7 @@ def _point_setup(monkeypatch, reply, items):
     monkeypatch.setattr(d, "_snapshot", lambda w, fresh=False, unnamed=False: items)
     monkeypatch.setattr(d, "focus", lambda h: True)
     monkeypatch.setattr(d.screen_text, "ocr", lambda img: [])
-    monkeypatch.setattr(d.time, "sleep", lambda s: None)
+    own_clock(monkeypatch, d, sleep=lambda s: None)
     monkeypatch.setattr(ImageGrab, "grab", lambda **k: Image.new("RGB", (400, 300)))
     monkeypatch.setattr(
         vision_mode, "look", lambda img, q, **k: sent.update(k) or reply

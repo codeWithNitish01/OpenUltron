@@ -51,6 +51,14 @@ export function memoryCommand(said: string): string | null {
 }
 
 /** For the AI's rules: what you asked it to remember. */
+/** The phone's chat has no hands: without this the AI said it took a picture that nobody took.
+ *  Not for a question about a camera picture: the AI then says it can't see it. */
+export const HANDS_NOTE =
+  ' You cannot open apps, tap, type, take pictures, play, send or change anything on the phone from this chat. ' +
+  'Never say you did. If the user asks for that, say in one sentence that you can\'t do it from here, and that Pilot can: tap the crosshair next to the text box. ' +
+  'One thing you can do: change your own look, a red orb or a humanoid. If the user asks you to switch to one of them, even misheard ("OB mode"), ' +
+  'answer only [look:orb] or [look:humanoid]. Never write that otherwise.';
+
 export const memoryNote = (): string => {
   const items = load();
   return items.length ? ` The user asked you to remember, use it only when it matters: ${items.join('; ')}.` : '';

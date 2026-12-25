@@ -27,6 +27,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.SynchronousQueue
 import java.util.concurrent.TimeUnit
 import org.json.JSONArray
@@ -52,7 +53,8 @@ class PilotService : AccessibilityService() {
     private val main = Handler(Looper.getMainLooper())
     @Volatile private var lastEvent = 0L
     @Volatile private var stopped = ""
-    @Volatile private var http: HttpURLConnection? = null
+    private val calls: MutableSet<HttpURLConnection> = ConcurrentHashMap.newKeySet() // the AIs being asked now
+    @Volatile private var refused = 0
     @Volatile private var running = false
     private var volumeAt = 0L
     private var bar: LinearLayout? = null
@@ -76,8 +78,10 @@ class PilotService : AccessibilityService() {
         if (!running) return
         stopped = why
         answers.offer(false)
-        http?.let { c -> Thread { c.disconnect() }.start() }
+        hangUp()
     }
+
+    private fun hangUp() = calls.toList().forEach { c -> Thread { c.disconnect() }.start() }
 
     /** Does the request, off the main thread. Returns what to tell the user. */
     fun fly(request: String, routes: List<PilotRoute>): String {
@@ -86,18 +90,24 @@ class PilotService : AccessibilityService() {
             running = true
             stopped = ""
         }
-        val said = try { drive(request, routes) } catch (e: Stopped) { e.message!! } catch (_: Exception) { "Pilot hit a problem, so I stopped." }
+        val said = try { drive(request, routes.toMutableList()) } catch (e: Stopped) { e.message!! } catch (_: Exception) { "Pilot hit a problem, so I stopped." }
         running = false
         show(said, null)
         main.postDelayed({ if (!running) hide() }, 8000)
         return said
     }
 
-    private fun drive(request: String, routes: List<PilotRoute>): String {
+    private fun drive(request: String, routes: MutableList<PilotRoute>): String {
         val did = ArrayList<String>()
         var last = ""
         var same = 0
         var doubted = false
+        // The app named first needs no AI to find it, and a slow one makes you wait.
+        PilotRules.firstApp(request, apps().map { it.first })?.let { app ->
+            show("open \"$app\"", listOf("STOP"))
+            did.add("open \"$app\" -> ${open(app, "")}")
+            settle()
+        }
         repeat(ROUNDS) {
             show("Looking", listOf("STOP"))
             var screen = read()
@@ -106,6 +116,7 @@ class PilotService : AccessibilityService() {
                 // Nothing at all from the start: an app update can leave Android's switch on but dead.
                 return if (did.isEmpty() && screen.pkg.isEmpty()) "Android isn't showing me your screen. In its Accessibility settings, switch Ultron Pilot off and on again."
                 else "I can't see this screen, Android keeps it private. Please do this part yourself."
+            show("Thinking", listOf("STOP"))
             val reply = ask(routes, "Request: $request\n\nDone so far:\n${did.takeLast(12).joinToString("\n").ifEmpty { "(nothing yet)" }}\n\nScreen now:\n${screen.text}")
             if (BuildConfig.DEBUG) android.util.Log.d("UltronPilot", "SCREEN\n${screen.text}\nREPLY\n$reply") // never in a release: screens hold personal text
             var acted = false
@@ -122,9 +133,12 @@ class PilotService : AccessibilityService() {
                     acted = true
                     break
                 }
+                if (step.cmd == "open" && did.any { it.startsWith("${line.trim()} -> $NO_APP") }) return "There is no app called ${step.text} on this phone."
                 // The same step on the same screen, three times: it isn't working.
                 same = if (line.trim() + screen.text == last) same + 1 else 1
                 last = line.trim() + screen.text
+                if (same >= 3 && step.cmd == "open" && screen.pkg != packageName) return "${appName(screen.pkg)} is open, but I couldn't work out the next step, so I stopped."
+                if (same >= 3 && did.last().endsWith(OPEN_ALREADY)) return "${step.text} is open. Tell me if there's more to do."
                 if (same >= 3) return "I tried ${line.trim().take(40)} three times and nothing changed, so I stopped."
                 show(line.trim().take(60), listOf("STOP"))
                 val result = act(step, screen)
@@ -233,7 +247,7 @@ class PilotService : AccessibilityService() {
         if (item != null && (!item.node.refresh() || !item.node.isVisibleToUser)) return "#${s.id} is gone, look again"
         if (item != null) guard(item.pkg)
         return when (s.cmd) {
-            "open" -> open(s.text)
+            "open" -> open(s.text, screen.pkg)
             "click" -> {
                 val n = item!!.node
                 if (n.isPassword) return "that is a password box: only the user may touch it"
@@ -241,7 +255,8 @@ class PilotService : AccessibilityService() {
                 val drafted = screen.items.any { it.node.isEditable && it.node.refresh() && !it.node.isShowingHintText && !it.node.text.isNullOrBlank() && !PilotRules.enterIsSafe(it.label, codeName(it.node)) }
                 if (!n.isEditable && PilotRules.risky(label, codeName(n), drafted) && !yes("Tap \"${label.ifEmpty { "a button with no name" }}\" in ${appName(item.pkg)}?"))
                     throw Stopped("Okay, I didn't do it.")
-                if (n.refresh() && (press(n) || tap(n))) "tapped \"${PilotRules.redact(label)}\"" else "the tap didn't work"
+                val already = if (n.isSelected) OPEN_ALREADY else ""
+                if (n.refresh() && (press(n) || tap(n))) "tapped \"${PilotRules.redact(label)}\"$already" else "the tap didn't work"
             }
             "type" -> {
                 val n = item!!.node
@@ -257,12 +272,19 @@ class PilotService : AccessibilityService() {
             }
             "scroll" -> {
                 val target = item?.node ?: screen.items.map { it.node }.filter { it.isScrollable }.maxByOrNull { val r = Rect(); it.getBoundsInScreen(r); r.width() * r.height() }
-                    ?: return "nothing scrolls here"
-                val way = if (s.text == "up") AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD else AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
-                if (!target.performAction(way)) return "it doesn't scroll further"
-                // A list moves a page at a time, a web page only a fifth of one.
-                if (target.className?.contains("WebView") == true) repeat(2) { SystemClock.sleep(150); target.performAction(way) }
-                "ok"
+                // Only up/down: "forward" on a sideways pager (TikTok) opens the creator's profile.
+                val way = (if (s.text == "up") AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_UP else AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_DOWN).id
+                if (target != null && target.actionList.any { it.id == way } && target.performAction(way)) {
+                    // A list moves a page at a time, a web page only a fifth of one.
+                    if (target.className?.contains("WebView") == true) repeat(2) { SystemClock.sleep(150); target.performAction(way) }
+                    settle()
+                    if (readOnce().text != screen.text) return "ok"
+                }
+                // Video feeds (TikTok, YouTube Shorts) have no up/down action, or ignore it: move a finger instead.
+                val r = Rect().also { target?.getBoundsInScreen(it) }
+                if (r.isEmpty) r.set(0, 0, resources.displayMetrics.widthPixels, resources.displayMetrics.heightPixels)
+                if (swipe(r, s.text == "up")) { settle(); if (readOnce().text != screen.text) return "ok" }
+                if (target == null) "nothing scrolls here" else "it doesn't scroll further"
             }
             else -> { SystemClock.sleep(s.text.toLong()); "ok" }
         }
@@ -283,22 +305,36 @@ class PilotService : AccessibilityService() {
         val r = Rect()
         n.getBoundsInScreen(r)
         if (r.isEmpty) return false
+        return gesture(Path().apply { moveTo(r.exactCenterX(), r.exactCenterY()) }, 60)
+    }
+
+    /** A finger up the middle of [r] (content moves down, "scroll down"), or down it for [up]. */
+    private fun swipe(r: Rect, up: Boolean): Boolean {
+        val (from, to) = if (up) 0.3f to 0.7f else 0.7f to 0.3f
+        // Slow, so a list doesn't fly past what Pilot has to read.
+        return gesture(Path().apply { moveTo(r.exactCenterX(), r.top + r.height() * from); lineTo(r.exactCenterX(), r.top + r.height() * to) }, 700)
+    }
+
+    private fun gesture(path: Path, ms: Long): Boolean {
         val done = SynchronousQueue<Boolean>()
-        val g = GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(Path().apply { moveTo(r.exactCenterX(), r.exactCenterY()) }, 0, 60)).build()
+        val g = GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path, 0, ms)).build()
         return dispatchGesture(g, object : GestureResultCallback() {
             override fun onCompleted(d: GestureDescription?) { done.offer(true, 1, TimeUnit.SECONDS) }
             override fun onCancelled(d: GestureDescription?) { done.offer(false, 1, TimeUnit.SECONDS) }
         }, null) && done.poll(2, TimeUnit.SECONDS) == true
     }
 
-    private fun open(name: String): String {
+    private fun apps() = packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0).map { it.loadLabel(packageManager).toString() to it.activityInfo.packageName }
+
+    private fun open(name: String, front: String): String {
         val site = Regex("""^(https?://)?([\w-]+(\.[\w-]+)+(/\S*)?)$""").find(name.trim())
         val intent = if (site != null) Intent(Intent.ACTION_VIEW, Uri.parse("https://" + site.groupValues[2])) else {
-            val apps = packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0).map { it.loadLabel(packageManager).toString() to it.activityInfo.packageName }
+            val apps = apps()
             val want = name.trim().lowercase()
             val (label, pkg) = apps.firstOrNull { it.first.lowercase() == want } ?: apps.filter { want in it.first.lowercase() || it.first.lowercase() in want }.maxByOrNull { it.first.length }
-                ?: return "no app called \"$name\" on this phone"
+                ?: return "$NO_APP \"$name\" on this phone"
             if (PilotRules.blocked(pkg, label)) throw Stopped("I stay out of money, password and permission apps. Please open $label yourself.")
+            if (pkg == front) return "$label is already open and in front: go on from this screen, don't open it again"
             packageManager.getLaunchIntentForPackage(pkg) ?: return "$label can't be opened"
         }
         val before = SystemClock.uptimeMillis()
@@ -317,13 +353,14 @@ class PilotService : AccessibilityService() {
     }
 
     // --------------------------------------------------------------- asking
-    private fun ask(routes: List<PilotRoute>, user: String): String {
-        PilotRules.twice(routes, { SystemClock.sleep(2_000) }) { r ->
+    private fun ask(routes: MutableList<PilotRoute>, user: String): String {
+        refused = 0
+        val said = PilotRules.quickest(routes, 6_000, { check(); SystemClock.sleep(2_000) }) { r ->
             check()
             var c: HttpURLConnection? = null
             try {
                 c = URL(r.url).openConnection() as HttpURLConnection
-                http = c
+                calls.add(c)
                 c.instanceFollowRedirects = false // the key goes nowhere else
                 c.connectTimeout = 8_000
                 c.readTimeout = 25_000
@@ -334,20 +371,20 @@ class PilotService : AccessibilityService() {
                 val messages = JSONArray().put(JSONObject().put("role", "system").put("content", PilotRules.PROMPT)).put(JSONObject().put("role", "user").put("content", user))
                 val body = JSONObject(r.body.toString()).put("messages", messages).put("stream", false)
                 c.outputStream.use { it.write(body.toString().toByteArray()) }
-                if (c.responseCode != 200) return@twice null
+                if (c.responseCode != 200) { refused = c.responseCode; return@quickest null }
                 val text = JSONObject(c.inputStream.bufferedReader().readText()).getJSONArray("choices").getJSONObject(0).getJSONObject("message").optString("content")
                 val plain = text.replace(Regex("(?s)<think>.*?</think>"), "").trim()
-                if (plain.isNotEmpty() && plain != "null") return@twice plain
+                if (plain.isNotEmpty() && plain != "null") return@quickest plain
             } catch (_: Exception) {
                 // this one is busy or away: the next one answers
             } finally {
-                http = null
-                c?.disconnect()
+                c?.let { calls.remove(it); it.disconnect() }
             }
             null
-        }?.let { return it }
+        }
+        hangUp() // whoever is still thinking about this screen
         check()
-        throw Stopped("None of my AIs answered. Try again in a moment.")
+        return said ?: throw Stopped(PilotRules.silent(refused))
     }
 
     /** Your yes, on Ultron's own bar. No answer in 30 seconds means no. */
@@ -393,6 +430,8 @@ class PilotService : AccessibilityService() {
 
     companion object {
         const val ROUNDS = 25 // screens looked at per request
+        private const val NO_APP = "no app called"
+        private const val OPEN_ALREADY = ", which was already selected: if that is all the request asked for, say done"
         @Volatile var on: PilotService? = null
     }
 }

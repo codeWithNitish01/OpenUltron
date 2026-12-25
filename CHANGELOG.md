@@ -35,6 +35,8 @@ Test APKs are on the [releases page](https://github.com/codeWithNitish01/OpenUlt
 Up to 1.0.4 it also gained Pilot (taps, scrolls and types in your apps, and asks
 before it posts, sends, buys or deletes), instant commands that need no AI key,
 and weather, news, web search and memory without the PC.
+1.0.6 adds updates from inside the app, a Settings menu with a page per topic, a
+default look of your choice, answers in the language you speak, and a quicker Pilot.
 
 **"Hey Ultron" on Android** (10 or newer). Say the name and Ultron opens and listens,
 also when the app is closed or the screen is off. Off by default: Settings →

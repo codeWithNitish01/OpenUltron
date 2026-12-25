@@ -48,12 +48,12 @@ fn command<R: Runtime>() -> TauriPlugin<R> {
         .build()
 }
 
-/// "Hey Ultron" while the app is closed, once you switch it on in Settings.
-fn wake<R: Runtime>() -> TauriPlugin<R> {
-    Builder::new("ultronwake")
+/// Ultron's own updates: download a new version from this project's releases, open Android's installer.
+fn update<R: Runtime>() -> TauriPlugin<R> {
+    Builder::new("ultronupdate")
         .setup(|_app, _api| {
             #[cfg(target_os = "android")]
-            _api.register_android_plugin("com.ultron.phone", "WakePlugin")?;
+            _api.register_android_plugin("com.ultron.phone", "UpdatePlugin")?;
             Ok(())
         })
         .build()
@@ -66,7 +66,7 @@ pub fn run() {
         .plugin(brain())
         .plugin(pilot())
         .plugin(command())
-        .plugin(wake())
+        .plugin(update())
         .run(tauri::generate_context!())
         .expect("error while running Ultron");
 }
