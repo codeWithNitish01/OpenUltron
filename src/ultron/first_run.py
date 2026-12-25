@@ -429,10 +429,13 @@ def _ai(ask: Ask, secret: Ask, say: Say, v: dict[str, str]) -> Choice:
     model_q = "Model to use"
     if default_model:
         model_q += f" (empty = {default_model})"
+    # "ok" right after "[OK] The key works." is a reply, not a model (issue #302)
+    replies = ("ok", "okay", "y", "yes")
     current = v.get("ULTRON_BRAIN_MODEL", "")
-    if current == default_model:
+    if current == default_model or current.lower() in replies:
         current = ""
-    v["ULTRON_BRAIN_MODEL"] = _value(ask, secret, model_q, current, hidden=False)
+    model = _value(ask, secret, model_q, current, hidden=False)
+    v["ULTRON_BRAIN_MODEL"] = "" if model.lower() in replies else model
     return choice
 
 
