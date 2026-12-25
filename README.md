@@ -307,6 +307,7 @@ GEMINI_API_KEY=your-key
 | `deepseek` | `DEEPSEEK_API_KEY` | `deepseek-chat` |
 | `openrouter` | `OPENROUTER_API_KEY` | `nvidia/nemotron-3.5-lightning:free` |
 | `nvidia` | `NVIDIA_API_KEY` | `nvidia/nemotron-3.5-lightning-30b-a3b` |
+| `flatkey` | `FLATKEY_API_KEY` ([Flatkey](https://console.flatkey.ai/keys)) | `deepseek-v4-1-flash-1214` |
 | `custom` | `ULTRON_API_KEY`, plus `ULTRON_API_BASE=https://…/v1` | set `ULTRON_BRAIN_MODEL` |
 
 `custom` covers any other OpenAI-compatible service (Groq, Mistral, Together, LM Studio and so on). `ULTRON_BRAIN_MODEL=<model>` picks another model from your provider. If the provider fails, Ultron falls back to your local Ollama model. One provider at a time: for automatic failover between several, use OmniRoute.

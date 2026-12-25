@@ -71,3 +71,37 @@ def test_paid_providers_that_refuse_a_temperature_never_get_one(monkeypatch):
         except b.httpx.ConnectError:
             pass
         assert sent["model"] and "temperature" not in sent
+
+
+def test_flatkey_deepseek_answers_without_thinking_first(monkeypatch):
+    sent = {}
+
+    def fake_post(url, **kw):
+        sent.update(kw["json"])
+        raise b.httpx.ConnectError("stop here")
+
+    def fake_stream(method, url, **kw):
+        return fake_post(url, **kw)
+
+    monkeypatch.setattr(b.httpx, "post", fake_post)
+    monkeypatch.setattr(b.httpx, "stream", fake_stream)
+    monkeypatch.setattr(b, "_local", lambda *a, **k: {"content": ""})
+    monkeypatch.setattr(b, "_local_stream", lambda *a, **k: iter(()))
+    monkeypatch.setenv("FLATKEY_API_KEY", "test-key")
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "test-key")
+    hi = [{"role": "user", "content": "hi"}]
+    off = {"type": "disabled"}
+
+    monkeypatch.setenv("ULTRON_PROVIDER", "flatkey")
+    b._chat(hi, tools=False)
+    assert sent["model"] == "deepseek-v4-1-flash-1214" and sent["thinking"] == off
+    sent.clear()
+    list(b._chat_stream(hi, own_browser=False))
+    assert sent["model"] == "deepseek-v4-1-flash-1214" and sent["thinking"] == off
+
+    # Not every model there knows the switch, and DeepSeek's own API is left as it was.
+    assert b._thinking_off(b.PROVIDERS["flatkey"][0], "glm-5.4") == {}
+    sent.clear()
+    monkeypatch.setenv("ULTRON_PROVIDER", "deepseek")
+    list(b._chat_stream(hi, own_browser=False))
+    assert sent["model"] == "deepseek-chat" and "thinking" not in sent
