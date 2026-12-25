@@ -317,6 +317,9 @@ select = ["E", "F", "I", "W"]
 # also covers subpackages (e.g. hybrid/skillorchestra/), which the prior
 # ``hybrid/*.py`` glob missed.
 "src/ultron/agents/hybrid/**/*.py" = ["E501"]
+# Same prompt-heavy shape as hybrid/advisors.py: the advisor template is one
+# long line per paragraph, so wrap-length is not meaningful here.
+"src/ultron/agents/failure_advisor.py" = ["E501"]
 # research_loop.py carries long prompt strings too (documented in CLAUDE.md);
 # the ignore was missing here.
 "src/ultron/agents/research_loop.py" = ["E501"]
