@@ -80,6 +80,17 @@ PROVIDERS = {  # name: (OpenAI-compatible base URL, key name, default model)
 }
 
 
+def _accepts_reasoning_effort(url: str, headers: dict[str, str]) -> bool:
+    """Whether the endpoint understands ``reasoning_effort: "none"``.
+
+    OmniRoute's combos accept it. Among direct providers, NVIDIA's hosted
+    Nemotron models need it: without it they spend the token budget on hidden
+    reasoning and return empty content. Other providers differ, so keep
+    omitting it there.
+    """
+    return not headers or "integrate.api.nvidia.com" in url
+
+
 def _endpoint(model: str) -> tuple[str, dict[str, str], str]:
     """(chat URL, headers, model): OmniRoute, or the provider ULTRON_PROVIDER names."""
     name = os.environ.get("ULTRON_PROVIDER", "").strip().lower()
@@ -892,7 +903,7 @@ def _chat(messages: list[dict[str, Any]], tools: bool) -> dict[str, Any]:
         "messages": _signed(url, _unsigned(messages)),
         "max_tokens": 700,
     }
-    if not headers:  # OmniRoute; providers differ on reasoning_effort, so only there
+    if _accepts_reasoning_effort(url, headers):
         body["reasoning_effort"] = "none"
     if tools:
         body["tools"] = _tools()
@@ -988,6 +999,13 @@ def _why_no_brain(exc: Exception, headers: dict[str, str]) -> str:
         return f"I've reached my AI provider's usage limit on {who}. Try again later."
     if status >= 500:
         return f"My AI provider {who} is overloaded right now. Try again in a moment."
+    if who == "OmniRoute" and (status in (400, 404) or isinstance(exc, _UNREACHABLE)):
+        # A fresh OmniRoute answers 400: it doesn't know "ultron-free" yet.
+        problem = "may have no AI set up yet" if status else "isn't running"
+        return (
+            f"OmniRoute, which connects me to an AI, {problem}. To pick an AI with a "
+            "free key instead, close me and run Start Ultron.cmd --setup."
+        )
     return (
         f"I can't reach my AI brain ({who}) right now. Details are in "
         "desktop-services.log."
@@ -1022,7 +1040,8 @@ def _chat_stream(  # -> Generator[str, None, dict]
         "stream": True,
         "tools": _tools(own_browser),
     }
-    if headers:  # a provider directly: some reject reasoning_effort
+    if not _accepts_reasoning_effort(url, headers):
+        # a provider directly: some reject reasoning_effort
         body.pop("reasoning_effort")
         # OpenAI's GPT-6 and Claude's new models refuse a temperature
         if "api.openai.com" in url or "api.anthropic.com" in url:

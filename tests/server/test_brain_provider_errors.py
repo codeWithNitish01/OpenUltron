@@ -177,7 +177,8 @@ def test_omniroute_is_never_retried_here(cloud, key):
         ([400], "k", "can't reach my AI brain"),
     ],
 )
-def test_without_a_brain_it_says_why(cloud, replies, key, said):
+def test_without_a_brain_it_says_why(cloud, monkeypatch, replies, key, said):
+    monkeypatch.setenv("ULTRON_PROVIDER", "custom")
     sent = cloud(list(replies), key=key)
     assert said in _ask() and len(sent) == len(replies)  # only a busy one is retried
 
@@ -278,3 +279,20 @@ def test_the_reason_names_the_provider(monkeypatch):
     monkeypatch.setenv("ULTRON_PROVIDER", "")
     said = ultron_brain._why_no_brain(RuntimeError("x"), {})
     assert "OmniRoute" in said
+
+
+def test_omniroute_missing_or_empty_says_what_to_do(monkeypatch):
+    """Seen with a new OmniRoute (400, no such model) and with none at all (#293)."""
+    monkeypatch.delenv("ULTRON_PROVIDER", raising=False)
+    request = httpx.Request("POST", "http://127.0.0.1:20128/v1/chat/completions")
+    empty = httpx.HTTPStatusError(
+        "400", request=request, response=httpx.Response(400, request=request)
+    )
+    off = httpx.ConnectError("refused", request=request)
+    assert "no AI set up" in ultron_brain._why_no_brain(empty, {})
+    assert "isn't running" in ultron_brain._why_no_brain(off, {})
+    assert "--setup" in ultron_brain._why_no_brain(off, {})
+
+    monkeypatch.setenv("ULTRON_PROVIDER", "nvidia")
+    said = ultron_brain._why_no_brain(off, {"Authorization": "Bearer k"})
+    assert "OmniRoute" not in said
