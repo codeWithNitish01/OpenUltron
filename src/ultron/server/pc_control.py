@@ -1,5 +1,5 @@
 """Ultron PC control (Windows): open/close apps, system status, temp cleanup,
-startup apps.
+folder sizes, duplicate files, startup apps.
 
 Safety model (OWASP LLM06 "excessive agency"): read-only and low-risk actions
 run directly. Anything that closes, deletes or changes settings is only
@@ -11,10 +11,12 @@ browser to leak data to an attacker's URL.
 
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 import shutil
 import stat
+import subprocess
 import sys
 import tempfile
 import time
@@ -139,6 +141,66 @@ TOOLS = [
                     "enabled": {"type": "boolean"},
                 },
                 "required": ["name", "enabled"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "folder_sizes",
+            "description": "Read-only disk-usage summary: the biggest folders under a path, each broken down one level further. Skips junctions/symlinks and cloud placeholders, caches for a minute and respects a time budget.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "path": {
+                        "type": "string",
+                        "description": "Folder to inspect; defaults to the user's home folder.",
+                    },
+                    "top": {
+                        "type": "integer",
+                        "description": "How many folders to list (default 10).",
+                    },
+                    "depth": {
+                        "type": "integer",
+                        "description": "How many levels of breakdown to keep (default 2).",
+                    },
+                    "refresh": {
+                        "type": "boolean",
+                        "description": "Ignore the short cache and rescan.",
+                    },
+                    "time_budget": {
+                        "type": "number",
+                        "description": "Seconds to spend at most (default 10).",
+                    },
+                },
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "find_duplicates",
+            "description": "Read-only duplicate-file report: groups files with identical content and shows the wasted space. Uses Everything (es.exe) to list files when it's installed, otherwise walks the folder. Never deletes anything.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "path": {
+                        "type": "string",
+                        "description": "Folder to scan; defaults to the user's home folder.",
+                    },
+                    "min_size": {
+                        "type": "integer",
+                        "description": "Ignore files smaller than this many bytes (default 1).",
+                    },
+                    "max_groups": {
+                        "type": "integer",
+                        "description": "How many duplicate groups to report (default 20).",
+                    },
+                    "time_budget": {
+                        "type": "number",
+                        "description": "Seconds to spend at most (default 10).",
+                    },
+                },
             },
         },
     },
@@ -304,6 +366,327 @@ def _temp_dirs() -> list[Path]:
         for d in dict.fromkeys(candidates)
         if str(d) and d.exists() and d.resolve() != cwd
     ]
+
+
+# -- disk tools (read-only): folder sizes and duplicate files -------------------
+
+# Windows attributes that make a walk wrong or slow: reparse points (junctions,
+# symlinks: counted twice or looped) and cloud placeholders (OneDrive: the size
+# is the remote size and touching one downloads the file).
+_REPARSE_POINT = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
+_PLACEHOLDER_ATTRS = (
+    getattr(stat, "FILE_ATTRIBUTE_OFFLINE", 0x1000)
+    | getattr(stat, "FILE_ATTRIBUTE_RECALL_ON_OPEN", 0x40000)
+    | getattr(stat, "FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS", 0x400000)
+)
+
+_USAGE_TTL = 60.0  # seconds a folder-size answer is reused
+_USAGE_CACHE: dict[tuple[str, int, int], tuple[float, dict[str, Any]]] = {}
+_PARTIAL_HASH_BYTES = 64 * 1024
+
+
+def _now() -> float:
+    return time.monotonic()
+
+
+def _skip_attributes(attrs: int) -> bool:
+    return bool(attrs & (_REPARSE_POINT | _PLACEHOLDER_ATTRS))
+
+
+def _skip_stat(info: os.stat_result) -> bool:
+    return _skip_attributes(getattr(info, "st_file_attributes", 0))
+
+
+def _human_size(size: int) -> str:
+    value = float(size)
+    for unit in ("B", "KB", "MB", "GB", "TB"):
+        if value < 1024 or unit == "TB":
+            return f"{value:.0f} {unit}" if unit == "B" else f"{value:.1f} {unit}"
+        value /= 1024
+    return f"{size} B"  # unreachable: TB is the last unit
+
+
+def _usage_node() -> dict[str, Any]:
+    return {"size": 0, "files": 0, "skipped": 0, "truncated": False, "children": {}}
+
+
+def _scan_usage(root: Path, depth: int, deadline: float) -> dict[str, Any]:
+    """Total size under *root*, keeping the per-child breakdown down to *depth*.
+
+    Iterative on purpose: a deep tree must not hit Python's recursion limit.
+    Reparse points and cloud placeholders are skipped (see _skip_stat).
+    """
+    top = _usage_node()
+    # frame: [path, level, node, scandir iterator or None, keep children, name]
+    stack: list[list[Any]] = [[Path(root), 0, top, None, True, ""]]
+    while stack:
+        if _now() > deadline:
+            for frame in stack:
+                frame[2]["truncated"] = True
+            for i in range(len(stack) - 1, 0, -1):  # fold partial sizes outward
+                child, parent = stack[i], stack[i - 1]
+                for key in ("size", "files", "skipped"):
+                    parent[2][key] += child[2][key]
+            break
+        frame = stack[-1]
+        path, level, node = frame[0], frame[1], frame[2]
+        if frame[3] is None:
+            try:
+                frame[3] = os.scandir(path)
+            except OSError:
+                stack.pop()
+                continue
+        try:
+            entry = next(frame[3])
+        except StopIteration:
+            frame[3].close()
+            stack.pop()
+            if stack:
+                parent = stack[-1][2]
+                for key in ("size", "files", "skipped"):
+                    parent[key] += node[key]
+                parent["truncated"] = parent["truncated"] or node["truncated"]
+                if frame[4]:
+                    parent["children"][frame[5]] = node
+            continue
+        try:
+            info = entry.stat(follow_symlinks=False)
+        except OSError:
+            continue
+        if entry.is_symlink() or _skip_stat(info):
+            node["skipped"] += 1
+            continue
+        if entry.is_dir(follow_symlinks=False):
+            stack.append(
+                [
+                    Path(entry.path),
+                    level + 1,
+                    _usage_node(),
+                    None,
+                    level < depth,
+                    entry.name,
+                ]
+            )
+        else:
+            node["size"] += info.st_size
+            node["files"] += 1
+    return top
+
+
+def _folder_summary(
+    root: Path, top_n: int, depth: int, refresh: bool, budget: float
+) -> dict[str, Any]:
+    """Top folders by size under *root*, with a short cache and a time budget."""
+    key = (str(root), top_n, depth)
+    now = _now()
+    hit = _USAGE_CACHE.get(key)
+    if not refresh and hit and now - hit[0] < _USAGE_TTL:
+        return {**hit[1], "cached": True}
+
+    tree = _scan_usage(root, depth, now + budget)
+
+    def top_rows(node: dict[str, Any]) -> list[dict[str, Any]]:
+        rows = [
+            {
+                "name": name,
+                "size_bytes": child["size"],
+                "size": _human_size(child["size"]),
+                "files": child["files"],
+            }
+            for name, child in node["children"].items()
+        ]
+        rows.sort(key=lambda row: -row["size_bytes"])
+        return rows[:top_n]
+
+    result: dict[str, Any] = {
+        "path": str(root),
+        "size_bytes": tree["size"],
+        "size": _human_size(tree["size"]),
+        "files": tree["files"],
+        "skipped": tree["skipped"],
+        "truncated": tree["truncated"],
+        "cached": False,
+        "top": [],
+    }
+    for row in top_rows(tree):
+        child = tree["children"][row["name"]]
+        row["folders"] = top_rows(child) if child["children"] else []
+        result["top"].append(row)
+    _USAGE_CACHE[key] = (now, result)
+    return result
+
+
+def _everything_exe() -> str | None:
+    """Everything's command-line tool, when it is installed (Windows-only app)."""
+    names = ("es.exe", "es") if sys.platform == "win32" else ("es.exe",)
+    for name in names:
+        found = shutil.which(name)
+        if found:
+            return found
+    return None
+
+
+def _everything_paths(exe: str, root: Path, deadline: float) -> list[Path] | None:
+    """Every file Everything knows under *root*, or None when the query failed."""
+    try:
+        done = subprocess.run(
+            [exe, "-path", str(root), "-n", "1000000"],
+            capture_output=True,
+            text=True,
+            timeout=max(1.0, deadline - _now()),
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if done.returncode != 0:
+        return None
+    paths: list[Path] = []
+    for line in done.stdout.splitlines():
+        line = line.strip()
+        if line:
+            path = Path(line)
+            paths.append(path if path.is_absolute() else root / path)
+    return paths
+
+
+def _walk_files(root: Path, deadline: float) -> Iterator[tuple[Path, int]]:
+    """Regular files under *root* as (path, size), skipping links/placeholders."""
+    for dirpath, dirnames, filenames in os.walk(root):
+        if _now() > deadline:
+            return
+        current = Path(dirpath)
+        keep = []
+        for name in dirnames:
+            path = current / name
+            try:
+                if path.is_symlink() or _skip_stat(os.lstat(path)):
+                    continue
+            except OSError:
+                continue
+            keep.append(name)
+        dirnames[:] = keep
+        for name in filenames:
+            path = current / name
+            try:
+                info = os.lstat(path)
+            except OSError:
+                continue
+            if stat.S_ISREG(info.st_mode) and not _skip_stat(info):
+                yield path, info.st_size
+
+
+def _hash_file(path: Path, limit: int | None = None) -> str | None:
+    """blake2b of a file (or its first *limit* bytes); None when unreadable."""
+    digest = hashlib.blake2b()
+    read = 0
+    try:
+        with path.open("rb") as handle:
+            while True:
+                want = _PARTIAL_HASH_BYTES
+                if limit is not None:
+                    want = min(want, limit - read)
+                    if want <= 0:
+                        break
+                chunk = handle.read(want)
+                if not chunk:
+                    break
+                digest.update(chunk)
+                read += len(chunk)
+    except OSError:
+        return None
+    return digest.hexdigest()
+
+
+def _duplicate_groups(
+    root: Path, min_size: int, max_groups: int, deadline: float
+) -> dict[str, Any]:
+    """Group identical files by size, then partial hash, then full hash."""
+    exe = _everything_exe()
+    source = "walk"
+    files: list[tuple[Path, int]] = []
+    if exe:
+        listed = _everything_paths(exe, root, deadline)
+        if listed is not None:
+            source = "everything"
+            for path in listed:
+                try:
+                    info = os.lstat(path)
+                except OSError:
+                    continue
+                if stat.S_ISREG(info.st_mode) and not _skip_stat(info):
+                    files.append((path, info.st_size))
+    if source == "walk":
+        files = list(_walk_files(root, deadline))
+
+    # Hard links to one file are one file, not copies: counting them would
+    # report space as wasted that is only stored once.
+    seen: set[tuple[int, int]] = set()
+    unique: list[tuple[Path, int]] = []
+    for path, size in files:
+        try:
+            info = os.lstat(path)
+        except OSError:
+            continue
+        if info.st_ino:
+            key = (info.st_dev, info.st_ino)
+            if key in seen:
+                continue
+            seen.add(key)
+        unique.append((path, size))
+    files = unique
+
+    by_size: dict[int, list[Path]] = {}
+    for path, size in files:
+        if size >= min_size:
+            by_size.setdefault(size, []).append(path)
+
+    groups: list[dict[str, Any]] = []
+    truncated = False
+    ranked = sorted(by_size.items(), key=lambda kv: -kv[0] * (len(kv[1]) - 1))
+    for size, paths in ranked:
+        if len(paths) < 2:
+            continue
+        if _now() > deadline:
+            truncated = True
+            break
+        by_partial: dict[str, list[Path]] = {}
+        for path in paths:
+            digest = _hash_file(path, _PARTIAL_HASH_BYTES)
+            if digest is not None:
+                by_partial.setdefault(digest, []).append(path)
+        for same_partial in by_partial.values():
+            if len(same_partial) < 2:
+                continue
+            by_full: dict[str, list[Path]] = {}
+            for path in same_partial:
+                digest = _hash_file(path)
+                if digest is not None:
+                    by_full.setdefault(digest, []).append(path)
+            for same in by_full.values():
+                if len(same) > 1:
+                    wasted = size * (len(same) - 1)
+                    groups.append(
+                        {
+                            "size_bytes": size,
+                            "size": _human_size(size),
+                            "wasted_bytes": wasted,
+                            "wasted": _human_size(wasted),
+                            "paths": sorted(str(path) for path in same),
+                        }
+                    )
+
+    groups.sort(key=lambda group: -group["wasted_bytes"])
+    total_wasted = sum(group["wasted_bytes"] for group in groups)
+    return {
+        "root": str(root),
+        "source": source,
+        "files_seen": len(files),
+        "group_count": len(groups),
+        "groups": groups[:max_groups],
+        "total_wasted_bytes": total_wasted,
+        "total_wasted": _human_size(total_wasted),
+        "truncated": truncated,
+    }
 
 
 _RUN_KEYS = [
@@ -488,6 +871,28 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
             "action": "set_startup",
             "args": {"name": hit["name"], "enabled": enable},
         }
+
+    if name == "folder_sizes":
+        raw = str(args.get("path", "") or "").strip()
+        root = Path(raw).expanduser() if raw else Path.home()
+        if not root.is_dir():
+            return f"{root} isn't a folder I can read."
+        top_n = max(1, min(int(args.get("top") or 10), 50))
+        depth = max(1, min(int(args.get("depth") or 2), 3))
+        budget = max(1.0, min(float(args.get("time_budget") or 10), 60.0))
+        return _folder_summary(
+            root.resolve(), top_n, depth, bool(args.get("refresh")), budget
+        )
+
+    if name == "find_duplicates":
+        raw = str(args.get("path", "") or "").strip()
+        root = Path(raw).expanduser() if raw else Path.home()
+        if not root.is_dir():
+            return f"{root} isn't a folder I can read."
+        min_size = max(1, int(args.get("min_size") or 1))
+        max_groups = max(1, min(int(args.get("max_groups") or 20), 100))
+        budget = max(1.0, min(float(args.get("time_budget") or 10), 60.0))
+        return _duplicate_groups(root.resolve(), min_size, max_groups, _now() + budget)
 
     return f"Unknown PC tool {name}"
 
