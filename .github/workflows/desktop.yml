@@ -456,15 +456,17 @@ jobs:
             # Derive a PEP 440 dev version aligned with autotag.yml so we
             # don't burn the X.Y.Z release-version namespace.
             # pyproject.toml no longer carries a static version (#526), so the
-            # base comes from the latest plain release tag (vX.Y.Z), matching
-            # autotag.yml. .dev/.rc/desktop-* tags are excluded.
-            LATEST_RELEASE=$(git tag --list 'v[0-9]*' --merged HEAD \
-              | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)
+            # base comes from the latest plain release tag, matching
+            # autotag.yml. Releases here are `ultron-vX.Y.Z` (older:
+            # `vX.Y.Z`); .dev/.rc/desktop-*/android-* tags are excluded.
+            LATEST_RELEASE=$(git tag --list --merged HEAD \
+              | grep -E '^(ultron-)?v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)
             if [[ -z "$LATEST_RELEASE" ]]; then
-              echo "::error::No release tag (vX.Y.Z) reachable from HEAD"
+              echo "::error::No release tag (ultron-vX.Y.Z or vX.Y.Z) reachable from HEAD"
               exit 1
             fi
-            BASE="${LATEST_RELEASE#v}"
+            BASE="${LATEST_RELEASE#ultron-}"
+            BASE="${BASE#v}"
             MAJOR=$(echo "$BASE" | cut -d. -f1)
             MINOR=$(echo "$BASE" | cut -d. -f2)
             PATCH=$(echo "$BASE" | cut -d. -f3 | sed -E 's/[^0-9].*$//')
