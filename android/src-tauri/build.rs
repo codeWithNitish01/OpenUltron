@@ -25,11 +25,12 @@ fn main() {
                     "gemmadelete",
                     "open",
                     "paste",
+                    "saveqr",
                     "vaultget",
                     "vaultset",
                 ]),
             )
-            .plugin("ultronpilot", plugin(&["state", "allow", "fly", "halt"]))
+            .plugin("ultronpilot", plugin(&["state", "allow", "fly", "halt", "learn", "replay", "lessons", "unlearn"]))
             .plugin("ultroncommand", plugin(&["run", "lookup"]))
             .plugin("ultronupdate", plugin(&["state", "get", "install"])),
     )
