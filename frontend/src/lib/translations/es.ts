@@ -413,4 +413,10 @@ export const es: Dictionary = {
     'Ultron empieza a escuchar solo después de cada respuesta, sin pulsar Espacio ni el botón del micrófono.',
   'Only start listening when you say “Ultron”. Follow-up questions within 30 seconds don’t need it again.':
     'Solo empieza a escuchar cuando dices “Ultron”. Las preguntas de seguimiento en 30 segundos no lo necesitan otra vez.',
+  'On this phone: save the QR code, then pick it from the gallery in your UPI app. Or pay to the ID.':
+    'En este teléfono: guarda el código QR y luego elígelo desde la galería en tu app de UPI. O paga al ID.',
+  'Saved to your gallery.': 'Guardado en tu galería.',
+  'Download QR': 'Descargar QR',
+  'Copy UPI ID': 'Copiar ID de UPI',
+  'Copied: {id}': 'Copiado: {id}',
 };

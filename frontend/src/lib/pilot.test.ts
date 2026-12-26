@@ -32,3 +32,8 @@ it('says what is missing', async () => {
   native.fail = true;
   expect(await fly('x', link, new AbortController().signal)).toContain('switched off');
 });
+
+it('has a second AI to ask when Google’s first one is overloaded', () => {
+  const google = pilotRoutes({ ...link, nvidia: '', google: 'AIza-fake' }, {}).map((r) => JSON.parse(r.body).model);
+  expect(google).toEqual(['gemini-3.8-flash', 'gemini-3.5-flash-lite']);
+});
