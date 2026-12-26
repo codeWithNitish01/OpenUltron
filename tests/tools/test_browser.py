@@ -5,8 +5,6 @@ from __future__ import annotations
 import base64
 from unittest.mock import MagicMock, PropertyMock, patch
 
-import pytest
-
 from ultron.core.registry import ToolRegistry
 
 # ---------------------------------------------------------------------------
@@ -1009,15 +1007,13 @@ class TestBrowserSession:
         from ultron.tools.browser import _BrowserSession
 
         session = _BrowserSession()
-        session._playwright = MagicMock()
-        session._browser = MagicMock()
-        session._page = MagicMock()
+        browser = MagicMock()
+        session._browser = browser
 
         session.close()
 
-        assert session._playwright is None
         assert session._browser is None
-        assert session._page is None
+        browser.close.assert_called_once()
 
     def test_session_close_noop_when_not_initialized(self):
         from ultron.tools.browser import _BrowserSession
@@ -1025,36 +1021,35 @@ class TestBrowserSession:
         session = _BrowserSession()
         # Should not raise
         session.close()
-        assert session._playwright is None
+        assert session._browser is None
 
-    def test_session_ensure_browser_import_error(self):
+    def test_session_page_uses_failover_browser(self):
         from ultron.tools.browser import _BrowserSession
 
         session = _BrowserSession()
+        failover = MagicMock()
+        type(failover).page = PropertyMock(return_value="page")
 
-        import builtins
+        with patch(
+            "ultron.tools.browser_backends.FailoverBrowser",
+            return_value=failover,
+        ):
+            assert session.page == "page"
 
-        original_import = builtins.__import__
+        assert session._browser is failover
 
-        def _mock_import(name, *args, **kwargs):
-            if "playwright" in name:
-                raise ImportError("No module named 'playwright'")
-            return original_import(name, *args, **kwargs)
-
-        with patch.object(builtins, "__import__", side_effect=_mock_import):
-            with pytest.raises(ImportError, match="playwright not installed"):
-                session._ensure_browser()
-
-    def test_session_page_reuses_existing(self):
+    def test_session_page_reuses_existing_failover_browser(self):
         from ultron.tools.browser import _BrowserSession
 
         session = _BrowserSession()
-        mock_page = MagicMock()
-        session._page = mock_page
+        failover = MagicMock()
+        type(failover).page = PropertyMock(return_value="page")
+        session._browser = failover
 
-        # _ensure_browser should not re-create if page exists
-        session._ensure_browser()
-        assert session._page is mock_page
+        assert session.page == "page"
+        with patch("ultron.tools.browser_backends.FailoverBrowser") as failover_class:
+            assert session.page == "page"
+            failover_class.assert_not_called()
 
 
 # ---------------------------------------------------------------------------
