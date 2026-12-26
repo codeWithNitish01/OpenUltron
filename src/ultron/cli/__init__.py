@@ -110,13 +110,14 @@ if not _DATA_BOUNDARY_BOOTSTRAP:
     from ultron.cli.connect_cmd import connect
     from ultron.cli.daemon_cmd import restart, start, status, stop
     from ultron.cli.digest_cmd import digest
-    from ultron.cli.doctor_cmd import doctor
+    from ultron.cli.doctor_cmd import diagnostics, doctor
     from ultron.cli.eval_cmd import eval_group
     from ultron.cli.feedback_cmd import feedback_group
     from ultron.cli.gateway_cmd import gateway
     from ultron.cli.gui_cmd import gui
     from ultron.cli.host_cmd import host
     from ultron.cli.init_cmd import init
+    from ultron.cli.logs_cmd import logs
     from ultron.cli.memory_cmd import memory
     from ultron.cli.mine_cmd import mine
     from ultron.cli.model import model
@@ -148,6 +149,7 @@ if not _DATA_BOUNDARY_BOOTSTRAP:
     cli.add_command(channels, "channels")
     cli.add_command(scheduler, "scheduler")
     cli.add_command(doctor, "doctor")
+    cli.add_command(diagnostics, "diagnostics")
     cli.add_command(agent, "agents")
     cli.add_command(workflow, "workflow")
     cli.add_command(skill, "skill")
@@ -166,6 +168,7 @@ if not _DATA_BOUNDARY_BOOTSTRAP:
     cli.add_command(compose, "compose")
     cli.add_command(gateway, "gateway")
     cli.add_command(gui, "gui")
+    cli.add_command(logs, "logs")
     cli.add_command(tool, "tool")
     cli.add_command(registry, "registry")
     cli.add_command(config, "config")

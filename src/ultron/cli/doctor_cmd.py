@@ -9,6 +9,8 @@ import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass
+from datetime import datetime
+from pathlib import Path
 from typing import Any, Dict, List, Optional
 from urllib.parse import urlparse
 
@@ -1106,3 +1108,54 @@ def doctor(as_json: bool, probe_remote: bool, try_out: bool, fix_yes: bool) -> N
 
     if bg_failed:
         raise click.exceptions.Exit(code=1)
+
+
+@click.command()
+@click.option(
+    "--lines",
+    default=60,
+    show_default=True,
+    type=click.IntRange(0, 5000),
+    help="How much of each log to include.",
+)
+@click.option(
+    "--checks/--no-checks",
+    default=True,
+    help="Run the doctor checks too (this is the slow part).",
+)
+@click.option(
+    "--zip",
+    "make_zip",
+    is_flag=True,
+    default=False,
+    help="Also write a zip of the log files and this report, to attach instead.",
+)
+@click.option(
+    "--out",
+    "out",
+    type=click.Path(dir_okay=False, path_type=Path),
+    default=None,
+    help="Where to put the bundle written by --zip (default: the current directory).",
+)
+def diagnostics(lines: int, checks: bool, make_zip: bool, out: Optional[Path]) -> None:
+    """Print a report to read, then paste into a bug report.
+
+    Credentials, email addresses and your home directory are removed, along with the
+    `Heard:`/`Burst:` lines that quote what the microphone picked up, so what is left
+    is the machine's state and not the room's. Read it once before pasting anyway: log
+    lines can still name files and folders you may not want public. The HUD's Copy
+    diagnostics button fetches the same report from the server without the checks.
+    """
+    from ultron.core import diagnostics as diag
+
+    results = _run_all_checks() if checks else None
+    click.echo(diag.report(lines=lines, checks=results), nl=False)
+    if not make_zip:
+        return
+    stamp = datetime.now().strftime("ultron-logs-%Y%m%d-%H%M%S.zip")
+    target = out or Path.cwd() / stamp
+    try:
+        written = diag.write_bundle(target)
+    except diag.BundleError as exc:
+        raise click.ClickException(str(exc)) from exc
+    click.echo(f"Bundle: {written} ({written.stat().st_size} bytes)", err=True)
