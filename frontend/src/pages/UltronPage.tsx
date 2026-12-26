@@ -22,6 +22,8 @@ import { UpdateSheet, useUpdate } from '../components/PhoneUpdate';
 import { LinkQr, PhoneScan } from '../components/PhoneLink';
 import { PhoneSetup, type SetupStep } from '../components/PhoneSetup';
 import { Tip } from '../components/Tip';
+import { HudModeToggles } from '../components/HudModeToggles';
+import { loadMode, lookOf, modeOfLook, saveMode, shortcutPair } from '../lib/hudModes';
 import { answer, cloudNames, errorText, forgetPcKeys, gemmaState, pcKeys, routes as phoneRoutes, saveQr, warmGemma, why } from '../lib/brain';
 import { hydrateVault } from '../lib/vault';
 import { parseCommand, runCommand } from '../lib/commands';
@@ -126,6 +128,8 @@ const MAX_UTTERANCE_MS = 20000;
 const IDLE_RECORDER_RESET_MS = 12000;
 const HISTORY_LIMIT = 12;
 const FRESH_KEY = 'ultron.freshFrom'; // history before this (unix s) isn't sent to the model
+/** localStorage, or null where it does not exist: mode memory must never break the HUD. */
+const modeStorage = () => (typeof localStorage === 'undefined' ? null : localStorage);
 const NEW_CHAT = /^\W*(ultron\W+)?(start (a )?)?(new|fresh) (conversation|chat)\W*$|^\W*(ultron\W+)?forget (this|our) (conversation|chat)\W*$/i;
 const FOLLOW_UP_MS = 30000; // wake word needed again after 30 s of quiet
 // Saying just one of these while Ultron talks stops it, with no reply.
@@ -643,7 +647,10 @@ export function UltronPage() {
 
   // Ultron's look (orb or humanoid) is saved on the server, so a voice command, this panel and the
   // Settings page agree. It is kept apart from the orb settings: switching must not restart the mic loop.
-  const [look, setLookState] = useState<Look>(onPhone() ? settings.look : 'orb');
+  // The last look is also remembered here, so the HUD opens the way it was left even before the server answers.
+  const [look, setLookState] = useState<Look>(() =>
+    onPhone() ? settings.look : lookOf(loadMode(modeStorage(), 'globe-windowed')),
+  );
   // Phone: the humanoid takes a while to load, so the orb stays until it can be seen, and it stays
   // loaded behind the orb after that. The camera view has no look of its own.
   const [headReady, setHeadReady] = useState(false);
@@ -655,6 +662,7 @@ export function UltronPage() {
   lookRef.current = shown;
   const setLook = (v: Look) => {
     setLookState(v);
+    saveMode(modeStorage(), modeOfLook(v)); // next visit opens this way
     if (onPhone()) return; // the phone's look is its own
     fetch(`${hub()}/v1/ultron/sentinel?on=${v === 'humanoid'}`, { method: 'POST', headers: authHeaders() }).catch(() => undefined);
   };
@@ -1563,6 +1571,15 @@ export function UltronPage() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const typing = (e.target as HTMLElement)?.closest('input, textarea, select, .jv-tools, .jv-toolbtn');
+      // The mode switches (P agent/chat, L orb/sentinel): bare keys, like Space and Esc,
+      // and never while a field or a sheet owns the keyboard.
+      const pair = shortcutPair(e);
+      if (pair && !typing && !showSettings && !actions && !vision && !toolsOpen) {
+        e.preventDefault();
+        if (pair === 'agent-chat') togglePilot();
+        else setLook(look === 'orb' ? 'humanoid' : 'orb');
+        return;
+      }
       if (e.code === 'Space' && !typing) {
         e.preventDefault();
         onCore();
@@ -1580,7 +1597,7 @@ export function UltronPage() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [actions, draft, navigate, onCore, showSettings, shutdown, toolsOpen]);
+  }, [actions, draft, look, navigate, onCore, pilot, showSettings, shutdown, toolsOpen, vision]);
 
   useEffect(() => () => shutdown(), [shutdown]);
   // The setup's sentences start with "Ultron": don't answer them.
@@ -1928,6 +1945,12 @@ export function UltronPage() {
             <span>{now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
             <small>{now.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })}</small>
           </div>
+          <HudModeToggles
+            agent={!!pilot}
+            windowed={look === 'humanoid'}
+            onAgent={togglePilot}
+            onWindowed={() => setLook(look === 'orb' ? 'humanoid' : 'orb')}
+          />
           <Tip text="Vision mode: show Ultron anything through your webcam" side="bottom">
             <button
               className={`jv-icon ${vision ? 'jv-icon-on' : ''}`}
@@ -2029,7 +2052,7 @@ export function UltronPage() {
               </button>
             </Tip>
             {!onPhone() && (
-              <Tip text="Pilot mode: tell Ultron what to do and it drives your mouse and keyboard. Esc twice stops it.">
+              <Tip text="Pilot mode (P): tell Ultron what to do and it drives your mouse and keyboard. Esc twice stops it.">
                 <button
                   className={`jv-vis-pill ${pilot ? 'jv-on' : ''}`}
                   onClick={togglePilot}
@@ -2420,7 +2443,7 @@ export function UltronPage() {
 
             <label>
               <span>Look</span>
-              <Tip text="How Ultron looks on screen: the orb, or the full-screen humanoid sentinel.">
+              <Tip text="How Ultron looks on screen: the orb, or the full-screen humanoid sentinel (L).">
                 <select value={look} onChange={(e) => setLook(e.target.value as Look)}>
                   <option value="orb">Orb</option>
                   <option value="humanoid">Humanoid (Sentinel hologram, full screen)</option>
@@ -2868,7 +2891,8 @@ const CSS = `
 .jv-humanoid{position:absolute;inset:0;z-index:0;pointer-events:none}
 .jv-mode-pills{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
 .jv-vis-pill{display:inline-flex;align-items:center;gap:8px;padding:9px 18px;border-radius:999px;border:1px solid var(--acc);
-  background:rgba(0,0,0,.45);color:#fff;font:600 13px/1 inherit;letter-spacing:.08em;text-transform:uppercase;cursor:pointer}
+  background:rgba(0,0,0,.45);color:#fff;font:600 13px/1 inherit;letter-spacing:.08em;text-transform:uppercase;cursor:pointer;
+  transition:background .2s ease,box-shadow .2s ease}
 .jv-vis-pill:hover,.jv-vis-pill.jv-on{background:var(--acc);box-shadow:0 0 18px var(--acc)}
 .jv-icon-on{color:#fff;background:var(--acc)}
 .jv-vision-full{background:transparent}
@@ -2893,6 +2917,11 @@ const CSS = `
 .jv-look-humanoid .jv-core-wrap{align-self:end;margin-bottom:6px}
 
 .jv-look-humanoid{background:#030102;--panel:rgba(10,2,3,.28)}
+/* The look switch reuses the page's own fade instead of a hard swap: the sentinel
+   fades in, and the orb fades back in when it returns. The canvas and the iframe
+   stay mounted, so nothing is rebuilt and the mic loop is never restarted. */
+.jv-look-humanoid .jv-humanoid{animation:jv-fade .35s ease}
+.jv-look-orb .jv-core{animation:jv-fade .35s ease}
 .jv-top{z-index:2}
 .jv-stage,.jv-bar{z-index:1}
 .jv-fold{display:flex;align-items:center;gap:10px;width:100%;min-height:28px;padding:0;border:0;background:none;color:var(--acc);cursor:pointer;font:inherit;text-align:left}
