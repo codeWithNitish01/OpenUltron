@@ -921,8 +921,7 @@ def _say_route(mode: str, why: str = "") -> None:
 def _local_too_slow(model: str) -> _NoBrain:
     """The first answer loads the model from disk: a slow PC can run out of time."""
     return _NoBrain(
-        f"My offline model ({model}) took too long to answer. Try again in a "
-        "moment."
+        f"My offline model ({model}) took too long to answer. Try again in a moment."
     )
 
 
