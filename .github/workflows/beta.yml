@@ -1,0 +1,144 @@
+name: Beta release (every 2 days)
+
+# Creates one rolling dev tag on main and dispatches the existing desktop
+# edge build, so testers can download a beta without building from source.
+# Tracking issue: #330.
+#
+# This never touches the stable channel: stable is only published from
+# explicit `desktop-v*` tags (desktop-latest / latest.json). Edge builds land
+# on the `desktop-edge` prerelease, which is exactly what the desktop workflow
+# already does for `v*` dev tags.
+
+on:
+  schedule:
+    # Every 2 days at 09:17 UTC (04:17 EST). Note that */2 on day-of-month
+    # restarts at each month boundary, so the gap around the 1st can be 1 day.
+    # Use "17 9 * * *" instead for a nightly beta.
+    - cron: "17 9 */2 * *"
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Build a beta even when main is already tagged
+        type: boolean
+        default: false
+
+permissions:
+  contents: write # push the dev tag
+  actions: write # dispatch desktop.yml
+
+concurrency:
+  group: beta-tagger
+  cancel-in-progress: false
+
+jobs:
+  tag:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Preflight - desktop edge build must be enabled
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          STATE=$(gh workflow list --all --json name,state \
+            --jq '.[] | select(.name == "Desktop Build & Release") | .state')
+          if [[ "$STATE" != "active" ]]; then
+            echo "::error::Desktop Build & Release is ${STATE:-missing}; enable it in Settings > Actions before enabling the beta schedule."
+            exit 1
+          fi
+
+      - name: Compute dev version
+        id: version
+        run: |
+          set -euo pipefail
+          # Base version is the next patch above the latest plain release tag
+          # reachable from HEAD. This repo tags releases as `ultron-vX.Y.Z`
+          # (older ones may be `vX.Y.Z`), so accept both; `.dev`/`.rc`/
+          # `desktop-*`/`android-*` tags are excluded so they cannot be
+          # mistaken for the release base.
+          LATEST_RELEASE=$(git tag --list --merged HEAD \
+            | grep -E '^(ultron-)?v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)
+          if [[ -z "$LATEST_RELEASE" ]]; then
+            echo "::error::No release tag (ultron-vX.Y.Z or vX.Y.Z) reachable from HEAD"
+            exit 1
+          fi
+          BASE="${LATEST_RELEASE#ultron-}"
+          BASE="${BASE#v}"
+          MAJOR=${BASE%%.*}
+          REST=${BASE#*.}
+          MINOR=${REST%%.*}
+          PATCH=$(echo "${REST#*.}" | sed -E 's/[^0-9].*$//')
+          NEXT_PATCH=$((PATCH + 1))
+          BUILD=$(git rev-list --count HEAD)
+          VERSION="${MAJOR}.${MINOR}.${NEXT_PATCH}.dev${BUILD}"
+          TAG="v${VERSION}"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "Computed ${TAG} (base=${BASE})"
+
+      - name: Decide whether to build
+        id: decide
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+          FORCE: ${{ inputs.force }}
+        run: |
+          set -euo pipefail
+          if git rev-parse "$TAG" >/dev/null 2>&1; then
+            EXISTING_SHA=$(git rev-parse "$TAG^{commit}")
+            HEAD_SHA=$(git rev-parse HEAD)
+            if [[ "$EXISTING_SHA" != "$HEAD_SHA" ]]; then
+              echo "::error::Tag $TAG already exists at $EXISTING_SHA but HEAD is $HEAD_SHA"
+              exit 1
+            fi
+          fi
+          HEAD_TAGS=$(git tag --points-at HEAD --list 'v[0-9]*.dev*' | tr '\n' ' ')
+          if [[ -n "$HEAD_TAGS" && "${FORCE:-false}" != "true" ]]; then
+            echo "HEAD already carries a dev tag (${HEAD_TAGS}) - nothing new to build"
+            echo "build=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "build=true" >> "$GITHUB_OUTPUT"
+
+      - name: Create and push tag
+        if: steps.decide.outputs.build == 'true'
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          if git rev-parse "$TAG" >/dev/null 2>&1; then
+            echo "Tag $TAG already exists at HEAD, reusing it"
+          else
+            git tag "$TAG"
+            git push origin "$TAG"
+            echo "Created and pushed $TAG"
+          fi
+
+      - name: Dispatch desktop edge build
+        if: steps.decide.outputs.build == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          set -euo pipefail
+          # Tag pushes made with the default GITHUB_TOKEN do not trigger other
+          # workflows (recursion prevention); workflow_dispatch is the
+          # documented exception, same as autotag.yml.
+          gh workflow run desktop.yml --ref "$TAG" -f tag="$TAG"
+
+      - name: Summary
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+          BUILD: ${{ steps.decide.outputs.build }}
+        run: |
+          {
+            echo "### Beta"
+            echo "- tag: \`${TAG}\`"
+            echo "- dispatched desktop edge build: ${BUILD}"
+            echo "- edge channel: https://github.com/${GITHUB_REPOSITORY}/releases/tag/desktop-edge"
+          } >> "$GITHUB_STEP_SUMMARY"
