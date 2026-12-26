@@ -55,6 +55,7 @@ from ultron.core.registry import (  # noqa: E402
     ToolRegistry,
     TTSRegistry,
 )
+from ultron.engine import _discovery as _engine_discovery  # noqa: E402
 
 
 def _cleanup_test_home() -> None:
@@ -130,6 +131,10 @@ def _isolated_openjarvis_home(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.fixture(autouse=True)
 def _clean_registries() -> None:
     """Ensure each test starts with empty registries and a fresh event bus."""
+    # The engine cache can hold instances built from a previous test's
+    # registry/config; drop it before clearing registries so no stale engine
+    # object survives into the next test.
+    _engine_discovery.clear_engine_cache()
     ModelRegistry.clear()
     EngineRegistry.clear()
     MemoryRegistry.clear()

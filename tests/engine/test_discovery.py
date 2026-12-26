@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from unittest import mock
 
 from ultron.core.config import UltronConfig
@@ -9,6 +10,7 @@ from ultron.core.registry import EngineRegistry
 from ultron.engine._base import InferenceEngine
 from ultron.engine._discovery import (
     _make_engine,
+    clear_engine_cache,
     discover_engines,
     discover_models,
     get_engine,
@@ -46,6 +48,27 @@ def _reg(key: str, eid: str) -> None:
     """Register a fake engine type under *key*."""
     cls = type(key.title(), (_FakeEngine,), {"engine_id": eid})
     EngineRegistry.register_value(key, cls)
+
+
+class _CountingEngine(_FakeEngine):
+    """Fake engine that counts health probes (a cached engine should see one)."""
+
+    def __init__(self, **kwargs):  # noqa: ANN003
+        super().__init__(**kwargs)
+        self.health_calls = 0
+
+    def health(self) -> bool:
+        self.health_calls += 1
+        return self._healthy
+
+
+def _factory(created: list[_CountingEngine], *, healthy: bool = True):
+    def _make(key: str, config: UltronConfig) -> _CountingEngine:  # noqa: ARG001
+        engine = _CountingEngine(healthy=healthy)
+        created.append(engine)
+        return engine
+
+    return _make
 
 
 class TestDiscoverEngines:
@@ -341,6 +364,148 @@ class TestGetEngine:
             result = get_engine(cfg, model=None)
         assert result is not None
         assert result[0] == "primary"
+
+
+class TestGetEngineCaching:
+    """#326: repeated get_engine() calls reuse a warm engine and skip the
+    per-request health round trip, while config changes and TTL expiry still
+    rebuild it."""
+
+    def test_repeated_calls_reuse_engine_and_skip_health(self) -> None:
+        _reg("cached", "cached")
+        cfg = UltronConfig()
+        cfg.engine.default = "cached"
+        created: list[_CountingEngine] = []
+
+        with mock.patch(
+            "ultron.engine._discovery._make_engine",
+            side_effect=_factory(created),
+        ):
+            first = get_engine(cfg)
+            second = get_engine(cfg)
+
+        assert first is not None and second is not None
+        assert first[1] is second[1]
+        assert len(created) == 1
+        assert created[0].health_calls == 1
+
+    def test_engine_config_change_invalidates_cache(self) -> None:
+        _reg("cached", "cached")
+        cfg = UltronConfig()
+        cfg.engine.default = "cached"
+        created: list[_CountingEngine] = []
+
+        with mock.patch(
+            "ultron.engine._discovery._make_engine",
+            side_effect=_factory(created),
+        ):
+            first = get_engine(cfg)
+            # Any engine setting that affects construction must invalidate.
+            cfg.engine.ollama.host = "http://localhost:11435"
+            second = get_engine(cfg)
+
+        assert first is not None and second is not None
+        assert first[1] is not second[1]
+        assert len(created) == 2
+        assert created[0].health_calls == 1
+        assert created[1].health_calls == 1
+
+    def test_expired_entry_is_rebuilt_and_rechecked(self, monkeypatch) -> None:
+        _reg("cached", "cached")
+        cfg = UltronConfig()
+        cfg.engine.default = "cached"
+        created: list[_CountingEngine] = []
+        monkeypatch.setattr("ultron.engine._discovery.ENGINE_CACHE_TTL_SECONDS", 0.05)
+
+        with mock.patch(
+            "ultron.engine._discovery._make_engine",
+            side_effect=_factory(created),
+        ):
+            first = get_engine(cfg)
+            time.sleep(0.08)
+            second = get_engine(cfg)
+
+        assert first is not None and second is not None
+        assert first[1] is not second[1]
+        assert len(created) == 2
+        assert created[0].health_calls == 1
+        assert created[1].health_calls == 1
+
+    def test_cached_engine_is_not_returned_for_a_model_it_cannot_serve(
+        self,
+    ) -> None:
+        class _Picky(_CountingEngine):
+            def can_serve(self, model: str) -> bool:
+                return model == "a"
+
+        _reg("picky", "picky")
+        _reg("other", "other")
+        cfg = UltronConfig()
+        cfg.engine.default = "picky"
+
+        def _make(key: str, config: UltronConfig):  # noqa: ARG001
+            if key == "picky":
+                return _Picky(healthy=True)
+            return _CountingEngine(healthy=True)
+
+        with mock.patch(
+            "ultron.engine._discovery._make_engine",
+            side_effect=_make,
+        ):
+            a = get_engine(cfg, model="a")
+            b = get_engine(cfg, model="b")
+
+        assert a is not None and a[0] == "picky"
+        assert b is not None and b[0] == "other"
+
+    def test_clear_engine_cache_forces_rebuild(self) -> None:
+        _reg("cached", "cached")
+        cfg = UltronConfig()
+        cfg.engine.default = "cached"
+        created: list[_CountingEngine] = []
+
+        with mock.patch(
+            "ultron.engine._discovery._make_engine",
+            side_effect=_factory(created),
+        ):
+            first = get_engine(cfg)
+            second = get_engine(cfg)
+            assert first[1] is second[1]
+
+            clear_engine_cache()
+            third = get_engine(cfg)
+
+        assert third is not None
+        assert third[1] is not first[1]
+        assert len(created) == 2
+
+
+class TestGetEngineFallbackCaching:
+    def test_fallback_engine_is_reused_while_default_is_down(self) -> None:
+        _reg("down", "down")
+        _reg("warm", "warm")
+        cfg = UltronConfig()
+        cfg.engine.default = "down"
+        warm: list[_CountingEngine] = []
+
+        def _make(key: str, config: UltronConfig) -> _CountingEngine:  # noqa: ARG001
+            engine = _CountingEngine(healthy=key != "down")
+            if key == "warm":
+                warm.append(engine)
+            return engine
+
+        with mock.patch(
+            "ultron.engine._discovery._make_engine",
+            side_effect=_make,
+        ):
+            first = get_engine(cfg)
+            second = get_engine(cfg)
+
+        assert first is not None and first[0] == "warm"
+        assert second is not None and second[0] == "warm"
+        assert first[1] is second[1]
+        # The failed default is retried, but the healthy fallback is not.
+        assert len(warm) == 1
 
 
 class TestMiningSidecarEngineHandoff:

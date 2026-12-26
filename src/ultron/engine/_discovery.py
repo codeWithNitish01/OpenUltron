@@ -2,7 +2,12 @@
 
 from __future__ import annotations
 
+import dataclasses
+import hashlib
+import json
 import logging
+import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Dict, List, Tuple
 
@@ -31,6 +36,81 @@ _HOST_MAP: Dict[str, str | None] = {
     # In-process: drives the Apple FM SDK directly, so there is no host.
     "afm": None,
 }
+
+# #326: get_engine() used to rebuild the engine (and its HTTP client) and
+# health-check it on every call. Build once per config fingerprint and reuse
+# for a short TTL; a miss still probes health, so an engine that dies is
+# noticed within one TTL rather than on every request.
+ENGINE_CACHE_TTL_SECONDS = 60.0
+_ENGINE_CACHE_VERSION = 1
+_ENGINE_CACHE_MAX_ENTRIES = 32
+
+# (engine_key, model, config fingerprint) -> (engine, expires_at)
+_engine_cache: Dict[Tuple[str, str, str], Tuple[InferenceEngine, float]] = {}
+_engine_cache_lock = threading.Lock()
+
+
+def _config_fingerprint(config: UltronConfig) -> str:
+    """Hash the settings that change how an engine is constructed.
+
+    Includes every per-engine setting plus the default model (LiteLLM needs
+    it at construction). Unrelated sections are excluded so unrelated config
+    edits do not needlessly evict a warm engine.
+    """
+    try:
+        payload = {
+            "version": _ENGINE_CACHE_VERSION,
+            "engine": dataclasses.asdict(config.engine),
+            "default_model": config.intelligence.default_model,
+        }
+        raw = json.dumps(payload, sort_keys=True, default=str)
+    except Exception:  # pragma: no cover - defensive: fail closed, not cached
+        logger.debug(
+            "Could not fingerprint engine config; bypassing cache", exc_info=True
+        )
+        return ""
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def _cache_lookup(
+    engine_key: str, model: str | None, fingerprint: str
+) -> InferenceEngine | None:
+    """Return a live cached engine, or ``None`` (evicting expired entries)."""
+    if not fingerprint:
+        return None
+    cache_key = (engine_key, model or "", fingerprint)
+    with _engine_cache_lock:
+        entry = _engine_cache.get(cache_key)
+        if entry is None:
+            return None
+        engine, expires_at = entry
+        if time.monotonic() < expires_at:
+            return engine
+        _engine_cache.pop(cache_key, None)
+    return None
+
+
+def _cache_store(
+    engine_key: str,
+    model: str | None,
+    fingerprint: str,
+    engine: InferenceEngine,
+) -> None:
+    if not fingerprint:
+        return
+    cache_key = (engine_key, model or "", fingerprint)
+    with _engine_cache_lock:
+        if len(_engine_cache) >= _ENGINE_CACHE_MAX_ENTRIES:
+            oldest = min(_engine_cache, key=lambda item: _engine_cache[item][1])
+            _engine_cache.pop(oldest, None)
+        _engine_cache[cache_key] = (engine, time.monotonic() + ENGINE_CACHE_TTL_SECONDS)
+
+
+def _cache_invalidate(engine_key: str, model: str | None, fingerprint: str) -> None:
+    if not fingerprint:
+        return
+    with _engine_cache_lock:
+        _engine_cache.pop((engine_key, model or "", fingerprint), None)
 
 
 def _make_engine(key: str, config: UltronConfig) -> InferenceEngine:
@@ -119,10 +199,22 @@ def _maybe_register_mining_sidecar_engine() -> None:
     EngineRegistry.register_value("vllm-pearl-mining", _cls)
 
 
-def discover_engines(config: UltronConfig) -> List[Tuple[str, InferenceEngine]]:
+def discover_engines(
+    config: UltronConfig,
+    *,
+    model: str | None = None,
+    fingerprint: str | None = None,
+    exclude_key: str | None = None,
+) -> List[Tuple[str, InferenceEngine]]:
     """Probe registered engines and return ``[(key, instance)]`` for healthy ones.
 
     Results are sorted with the config default engine first.
+
+    Pass *exclude_key* to omit the default while building fallback
+    candidates. When *fingerprint* is given, engines already in the process
+    cache are returned from there (and live ones are stored), so a caller
+    falling back after a default-engine failure does not rebuild healthy
+    engines on every request (#326).
     """
     _maybe_register_mining_sidecar_engine()
 
@@ -132,12 +224,17 @@ def discover_engines(config: UltronConfig) -> List[Tuple[str, InferenceEngine]]:
     # threads collapses that to roughly the slowest single probe. The
     # healthy.sort() below normalizes order, so completion order is
     # irrelevant and the result is identical to the serial version (#263).
-    keys = list(EngineRegistry.keys())
+    keys = [key for key in EngineRegistry.keys() if key != exclude_key]
 
     def _probe(key: str) -> Tuple[str, InferenceEngine] | None:
+        cached = _cache_lookup(key, model, fingerprint or "")
+        if cached is not None and (model is None or cached.can_serve(model)):
+            return (key, cached)
         try:
             engine = _make_engine(key, config)
-            if engine.health():
+            if engine.health() and (model is None or engine.can_serve(model)):
+                if fingerprint:
+                    _cache_store(key, model, fingerprint, engine)
                 return (key, engine)
         except Exception as exc:
             logger.debug("Engine %r failed during discovery: %s", key, exc)
@@ -192,20 +289,35 @@ def get_engine(
     engine" message (see #532). When *model* is ``None`` selection stays
     model-agnostic (unchanged behaviour).
 
+    Built engines are cached per (engine key, model, config fingerprint) for
+    ``ENGINE_CACHE_TTL_SECONDS`` so repeated requests do not rebuild the
+    engine or pay a health round trip each time. A miss (including an expired
+    entry) still probes health, so a dead engine is recovered within one TTL.
+    Call :func:`clear_engine_cache` after changing settings in a long-lived
+    process if you need the change to apply immediately.
+
     Returns ``(key, engine_instance)`` or ``None`` if no engine is available.
     """
 
     def _usable(engine: InferenceEngine) -> bool:
         return engine.health() and (model is None or engine.can_serve(model))
 
+    fingerprint = _config_fingerprint(config)
+
     if engine_key:
         if not EngineRegistry.contains(engine_key):
             logger.warning("Requested engine %r is not registered", engine_key)
             return None
+        cached = _cache_lookup(engine_key, model, fingerprint)
+        if cached is not None and (model is None or cached.can_serve(model)):
+            return engine_key, cached
+        if cached is not None:
+            _cache_invalidate(engine_key, model, fingerprint)
         try:
             engine = _make_engine(engine_key, config)
             if _usable(engine):
-                return (engine_key, engine)
+                _cache_store(engine_key, model, fingerprint, engine)
+                return engine_key, engine
         except Exception as exc:
             logger.debug("Engine %r health check failed: %s", engine_key, exc)
         logger.warning(
@@ -213,6 +325,7 @@ def get_engine(
             engine_key,
             f" for model {model!r}" if model else "",
         )
+        _cache_invalidate(engine_key, model, fingerprint)
         return None
 
     default_key = config.engine.default
@@ -220,19 +333,30 @@ def get_engine(
     if default_key and EngineRegistry.contains(default_key):
         default_cls = EngineRegistry.get(default_key)
         default_is_cloud = bool(getattr(default_cls, "is_cloud", False))
+        cached = _cache_lookup(default_key, model, fingerprint)
+        if cached is not None and (model is None or cached.can_serve(model)):
+            default_is_cloud = bool(getattr(cached, "is_cloud", default_is_cloud))
+            return default_key, cached
+        if cached is not None:
+            _cache_invalidate(default_key, model, fingerprint)
         try:
             engine = _make_engine(default_key, config)
             default_is_cloud = bool(getattr(engine, "is_cloud", default_is_cloud))
             if _usable(engine):
-                return (default_key, engine)
+                _cache_store(default_key, model, fingerprint, engine)
+                return default_key, engine
         except Exception as exc:
             logger.debug("Engine %r health check failed: %s", default_key, exc)
+        _cache_invalidate(default_key, model, fingerprint)
 
-    candidates = [
-        (key, engine)
-        for key, engine in discover_engines(config)
-        if key != default_key and (model is None or engine.can_serve(model))
-    ]
+    candidates = list(
+        discover_engines(
+            config,
+            model=model,
+            fingerprint=fingerprint,
+            exclude_key=default_key,
+        )
+    )
     if not candidates:
         return None
 
@@ -259,7 +383,30 @@ def get_engine(
         chosen[0],
         boundary,
     )
+    _cache_store(chosen[0], model, fingerprint, chosen[1])
     return chosen
 
 
-__all__ = ["discover_engines", "discover_models", "get_engine"]
+def clear_engine_cache() -> None:
+    """Drop all cached engines.
+
+    Call after changing model/host settings in a long-lived process; normally
+    the config fingerprint is enough to force a rebuild.
+    """
+    with _engine_cache_lock:
+        _engine_cache.clear()
+
+
+def engine_cache_size() -> int:
+    """Number of cached engine entries (useful for tests/diagnostics)."""
+    with _engine_cache_lock:
+        return len(_engine_cache)
+
+
+__all__ = [
+    "discover_engines",
+    "discover_models",
+    "get_engine",
+    "clear_engine_cache",
+    "engine_cache_size",
+]
