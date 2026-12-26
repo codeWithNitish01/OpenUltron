@@ -1255,6 +1255,26 @@ class ProactiveConfig:
 
 
 @dataclass(slots=True)
+class SessionCopilotConfig:
+    """Console session copilot: watch a window and propose next actions.
+
+    Persisted under ``[session_copilot]`` so a chosen target survives
+    restarts (``ultron config set session_copilot.target_title RustDesk``).
+    """
+
+    target_title: str = ""
+    target_process: str = ""
+    interval_minutes: int = 60
+    # Command used to list a kanban board when the copilot is idle
+    # (empty = use ``kanban list`` if the kanban CLI is on PATH).
+    kanban_command: str = ""
+    # MCP servers JSON (inline or a file path), same shape as tools.mcp.servers.
+    mcp_servers: str = ""
+    propose_only: bool = True
+    screenshot: bool = False
+
+
+@dataclass(slots=True)
 class TelegramChannelConfig:
     """Per-channel config for Telegram."""
 
@@ -1809,6 +1829,7 @@ class UltronConfig:
     skills: SkillsConfig = field(default_factory=SkillsConfig)
     digest: DigestConfig = field(default_factory=DigestConfig)
     proactive: ProactiveConfig = field(default_factory=ProactiveConfig)
+    session_copilot: SessionCopilotConfig = field(default_factory=SessionCopilotConfig)
     mining: Optional["MiningConfig"] = None
 
     @property
@@ -2135,6 +2156,7 @@ def load_config(path: Optional[Path] = None) -> UltronConfig:
             "agent_manager",
             "digest",
             "proactive",
+            "session_copilot",
             "memory_files",
             "system_prompt",
             "compression",
