@@ -2,6 +2,11 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+  <!-- Without these, macOS gives the web view no microphone or camera at all. -->
+  <key>NSMicrophoneUsageDescription</key>
+  <string>Ultron listens to what you say so it can answer. Speech is turned into text on this Mac.</string>
+  <key>NSCameraUsageDescription</key>
+  <string>Vision mode shows Ultron what is in front of your camera when you ask about it.</string>
   <key>NSAppTransportSecurity</key>
   <dict>
     <!-- The desktop API URL is user-configurable, so it cannot be represented
