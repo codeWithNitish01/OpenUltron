@@ -80,8 +80,8 @@ if command -v sccache >/dev/null 2>&1; then
   if [ -z "$stats" ]; then
     warn "sccache is installed but --show-stats returned nothing (server not started yet)"
   else
-    errors=$(printf '%s\n' "$stats" | awk -F: '/^Cache errors/ {gsub(/ /, "", $2); print $2; exit}')
-    read_errors=$(printf '%s\n' "$stats" | awk -F: '/^Cache read errors/ {gsub(/ /, "", $2); print $2; exit}')
+    errors=$(printf '%s\n' "$stats" | awk '/^Cache errors/ {print $NF; exit}')
+    read_errors=$(printf '%s\n' "$stats" | awk '/^Cache read errors/ {print $NF; exit}')
     if [ "${errors:-0}" != "0" ] || [ "${read_errors:-0}" != "0" ]; then
       fail "sccache reports errors (Cache errors=${errors:-?}, Cache read errors=${read_errors:-?}): run 'sccache --show-stats' and clear SCCACHE_DIR if needed"
     else
@@ -94,13 +94,23 @@ fi
 printf '  RUSTC_WRAPPER=%s\n' "${RUSTC_WRAPPER:-<unset>}"
 
 echo "== cache key inputs =="
-for lock in uv.lock frontend/package-lock.json frontend/src-tauri/Cargo.lock; do
-  if [ -s "$lock" ]; then
-    if command -v sha256sum >/dev/null 2>&1; then
-      printf '  %s  %s\n' "$(sha256sum "$lock" | cut -c1-12)" "$lock"
+hash_cmd=""
+if command -v sha256sum >/dev/null 2>&1; then
+  hash_cmd="sha256sum"
+elif command -v shasum >/dev/null 2>&1; then
+  hash_cmd="shasum -a 256"
+fi
+if [ -z "$hash_cmd" ]; then
+  printf '  note  no sha256sum or shasum on PATH; skipping hashes
+'
+else
+  for lock in uv.lock frontend/package-lock.json frontend/src-tauri/Cargo.lock; do
+    if [ -s "$lock" ]; then
+      printf '  %s  %s
+' "$($hash_cmd "$lock" | cut -c1-12)" "$lock"
     fi
-  fi
-done
+  done
+fi
 
 echo
 if [ "$FAILED" -gt 0 ]; then
