@@ -482,6 +482,12 @@ See [CONTRIBUTING.md](CONTRIBUTING.md). Most wanted: **testing the Android app o
 
 ---
 
+## Also from this maker
+
+**[HookDNA](https://github.com/codeWithNitish01/HookDNA)**: finds out which hooks work on your Shorts, Reels or TikTok channel, then plans your next week of videos around them. Free, open source and runs on your own computer. [Try it in your browser](https://codewithnitish01.github.io/HookDNA/?demo).
+
+---
+
 ## Support Ultron
 
 Ultron is free and always will be. If it saves you time, a ⭐ on GitHub helps others find it, and a cup of coffee (or chai, tea, café…) keeps its one human building it.
