@@ -1,5 +1,7 @@
 # Open Ultron for Android
 
+**New here? Start with the [Android setup guide](../docs/getting-started/android.md).**
+
 The Ultron HUD on your phone. It runs in two modes and switches by itself:
 
 - **Linked to your PC**: when the PC answers over Tailscale, the phone uses the PC's
@@ -30,10 +32,10 @@ OmniRoute runs on a PC: link the phone to use it.
 
 1. Install [Tailscale](https://tailscale.com/download) on the PC and the phone, and sign
    in to the same account on both.
-2. On the PC, in a terminal: `tailscale serve --bg 8001` (8001 is Ultron's API port;
-   use yours). Only devices on your tailnet can reach it.
-3. In the Ultron HUD on the PC: Settings > Phone > **Pair my phone**. It shows a QR code.
-4. On the phone, open Ultron: Settings > Your PC > Linked to my PC > **Scan the QR code**, and say yes to linking.
+2. In the Ultron HUD on the PC: Settings > Phone > **Pair my phone**. It shows a QR code and points
+   Tailscale at Ultron's port, whichever it is. Ultron does that again at each start if the port
+   changed. Only devices on your tailnet can reach it.
+3. On the phone, open Ultron: Settings > Your PC > Linked to my PC > **Scan the QR code**, and say yes to linking.
    (Or type in the PC address and pairing key shown under the code.)
 
 Tap the core to talk. **Unpair all phones** on the PC locks every phone out at once.

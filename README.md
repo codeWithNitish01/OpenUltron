@@ -8,6 +8,8 @@
 
 > 🎉 **New: Ultron is on your phone.** Ultron for Android 1.0.7 is out as a test version. **[Download the APK and see what's new](https://github.com/codeWithNitish01/OpenUltron/releases/tag/android-v1.0.7-test)**
 
+### 📖 Setup guides: [💻 PC guide](docs/getting-started/voice-assistant.md) · [📱 Android guide](docs/getting-started/android.md)
+
 | 💻 **On your PC** | 📱 **On your phone** |
 | :---: | :---: |
 | <img src="assets/pilot-demo.gif" alt="Pilot on Windows: an AI cursor clicks Calculator's buttons by itself and gets 42, then 56" width="400"> | <img src="assets/android-pilot.webp" alt="Pilot on Android, two real runs on a demo page: it scrolls and likes two posts, and it writes a comment and asks before posting it" width="330"> |
@@ -35,6 +37,8 @@
 | 2. Clone the repo and [install it](#on-your-pc-windows) | 2. Open it and allow the install |
 | 3. Double-click **`Start Ultron.cmd`** | 3. Pick how it thinks: your PC, a free AI key, or Google Gemma on the phone itself |
 | 4. Say **"Ultron, what's the weather?"** | 4. Tap the orb and ask **"What's the weather in Pune?"** |
+
+📖 **Step by step, with help for common problems: [PC guide](docs/getting-started/voice-assistant.md) · [Android guide](docs/getting-started/android.md)**
 
 You can use either one alone. If you have both, [link them](#pc-and-phone-together) with a QR code.
 
@@ -120,7 +124,7 @@ You can use either one alone. If you have both, [link them](#pc-and-phone-togeth
 
 Scan a QR code once, and the phone uses your PC's AI, its tools and its voice, with one shared chat history. Ask about your calendar from the kitchen, and the PC looks it up. When the PC is off, the phone carries on by itself and adds its chats to the history later.
 
-The link runs over [Tailscale](https://tailscale.com), so only your own devices can reach your PC. [How to link them](android/README.md#link-your-pc-once).
+The link runs over [Tailscale](https://tailscale.com), so only your own devices can reach your PC. [How to link them](docs/getting-started/android.md#5-link-your-pc).
 
 ---
 
@@ -168,7 +172,7 @@ Pilot looks at up to 8 screens per request. For a long job it stops and asks; sa
 3. Tap the orb and talk, or type. The camera button is on the left.
 4. For Pilot, tap the crosshair and allow **Ultron Pilot** in Android's Accessibility settings. It switches itself off after 5 quiet minutes and when the phone locks.
 
-The timers, alarms, flashlight and volume work before you add any key. More in [android/README.md](android/README.md).
+The timers, alarms, flashlight and volume work before you add any key. Everything else, from Pilot to linking your PC, is in the **[Android setup guide](docs/getting-started/android.md)**.
 
 ---
 
@@ -490,6 +494,12 @@ See [CONTRIBUTING.md](CONTRIBUTING.md). Most wanted: **testing the Android app o
 [![Star History](https://api.star-history.com/svg?repos=codeWithNitish01/OpenUltron&type=Date)](https://star-history.com/#codeWithNitish01/OpenUltron&Date)
 
 </div>
+
+---
+
+## Also from this maker
+
+**[HookDNA](https://github.com/codeWithNitish01/HookDNA)**: finds out which hooks work on your Shorts, Reels or TikTok channel, then plans your next week of videos around them. Free, open source and runs on your own computer. [Try it in your browser](https://codewithnitish01.github.io/HookDNA/?demo).
 
 ---
 

@@ -1029,8 +1029,15 @@ def _why_no_brain(exc: Exception, headers: dict[str, str]) -> str:
             f"OmniRoute, which connects me to an AI, {problem}. To pick an AI with a "
             "free key instead, close me and run Start Ultron.cmd --setup."
         )
+    why = ""
+    if status:
+        why = f" It answered with error {status}."
+    elif isinstance(exc, _UNREACHABLE):
+        why = " Check your internet connection."
+    elif isinstance(exc, httpx.TimeoutException):
+        why = " It took too long to answer."
     return (
-        f"I can't reach my AI brain ({who}) right now. Details are in "
+        f"I can't reach my AI brain ({who}) right now.{why} Details are in "
         "desktop-services.log."
     )
 
@@ -3236,15 +3243,11 @@ def _local_only(request: Request) -> None:
 
 def _tailnet_address() -> str | None:
     """https://<this PC>.<tailnet>.ts.net when Tailscale is running, else None."""
-    import shutil
-    import subprocess
+    from ultron import phone_link
 
-    exe = shutil.which("tailscale") or r"C:\Program Files\Tailscale\tailscale.exe"
     try:
-        out = subprocess.run(
-            [exe, "status", "--json"], capture_output=True, text=True, timeout=5
-        )
-        name = json.loads(out.stdout)["Self"]["DNSName"].rstrip(".")
+        status = json.loads(phone_link.tailscale("status", "--json"))
+        name = status["Self"]["DNSName"].rstrip(".")
         return f"https://{name}" if name else None
     except Exception:
         return None
@@ -3265,7 +3268,10 @@ def ultron_phone_pair(request: Request) -> dict[str, Any]:
     _local_only(request)
     from ultron import phone_link
 
-    return {"paired": True, "key": phone_link.pair(), "address": _tailnet_address()}
+    key, address = phone_link.pair(), _tailnet_address()
+    port = request.scope["server"][1]  # the one Ultron really runs on
+    link = phone_link.serve(port) if address else {"state": "manual"}
+    return {"paired": True, "key": key, "address": address, "port": port, "link": link}
 
 
 @ultron_router.get("/v1/ultron/phone/keys")
