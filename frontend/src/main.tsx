@@ -1,5 +1,6 @@
 // Must stay the first import: fills in crypto.randomUUID before any module uses it.
 import './lib/polyfills';
+import './i18n';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter } from 'react-router';
@@ -9,10 +10,7 @@ import { UltronPage } from './pages/UltronPage';
 import { initApiBase } from './lib/api';
 import { onPhone } from './lib/phone';
 import { initAnalytics } from './lib/analytics';
-import { installConsoleCapture } from './lib/errorReport';
 import './index.css';
-
-installConsoleCapture();
 
 function applyTheme() {
   try {
