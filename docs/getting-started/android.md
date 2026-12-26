@@ -1,8 +1,3 @@
----
-title: Android setup guide
-description: Install Ultron on your phone, connect a free AI, switch on Pilot and link your PC
----
-
 # Android setup guide
 
 Everything you need to run Ultron on your phone. You don't need a PC, and there is a free way to do all of it.
@@ -10,6 +5,8 @@ Everything you need to run Ultron on your phone. You don't need a PC, and there 
 ![Ultron on Android: the humanoid, the camera reading a menu, the orb, the AI keys page and linking a PC](https://raw.githubusercontent.com/codeWithNitish01/OpenUltron/main/assets/android-screens.webp)
 
 **Set up:** [1. Install](#1-install-the-app) · [2. Choose an AI](#2-choose-how-ultron-thinks) · [3. First words](#3-say-something) · [4. Pilot](#4-switch-on-pilot) · [5. Link your PC](#5-link-your-pc)
+
+**Phone settings:** [Samsung, Xiaomi, OnePlus and others](#settings-for-your-phone-brand) · [Permissions](#permissions-ultron-asks-for)
 
 **Use it:** [Commands](#what-you-can-say) · [Camera](#use-the-camera) · [Routines](#make-a-routine) · [Teach a task](#teach-ultron-a-task) · [Voice and look](#change-the-voice-and-look)
 
@@ -19,7 +16,7 @@ Setting up a computer instead? See the [PC setup guide](voice-assistant.md).
 
 ## What you need
 
-- A phone with Android 7 or newer. Pilot needs Android 11 or newer.
+- A phone with Android 7 or newer, or Android 11 or newer for Pilot.
 - About 5 minutes for the app and a free AI key.
 - Internet, unless you choose the AI that runs on the phone.
 
@@ -33,6 +30,19 @@ Ultron for Android is a test version and isn't in the Play Store yet.
 4. Open **Ultron**.
 
 Download Ultron only from that page.
+
+**Samsung blocks the install?** Newer Galaxy phones have a protection called Auto Blocker. Open **Settings > Security and privacy > Auto Blocker**, switch it off, install Ultron, then switch it on again.
+
+### Permissions Ultron asks for
+
+| Permission | What it's for | When |
+|---|---|---|
+| Install unknown apps (for your browser) | Installing the file you downloaded | Once, in step 1 |
+| Microphone | Talking to Ultron | The first time you tap the orb |
+| Camera | Asking about what you see, and scanning your PC's code | The first time you open the camera |
+| Accessibility: **Ultron Pilot** | Reading the screen and tapping in other apps | Only if you want Pilot |
+
+To change them later, open your phone's **Settings > Apps > Ultron > Permissions**.
 
 ## 2. Choose how Ultron thinks
 
@@ -84,16 +94,59 @@ To start with your voice instead of a tap, switch on **Settings > Voice and lang
 
 ## 4. Switch on Pilot
 
-Pilot taps, types and scrolls in other apps for you. It's optional.
+Pilot taps, types and scrolls in other apps for you. It's optional, and it needs Android 11 or newer.
 
-1. Tap the crosshair, then **Open Android settings**.
-2. Open **Ultron Pilot** and switch it on. On some phones it's under "Installed apps" or "Downloaded apps".
-3. Go back to Ultron, tap the crosshair again and then **Start Pilot**.
-4. Say "Open Clock and set an alarm for 7."
+Android protects this setting, so on most phones you allow it in three parts. You only do this once.
 
-**Is the switch grey, or does Android say "Restricted setting"?** Open your phone's Settings > Apps > Ultron, tap the three dots at the top right and choose **Allow restricted settings**. Then try step 2 again.
+**Part 1: try the switch**
 
-Good to know:
+1. In Ultron, tap the crosshair, then **Open Android settings**.
+2. Tap **Installed apps** or **Downloaded apps**, then **Ultron Pilot**.
+3. Turn the switch on and tap **Allow**.
+
+If it's on now, go straight to part 3. If Android says "Restricted setting", or the switch is grey, tap **OK** and do part 2. Try the switch first: Android shows the option in part 2 only after that.
+
+**Part 2: allow restricted settings**
+
+1. Open your phone's **Settings > Apps > Ultron**. Or hold your finger on the Ultron icon and tap **App info**.
+2. Tap the three dots at the top right, then **Allow restricted settings**. No three dots? Scroll to the bottom of the page and look there.
+3. Confirm with your PIN or fingerprint.
+4. Do part 1 again. The switch works now.
+
+**Part 3: start it**
+
+1. Go back to Ultron, tap the crosshair and then **Start Pilot**.
+2. Say "Open Clock and set an alarm for 7."
+
+### Settings for your phone brand
+
+The menus have different names on each brand, and they can change with an update. Can't find one? Type "accessibility" in the search box at the top of your phone's Settings.
+
+| Phone | Where to switch on Ultron Pilot | Where to allow restricted settings |
+|---|---|---|
+| **Samsung** | Settings > Accessibility > Installed apps | Settings > Apps > Ultron. Newer phones: at the bottom of the page. Older ones: three dots |
+| **Google Pixel, Motorola** | Settings > Accessibility > Downloaded apps | Settings > Apps > See all apps > Ultron > three dots |
+| **Xiaomi, Redmi, POCO** | Settings > Additional settings > Accessibility > Downloaded apps | Settings > Apps > Manage apps > Ultron > three dots |
+| **OnePlus** | Settings > Accessibility > Installed services or Downloaded apps | Settings > Apps > App info > Ultron > three dots |
+| **Oppo, Realme** | Settings > Accessibility > Installed apps or Downloaded apps | Settings > Apps > App management > Ultron > three dots, or at the bottom |
+| **Vivo, iQOO** | Settings > Shortcuts & accessibility > Accessibility | Settings > Apps > Ultron > three dots |
+| **Honor** | Settings > Accessibility features > Accessibility > Downloaded services | Settings > Apps > Ultron > three dots |
+
+Some OnePlus phones with OxygenOS 15 don't show "Allow restricted settings" at all. Pilot may not work there. Everything else in Ultron does.
+
+**Xiaomi says "An overlapping app is blocking access"?** Switch from gestures to buttons for a moment, under **Settings > Display > Full screen display**. Turn the Pilot switch on, then change it back.
+
+**The switch turns itself off again?** Your phone may be closing Ultron to save battery. Change this setting for Ultron:
+
+| Phone | Battery setting |
+|---|---|
+| **Samsung** | Settings > Apps > Ultron > Battery > **Unrestricted** |
+| **Xiaomi, Redmi, POCO** | Settings > Apps > Manage apps > Ultron > Battery saver > **No restrictions**. In the Security app, also switch on **Autostart** for Ultron |
+| **Oppo, Realme** | Settings > Battery > App battery management > Ultron > **Allow background activity** |
+| **Vivo, iQOO** | Hold the Ultron icon > App info > Battery usage > **Unrestricted** |
+| **Other phones** | Settings > Apps > Ultron > Battery > **Unrestricted** or **Don't optimize** |
+
+### Good to know about Pilot
 
 - Pilot asks before it sends, buys, deletes or installs something.
 - It never types passwords and stays out of banking and payment apps.
@@ -196,13 +249,16 @@ Ultron never learns passwords, codes or card numbers.
 
 | Problem | Try this |
 |---|---|
+| Samsung blocks the install | Switch off Auto Blocker for a moment: see [step 1](#1-install-the-app). |
+| Android says the developer isn't verified | Google is starting this check country by country. Android has its own way to allow such apps, in Developer options, with a one-day wait: see [Google's page](https://developer.android.com/developer-verification). |
 | "App not installed" | Check that you have the `arm64` file and enough free space. Some old phones can't run it. |
 | Ultron doesn't hear you | Phone Settings > Apps > Ultron > Permissions: allow the microphone. |
 | Your key isn't accepted | Create a new key and copy all of it. |
 | The AI is busy, or you reached its limit | Wait a moment, or add a second free key. |
 | Gemma is slow or closes | Your phone may have too little memory. Use a free AI key instead. |
-| Pilot's switch is grey | Allow restricted settings: see [step 4](#4-switch-on-pilot). |
-| Pilot switched itself off | It does that after 5 quiet minutes and when the phone locks. Tap the crosshair again. |
+| Pilot's switch is grey, or "Restricted setting" | Do part 2 of [step 4](#4-switch-on-pilot). |
+| You can't find Ultron Pilot in the settings | See [your phone brand](#settings-for-your-phone-brand). |
+| Pilot switched itself off | It does that after 5 quiet minutes and when the phone locks. Tap the crosshair again. If the Android switch is off too, see the battery settings for [your phone brand](#settings-for-your-phone-brand). |
 | "Your PC isn't answering" | Check that the PC is on, Ultron is running, and Tailscale is connected on both. Then check the port in [step 5](#5-link-your-pc). |
 | Something else | In Ultron: **Settings > About and help > Report a problem**. It opens a public GitHub page, so leave your keys out. |
 
