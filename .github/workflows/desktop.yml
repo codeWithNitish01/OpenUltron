@@ -402,6 +402,28 @@ jobs:
         working-directory: frontend
         run: npm ci
 
+      - name: Resolve Ollama release tag
+        id: ollama-release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(gh api repos/ollama/ollama/releases/latest --jq .tag_name)
+          if [ -z "$tag" ]; then
+            echo "::error::Could not resolve the latest Ollama release tag"
+            exit 1
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "Using Ollama $tag"
+
+      - name: Cache Ollama sidecar
+        uses: actions/cache@v6
+        with:
+          path: frontend/src-tauri/binaries/ollama-*
+          key: ollama-${{ matrix.platform }}-${{ steps.ollama-release.outputs.tag }}-${{ hashFiles('frontend/src-tauri/scripts/download-ollama.sh') }}
+          restore-keys: |
+            ollama-${{ matrix.platform }}-${{ steps.ollama-release.outputs.tag }}-
+
       - name: Download Ollama sidecar
         shell: bash
         env:

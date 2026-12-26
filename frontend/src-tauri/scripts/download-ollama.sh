@@ -124,7 +124,20 @@ case "$ARCHIVE_TYPE" in
         fi
         ;;
     zip)
-        unzip -q "$ARCHIVE_FILE" -d "$OLLAMA_TMP_DIR"
+        if command -v unzip >/dev/null 2>&1; then
+            unzip -q "$ARCHIVE_FILE" -d "$OLLAMA_TMP_DIR"
+        elif command -v python3 >/dev/null 2>&1 || command -v python >/dev/null 2>&1; then
+            # Git Bash on Windows ships without unzip; Python is always present there.
+            PYTHON_BIN="$(command -v python3 || command -v python)"
+            "$PYTHON_BIN" -m zipfile -e "$ARCHIVE_FILE" "$OLLAMA_TMP_DIR"
+        elif command -v powershell.exe >/dev/null 2>&1 && command -v cygpath >/dev/null 2>&1; then
+            WIN_ARCHIVE="$(cygpath -w "$ARCHIVE_FILE")"
+            WIN_TMP="$(cygpath -w "$OLLAMA_TMP_DIR")"
+            powershell.exe -NoProfile -Command "Expand-Archive -LiteralPath '$WIN_ARCHIVE' -DestinationPath '$WIN_TMP' -Force"
+        else
+            echo "No zip extractor found: install unzip or python" >&2
+            exit 1
+        fi
         ;;
 esac
 
