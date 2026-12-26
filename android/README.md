@@ -123,8 +123,8 @@ Settings > **Voice and language** > **"Hey Ultron"**.
 - **Always visible**: a notification with **Turn off** shows the whole time; if you block it, Ultron stops
   listening. Android 12 or newer also shows its microphone dot.
 - **Opens by itself** only if you allow "Display over other apps". Without it you get a notification to tap.
-- **Locked phone**: the screen lights up and asks you to unlock. Ultron opens and listens after that.
-- It lets go of the microphone during calls, while another app records, and while Ultron listens or talks.
+- **Locked phone**: the screen lights up and asks you to unlock, or shows that notification. Ultron opens and listens after that.
+- It lets go of the microphone during calls, while another app records, and while Ultron listens, talks or does a task.
   After two silences in a row, Ultron stops listening and waits for its name again.
 - After the phone restarts, open Ultron once: Android doesn't let an app use the microphone before that.
 - Some phones (Xiaomi, Oppo, Vivo and others) stop apps in the background: Settings says what to allow.
