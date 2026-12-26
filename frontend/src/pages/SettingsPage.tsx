@@ -20,7 +20,7 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import { useAppStore, type ThemeMode } from '../lib/store';
-import { setUiLang, SUPPORTED_LANGS, LANG_NAMES } from '../i18n';
+import { setUiLang, SUPPORTED_LANGS, langName } from '../i18n';
 import { authHeaders } from '../lib/api';
 import { deviceTimeZone, listTimeZones, resolveTimeZone, utcOffsetLabel } from '../lib/timezone';
 import {
@@ -570,7 +570,7 @@ export function SettingsPage() {
                 }}
               >
                 {SUPPORTED_LANGS.map((lang) => (
-                  <option key={lang} value={lang}>{LANG_NAMES[lang]}</option>
+                  <option key={lang} value={lang}>{langName(lang)}</option>
                 ))}
               </select>
             </SettingRow>
