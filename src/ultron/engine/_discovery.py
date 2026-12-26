@@ -3,12 +3,18 @@
 from __future__ import annotations
 
 import logging
+import re
 from concurrent.futures import ThreadPoolExecutor
-from typing import Any, Dict, List, Tuple
+from threading import local
+from time import monotonic
+from typing import Any, Dict, List, NamedTuple, Tuple
+from weakref import ReferenceType, ref
 
 from ultron.core.config import UltronConfig
 from ultron.core.registry import EngineRegistry
 from ultron.engine._base import InferenceEngine
+from ultron.engine._openai_compat import _OpenAICompatibleEngine
+from ultron.engine.ollama import OllamaEngine
 
 logger = logging.getLogger(__name__)
 
@@ -31,6 +37,36 @@ _HOST_MAP: Dict[str, str | None] = {
     # In-process: drives the Apple FM SDK directly, so there is no host.
     "afm": None,
 }
+
+
+# A client belongs to its caller (which may close it), never to the cache.
+# Keep only the last successful loopback check on this thread.
+_HEALTH_TTL = 2.0
+_probes = local()
+
+
+class _HealthyProbe(NamedTuple):
+    owner: ReferenceType[UltronConfig]
+    key: tuple[object, ...]
+    expires: float
+
+
+def _local_endpoint(engine: InferenceEngine) -> str | None:
+    if type(engine) is OllamaEngine:
+        host = engine._host
+    elif (
+        isinstance(engine, _OpenAICompatibleEngine)
+        and _HOST_MAP.get(engine.engine_id)
+        and type(engine).health is _OpenAICompatibleEngine.health
+        and not engine.is_cloud
+        and not engine._headers
+    ):
+        host = engine._host
+    else:
+        return None
+    if re.fullmatch(r"https?://(?:localhost|127\.0\.0\.1|\[::1\])(?::[0-9]+)?", host):
+        return host
+    return None
 
 
 def _make_engine(key: str, config: UltronConfig) -> InferenceEngine:
@@ -98,8 +134,6 @@ def _maybe_register_mining_sidecar_engine() -> None:
     if not endpoint or not model:
         return  # data-driven gate: no vllm_endpoint → don't register
 
-    from ultron.engine._openai_compat import _OpenAICompatibleEngine
-
     # Strip a trailing "/v1" path segment so _default_host is the bare
     # base URL and _api_prefix="/v1" combines correctly in request paths.
     api_prefix = "/v1"
@@ -124,6 +158,8 @@ def discover_engines(config: UltronConfig) -> List[Tuple[str, InferenceEngine]]:
 
     Results are sorted with the config default engine first.
     """
+    # An explicit scan supersedes any earlier health observation.
+    _probes.last = None
     _maybe_register_mining_sidecar_engine()
 
     # Probe engines concurrently: each health() does a blocking network
@@ -192,11 +228,44 @@ def get_engine(
     engine" message (see #532). When *model* is ``None`` selection stays
     model-agnostic (unchanged behaviour).
 
+    Each caller owns a fresh engine. Consecutive lookups on the same thread
+    can reuse a successful unauthenticated loopback health check for up to
+    two seconds. Model support is checked on every lookup.
+
     Returns ``(key, engine_instance)`` or ``None`` if no engine is available.
     """
 
+    # Drop the previous success even if construction or model selection fails.
+    previous: _HealthyProbe | None = getattr(_probes, "last", None)
+    _probes.last = None
+
     def _usable(engine: InferenceEngine) -> bool:
-        return engine.health() and (model is None or engine.can_serve(model))
+        host = _local_endpoint(engine)
+        if host is None:
+            return engine.health() and (model is None or engine.can_serve(model))
+
+        key = (
+            engine_key or config.engine.default,
+            type(engine),
+            host,
+            model,
+            config.intelligence.default_model,
+        )
+        if (
+            previous is not None
+            and previous.owner() is config
+            and previous.key == key
+            and monotonic() < previous.expires
+        ):
+            probe = previous
+        elif engine.health():
+            probe = _HealthyProbe(ref(config), key, monotonic() + _HEALTH_TTL)
+        else:
+            return False
+        if model is not None and not engine.can_serve(model):
+            return False
+        _probes.last = probe
+        return True
 
     if engine_key:
         if not EngineRegistry.contains(engine_key):
