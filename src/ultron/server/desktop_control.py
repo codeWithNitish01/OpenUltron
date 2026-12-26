@@ -285,8 +285,9 @@ if not _MAC:
 # threads. By default COM ties the client to the thread that made it, and the server
 # crashed when that thread closed COM while another was reading (issue #304). comtypes
 # reads this flag: every thread shares one apartment, held open while Ultron runs.
-sys.coinit_flags = 0  # COINIT_MULTITHREADED
-ctypes.windll.ole32.CoIncrementMTAUsage(ctypes.byref(ctypes.c_void_p()))
+if not _MAC:  # COM is Windows only
+    sys.coinit_flags = 0  # COINIT_MULTITHREADED
+    ctypes.windll.ole32.CoIncrementMTAUsage(ctypes.byref(ctypes.c_void_p()))
 
 
 # -- real input --------------------------------------------------------------------
