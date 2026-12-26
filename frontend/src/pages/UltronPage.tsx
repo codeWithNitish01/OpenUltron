@@ -7,8 +7,9 @@ import { cameraCommand, checkLink, fetchHistory, hub, isSynced, listenOnce, load
 import { drawSphere, fire, makeMesh } from '../lib/neuralSphere';
 import { isHindi, replyIn } from '../lib/language';
 import { isBargeIn, isPastEcho, shouldBargeIn, STOP_WORDS } from '../lib/echo';
+import { classifyRecognitionError, shouldFallbackOnEmptyEnd, shouldShowTranscriptLine } from '../lib/hudMic';
 import { afterReply, backoff, BANNER, isDown, type Refusal } from '../lib/refusal';
-import { checkNoAudio, checkOwnerPcm, ignoredNote, isIgnoredNote, isOwnerBlob, type Verdict } from '../lib/voiceCheck';
+import { checkNoAudio, checkOwnerPcm, ignoredNote, isOwnerBlob, type Verdict } from '../lib/voiceCheck';
 import { monthStats } from '../lib/supportStats';
 import { shouldAutoStartMic, transcriptStandbyHint } from '../lib/handsFree';
 import { useSupporter } from '../lib/early';
@@ -626,6 +627,8 @@ export function UltronPage() {
     saidRef.current = [...saidRef.current.filter((x) => Date.now() - x.at < 20000), { at: Date.now(), text: spokenRef.current }];
   };
   const netErrRef = useRef(0); // consecutive "network" errors from the recognizer
+  const rapidEndRef = useRef(0); // consecutive immediate empty speech-recognition ends
+  const startingMicRef = useRef(false);
   const bargeRef = useRef<() => void>(() => {}); // stop speaking + listen (set below)
   const [awakeUntil, setAwakeUntil] = useState(0);
   const [heardLive, setHeardLive] = useState('');
@@ -715,14 +718,26 @@ export function UltronPage() {
   const startRecorder = useCallback(() => {
     const stream = streamRef.current;
     if (!stream) return;
-    const mime = MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus' : '';
-    const rec = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
-    chunksRef.current = [];
-    rec.ondataavailable = (e) => e.data.size && chunksRef.current.push(e.data);
-    rec.start();
-    recorderRef.current = rec;
-    Object.assign(vadRef.current, { speech: false, aboveSince: 0, belowSince: 0, recStart: performance.now() });
-  }, []);
+    if (typeof MediaRecorder === 'undefined') {
+      orbBeat('errorAt');
+      say({ role: 'system', text: 'Microphone unavailable: browser audio recording is unsupported.' });
+      go('idle');
+      return;
+    }
+    try {
+      const mime = MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus' : '';
+      const rec = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
+      chunksRef.current = [];
+      rec.ondataavailable = (e) => e.data.size && chunksRef.current.push(e.data);
+      rec.start();
+      recorderRef.current = rec;
+      Object.assign(vadRef.current, { speech: false, aboveSince: 0, belowSince: 0, recStart: performance.now() });
+    } catch (e) {
+      orbBeat('errorAt');
+      say({ role: 'system', text: `Microphone unavailable: ${(e as Error).message}` });
+      go('idle');
+    }
+  }, [go, orbBeat, say]);
 
   const stopRecorder = useCallback(
     () =>
@@ -811,6 +826,9 @@ export function UltronPage() {
     let retryMs = 0;
     let timer: number | undefined;
     let uttFrom = -1; // where this sentence starts in the mic ring buffer
+    let startedAt = performance.now();
+    let gotResult = false;
+    let sawNoSpeech = false;
     const commit = () => {
       timer = undefined;
       const said = stripEcho(`${final} ${interim}`.replace(/\s+/g, ' ').trim());
@@ -853,7 +871,9 @@ export function UltronPage() {
         uttFrom = -1;
         return;
       }
+      gotResult = true;
       netErrRef.current = 0;
+      rapidEndRef.current = 0;
       setHeardLive(live);
       // Barge-in: stop words cut it off while thinking or speaking; talking
       // over it only counts while it is actually speaking. During "thinking"
@@ -866,16 +886,16 @@ export function UltronPage() {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     r.onerror = (e: any) => {
       console.warn('[ultron] speech recognition error:', e.error, e.message);
-      if (!['no-speech', 'aborted'].includes(e.error)) {
-        setLog((l) => [...l, { role: 'system', text: `Speech recognition: ${e.error}${e.message ? ` (${e.message})` : ''}` }]);
+      if (e.error === 'no-speech') sawNoSpeech = true;
+      const decision = classifyRecognitionError(e.error, netErrRef.current, e.message || '');
+      netErrRef.current = decision.nextNetworkErrors;
+      if (decision.logMessage) {
+        setLog((l) => [...l, { role: 'system', text: decision.logMessage! }]);
       }
-      if (e.error === 'network' && ++netErrRef.current < 3) {
-        retryMs = 1000; // internet blip: retry the browser recognizer first
-        return;
-      }
-      if (['not-allowed', 'service-not-allowed', 'network', 'language-not-supported'].includes(e.error)) {
+      retryMs = decision.retryMs;
+      if (decision.fallbackToWhisper) {
         failed = true;
-        setLog((l) => [...l, { role: 'system', text: `Browser speech recognition unavailable (${e.error}); using local Whisper.` }]);
+        rapidEndRef.current = 0;
         setSettings((s) => ({ ...s, ears: 'whisper' }));
         settingsRef.current = { ...settingsRef.current, ears: 'whisper' };
       }
@@ -887,6 +907,21 @@ export function UltronPage() {
         setHeardLive('');
         return;
       }
+      if (!failed) {
+        const empty = shouldFallbackOnEmptyEnd(
+          gotResult,
+          sawNoSpeech,
+          performance.now() - startedAt,
+          rapidEndRef.current,
+        );
+        rapidEndRef.current = empty.nextRapidEnds;
+        if (empty.fallbackToWhisper) {
+          failed = true;
+          setLog((l) => [...l, { role: 'system', text: 'Browser speech recognition keeps stopping without hearing anything; using local Whisper.' }]);
+          setSettings((s) => ({ ...s, ears: 'whisper' }));
+          settingsRef.current = { ...settingsRef.current, ears: 'whisper' };
+        }
+      }
       if (failed) {
         if (phaseRef.current === 'listening') startRecorder();
         return;
@@ -896,7 +931,10 @@ export function UltronPage() {
       window.setTimeout(() => startRecognitionRef.current(), retryMs);
       retryMs = 0;
     };
-    r.onstart = () => console.info('[ultron] speech recognition listening', r.lang);
+    r.onstart = () => {
+      startedAt = performance.now();
+      console.info('[ultron] speech recognition listening', r.lang);
+    };
     try {
       r.start();
     } catch (e) {
@@ -1442,10 +1480,24 @@ export function UltronPage() {
 
   // ---------------------------------------------------------------- session
   const startMic = useCallback(async () => {
+    if (startingMicRef.current || streamRef.current) return;
+    if (!navigator.mediaDevices?.getUserMedia) {
+      orbBeat('errorAt');
+      say({
+        role: 'system',
+        text: 'Microphone unavailable: browser audio capture requires localhost or HTTPS.',
+      });
+      return;
+    }
+    startingMicRef.current = true;
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
       });
+      if (tourRef.current !== null) {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
       const ctx = ctxRef.current ?? new AudioContext();
       ctxRef.current = ctx;
       await ctx.resume().catch(() => undefined); // created suspended in some browsers
@@ -1485,6 +1537,8 @@ export function UltronPage() {
     } catch (e) {
       orbBeat('errorAt');
       say({ role: 'system', text: `Microphone unavailable: ${(e as Error).message}` });
+    } finally {
+      startingMicRef.current = false;
     }
   }, [orbBeat, resume, say]);
 
@@ -1979,7 +2033,7 @@ export function UltronPage() {
           <div className="jv-body" inert={folded.log}>
           <div ref={logRef} className="jv-log-body" aria-live="polite">
             {!log.some((l) => l.role !== 'system') && <p className="jv-hint">{transcriptStandbyHint(!!settings.autoListen, !!settings.wakeWord)}</p>}
-            {log.map((l, i) => (l.role !== 'system' || isIgnoredNote(l.text)) && (
+            {log.map((l, i) => shouldShowTranscriptLine(l) && (
               <p key={i} className={`jv-line jv-${l.role}`}>
                 <b>{l.role === 'user' ? 'You' : l.role === 'ultron' ? 'Ultron' : 'System'}</b>
                 {l.text || <span className="jv-dots" aria-label="thinking">···</span>}
