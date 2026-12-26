@@ -181,7 +181,25 @@ NAMES = {t["function"]["name"] for t in TOOLS}
 
 
 def _asked(said: str, pattern: str) -> bool:
-    return re.search(pattern, said or "", re.I) is not None
+    return re.search(pattern, languages.plain(said or ""), re.I) is not None
+
+
+def _said(said: str, kind: str) -> bool:
+    r"""The user's own words hold a phrase of this kind, in any checked language.
+    (?<!\w)/(?!\w), not \b: in Devanagari a vowel sign is not a word character, so
+    \b fails after "दिला" in "याद दिला दो". Packs spell endings out (dila\w*)."""
+    return _asked(said, rf"(?<!\w)({languages.phrases(kind)})(?!\w)")
+
+
+# Said back to the model, so it never tells the user something was done when it wasn't.
+REFUSED = {
+    "remember": "NOT saved. Only save memories when the user explicitly asks you to "
+    "remember something. Tell the user nothing was saved.",
+    "forget": "NOT forgotten. Only forget things when the user asks. "
+    "Tell the user nothing was deleted.",
+    "remind": "NOT set. Only set reminders the user asked for. Tell the user no "
+    'reminder was set; saying "remind me" with the time sets one.',
+}
 
 
 def _untrusted(source: str, data: Any) -> dict[str, Any]:
@@ -616,11 +634,8 @@ def _clipboard() -> str:
 def run(name: str, args: dict[str, Any], said: str) -> Any:
     if name == "remember":
         fact = re.sub(r"\s+", " ", str(args.get("fact", ""))).strip()[:300]
-        if not _asked(
-            said,
-            rf"\b({languages.phrases('remember')})\b",
-        ):
-            return "Only save memories when the user explicitly asks you to remember something."
+        if not _said(said, "remember"):
+            return REFUSED["remember"]
         if not fact:
             return "Nothing to remember."
         if looks_secret(fact):
@@ -637,8 +652,8 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
 
     if name == "forget":
         words = str(args.get("fact", "")).strip()
-        if not words or not _asked(said, rf"\b({languages.phrases('forget')})\b"):
-            return "Only forget things when the user asks."
+        if not words or not _said(said, "forget"):
+            return REFUSED["forget"]
         with _lock, db() as con:
             n = con.execute(
                 "DELETE FROM memory WHERE fact LIKE ?", (f"%{words}%",)
@@ -650,8 +665,8 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
 
     if name == "set_reminder":
         text = str(args.get("text", "")).strip()[:200]
-        if not _asked(said, rf"\b({languages.phrases('remind')})\b"):
-            return "Only set reminders the user asked for."
+        if not _said(said, "remind"):
+            return REFUSED["remind"]
         when = _parse_when(args.get("at"), args.get("in_minutes"))
         if not text or when is None:
             return "I need what to remind about and when (local 'YYYY-MM-DD HH:MM' or in_minutes)."

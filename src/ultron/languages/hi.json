@@ -1,14 +1,15 @@
 {
   "code": "hi",
   "name": "Hindi",
+  "native_name": "हिन्दी",
   "script": "[\u0900-\u097f]",
   "tts_voice": "hi-IN-MadhurNeural",
   "yes": "haan?|ha|ji|bhej( do|o)?|haan bhej( do)?",
   "yes_and": "haan?",
   "no": "mat|nahi|rehne do",
-  "remember": "yaad rakh",
-  "forget": "bhool",
-  "remind": "yaad dila",
+  "remember": "yaad rakh\\w*|याद रख[ऀ-ॿ]*",
+  "forget": "bhool\\w*|भूल[ऀ-ॿ]*",
+  "remind": "yaad dila\\w*|jaga d\\w*|\\d\\S* (pe|par) bata d\\w*|याद दिला[ऀ-ॿ]*|जगा द[ऀ-ॿ]*|\\d\\S* (पर|पे) बता द[ऀ-ॿ]*|अलार्म[ऀ-ॿ]*",
   "latin_words": [
     "hai", "hain", "tha", "thi", "nahi", "nahin", "kya", "kyun", "kyon", "haan", "aur",
     "toh", "bhi", "abhi", "kuch", "koi", "baat", "kar", "karo", "karna", "karenge",
@@ -18,5 +19,9 @@
     "kyunki", "bahut", "zyada", "thoda", "thodi", "chahiye", "sakta", "sakte", "hoga",
     "hogi", "baad", "pehle", "aaj", "kal"
   ],
+  "send": "भेजें|भेजो|पोस्ट|प्रकाशित|जवाब|खरीदें|भुगतान|ऑर्डर|साझा|शेयर|टिप्पणी",
+  "delete": "हटाएं|हटाएँ|मिटाएं|मिटाएँ|इंस्टॉल|लॉग आउट|रीस्टार्ट|बंद करें|अनुमति|स्वीकार",
+  "search": "खोज",
+  "password": "पासवर्ड",
   "checked_by": "moved unchanged from the code that shipped before language packs"
 }

@@ -1,0 +1,428 @@
+import type { Dictionary } from '../tr';
+
+/** Spanish (Latin America). */
+export const es: Dictionary = {
+  // status and transcript
+  'Standby': 'En espera',
+  'Listening': 'Escuchando',
+  'Listening for “Ultron”': 'Esperando “Ultron”',
+  'Listening · follow-up {s}s': 'Escuchando · puedes seguir {s} s',
+  'Processing': 'Procesando',
+  'Speaking': 'Hablando',
+  'thinking': 'pensando',
+  'Transcript': 'Conversación',
+  'No messages yet': 'Todavía no hay mensajes',
+  'You': 'Tú',
+  'System': 'Sistema',
+  'Start listening': 'Empezar a escuchar',
+  'Stop listening': 'Dejar de escuchar',
+  'Interrupt': 'Interrumpir',
+  'Fresh start.': 'Empezamos de nuevo.',
+  'Hands-free is on — say “Ultron”, then speak. You can also press Space or type below.':
+    'Manos libres activado: di “Ultron” y luego habla. También puedes pulsar Espacio o escribir abajo.',
+  'Hands-free is on — speak anytime without pressing Space. You can also type below.':
+    'Manos libres activado: habla cuando quieras, sin pulsar Espacio. También puedes escribir abajo.',
+  'Press Space, tap the core, or enable Hands-free to speak. You can also type below.':
+    'Pulsa Espacio, toca el núcleo o activa Manos libres para hablar. También puedes escribir abajo.',
+
+  // notices
+  'Speech recognition: {error}': 'Reconocimiento de voz: {error}',
+  'Browser speech recognition unavailable ({error}); using local Whisper.':
+    'El reconocimiento de voz del navegador no está disponible ({error}); uso Whisper en este PC.',
+  'Cloud unavailable, using local model ({error}).': 'La nube no está disponible; uso el modelo local ({error}).',
+  'Ignored “{said}” (my own voice).': 'Ignoré “{said}” (era mi propia voz).',
+  'Ignored “{said}” ({why}).': 'Ignoré “{said}” ({why}).',
+  'Ignored “{said}” (not your voice).': 'Ignoré “{said}” (no es tu voz).',
+  "Didn't act on “{said}”: too short to tell it's you. Say a bit more, like “yes, please, Ultron” or “no, cancel that”, or type it.":
+    'No hice caso a “{said}”: es muy corto para saber si eres tú. Di algo más largo, como “sí, por favor, Ultron” o “no, cancela eso”, o escríbelo.',
+  'sounded like noise': 'sonó a ruido',
+  'no “Ultron” wake word — turn it off in Settings to talk freely':
+    'no dijiste “Ultron”; puedes quitar ese requisito en Configuración',
+  "Didn't catch that: {error}": 'No te entendí: {error}',
+  'Microphone unavailable: {error}': 'El micrófono no está disponible: {error}',
+
+  // top bar and modes
+  'Neural interface · online': 'Interfaz neuronal · en línea',
+  'Current time': 'Hora actual',
+  'Vision mode': 'Modo visión',
+  'Exit vision mode': 'Salir del modo visión',
+  'Exit vision': 'Salir de visión',
+  'Vision mode: show Ultron anything through your webcam': 'Modo visión: muéstrale lo que quieras a Ultron con tu cámara',
+  'Activity log': 'Registro de actividad',
+  'Exit voice mode (Esc)': 'Salir del modo de voz (Esc)',
+  'Hands-free': 'Manos libres',
+  'Hands-free on': 'Manos libres activado',
+  'Hands-free mode: start listening automatically without pressing Space.':
+    'Modo manos libres: empieza a escuchar solo, sin pulsar Espacio.',
+  'Pilot': 'Piloto',
+  'Pilot mode': 'Modo piloto',
+  'Pilot mode: tell Ultron what to do and it drives your mouse and keyboard. Esc twice stops it.':
+    'Modo piloto: dile a Ultron qué hacer y manejará tu mouse y tu teclado. Pulsa Esc dos veces para detenerlo.',
+  'ready': 'listo',
+  'looking': 'mirando',
+  'waiting for your yes': 'esperando tu sí',
+  'done': 'listo',
+  'stopped': 'detenido',
+  'error': 'error',
+
+  // system panel
+  'System status': 'Estado del sistema',
+  'health': 'salud',
+  'CPU headroom': 'CPU libre',
+  'Memory free': 'Memoria libre',
+  'GPU headroom': 'GPU libre',
+  'GPU mem free': 'Memoria GPU libre',
+  'Disk free': 'Disco libre',
+  'Battery': 'Batería',
+  'Brain link': 'Conexión IA',
+  'Brain speed': 'Velocidad IA',
+  'Self test': 'Autoprueba',
+  'Model': 'Modelo',
+  'Cloud · auto-fallback': 'Nube · con respaldo local',
+  'Local only': 'Solo local',
+  'Graphics': 'Gráficos',
+  'Speed': 'Velocidad',
+  'connecting…': 'conectando…',
+  '{s} s to first word': '{s} s hasta la primera palabra',
+  'no reply yet': 'aún sin respuestas',
+  'Ears': 'Oído',
+  'Browser': 'Navegador',
+  'Whisper · local': 'Whisper · local',
+  'Voice': 'Voz',
+  'Uptime': 'Tiempo activo',
+
+  // now, self test and bug bounty panels
+  'What Ultron is doing': 'Qué está haciendo Ultron',
+  'Now': 'Ahora',
+  'Nothing yet. Ask me to do something.': 'Nada todavía. Pídeme que haga algo.',
+  '{n}s ago': 'hace {n} s',
+  '{n}m ago': 'hace {n} min',
+  '{n}h ago': 'hace {n} h',
+  '{state} · {n} checks · {s} s': '{state} · {n} comprobaciones · {s} s',
+  'Running': 'En curso',
+  'Done': 'Terminado',
+  'passed': 'aprobado',
+  'failed': 'fallido',
+  'Bug bounty': 'Bug bounty',
+  'Hunt': 'Búsqueda',
+  '{n} findings': '{n} hallazgos',
+  'No findings yet': 'Todavía no hay hallazgos',
+  'critical': 'crítico',
+  'high': 'alto',
+  'medium': 'medio',
+  'low': 'bajo',
+  'info': 'info',
+
+  // chat bar and tool menu
+  'Tools': 'Herramientas',
+  'No matching tool.': 'Ninguna herramienta coincide.',
+  'Enable {tool}': 'Activar {tool}',
+  'assistant': 'asistente',
+  'pc': 'PC',
+  'desktop': 'escritorio',
+  'browser': 'navegador',
+  'bugbounty': 'bug bounty',
+  'self dev': 'el propio Ultron',
+  'sentinel mode': 'aspecto',
+  'Message Ultron': 'Mensaje para Ultron',
+  'Type a command…': 'Escribe una orden…',
+  'Send': 'Enviar',
+
+  // activity log
+  'Activity': 'Actividad',
+  'Close activity log': 'Cerrar el registro de actividad',
+  'Every tool Ultron used, newest first. Secrets and codes are hidden.':
+    'Todas las herramientas que usó Ultron, de la más reciente a la más antigua. Los secretos y códigos se ocultan.',
+  'Nothing yet.': 'Nada todavía.',
+
+  // support card
+  'Support Ultron': 'Apoya a Ultron',
+  'Support Ultron ♥': 'Apoya a Ultron ♥',
+  'ULTRON // YOUR MONTH, WRAPPED': 'ULTRON // TU MES, EN RESUMEN',
+  'ULTRON // HELLO, HUMAN': 'ULTRON // HOLA, HUMANO',
+  'Close': 'Cerrar',
+  'things I did for you': 'cosas que hice por ti',
+  'day we worked together': 'día que trabajamos juntos',
+  'days we worked together': 'días que trabajamos juntos',
+  'ads, trackers or paywalls': 'anuncios, rastreadores o muros de pago',
+  "If I've been useful, is that worth one ": 'Si te he sido útil, ¿eso vale un ',
+  'Free, private, no ads. If you like me, buy my human a ': 'Gratis, privado y sin anuncios. Si te gusto, ¿le invitas a mi humano un ',
+  'Free': 'Gratis',
+  '⭐ Star on GitHub': '⭐ Estrella en GitHub',
+  'Costs nothing. Helps others find me.': 'No cuesta nada y ayuda a que otros me encuentren.',
+  'Give a star': 'Dar una estrella',
+  'From India · UPI': 'Desde India · UPI',
+  'A chai or coffee ☕': 'Un chai o un café ☕',
+  'UPI QR code': 'Código QR de UPI',
+  'Scan with any UPI app': 'Escanéalo con cualquier app de UPI',
+  'Outside India · crypto': 'Fuera de India · cripto',
+  'QR code for the USDT (ERC-20) address': 'Código QR de la dirección USDT (ERC-20)',
+  'Copy address': 'Copiar dirección',
+  'Supporters join the': 'Quienes apoyan entran al',
+  'Hall of fame ♥': 'Salón de la fama ♥',
+  '. Built by one human, mostly at 3 AM; Ultron stays free either way.':
+    '. Hecho por un solo humano, casi siempre a las 3 a. m.; Ultron seguirá siendo gratis de todos modos.',
+  'Maybe later': 'Quizás después',
+
+  // settings
+  'Settings': 'Configuración',
+  'Ultron settings': 'Configuración de Ultron',
+  'Close settings': 'Cerrar la configuración',
+  'Accessibility': 'Accesibilidad',
+  'ADHD mode (short answers, the next step first, one step at a time)':
+    'Modo TDAH (respuestas cortas, primero el siguiente paso, un paso a la vez)',
+  'Theme': 'Tema',
+  'Ultron red': 'Rojo Ultron',
+  'Neon blue': 'Azul neón',
+  'Arc cyan': 'Cian',
+  'Crimson': 'Carmesí',
+  'Gold': 'Dorado',
+  'Emerald': 'Esmeralda',
+  'Violet': 'Violeta',
+  'Look': 'Aspecto',
+  'Orb': 'Orbe',
+  'Humanoid (Sentinel hologram, full screen)': 'Humanoide (holograma Sentinel, pantalla completa)',
+  'Core': 'Núcleo',
+  'Neural orb (red dust cloud, reacts to every state)': 'Orbe neuronal (nube de polvo rojo, reacciona a cada estado)',
+  'Classic web (lighter, no WebGL)': 'Red clásica (más ligera, sin WebGL)',
+  'Brain': 'Cerebro',
+  'Cloud first (fast, free, auto-fallback)': 'Primero la nube (rápido, gratis, con respaldo local)',
+  'Local only (private, slower)': 'Solo local (privado, más lento)',
+  'Speech recognition': 'Reconocimiento de voz',
+  'Instant (browser, live captions; audio goes to Microsoft/Google)':
+    'Instantáneo (navegador, subtítulos en vivo; el audio va a Microsoft/Google)',
+  'Private (local Whisper, ~2–4 s slower)': 'Privado (Whisper en este PC, ~2–4 s más lento)',
+  'Language you speak': 'Idioma que hablas',
+  'Voice engine': 'Motor de voz',
+  'Ultron (deep, metallic)': 'Ultron (grave, metálica)',
+  'Instant (browser neural voices)': 'Instantáneo (voces neuronales del navegador)',
+  'Kokoro (local, ~3 s per sentence)': 'Kokoro (local, ~3 s por frase)',
+  'Auto (best British voice)': 'Automática (la mejor voz británica)',
+  'George — British male': 'George — británico',
+  'Lewis — British male': 'Lewis — británico',
+  'Emma — British female': 'Emma — británica',
+  'Isabella — British female': 'Isabella — británica',
+  'Adam — American male': 'Adam — estadounidense',
+  'Michael — American male': 'Michael — estadounidense',
+  'Heart — American female': 'Heart — estadounidense (mujer)',
+  'Bella — American female': 'Bella — estadounidense (mujer)',
+  'Speaking speed': 'Velocidad al hablar',
+  'Replies': 'Respuestas',
+  'Short and snappy': 'Cortas y directas',
+  'Detailed': 'Detalladas',
+  'Ultron calls you': 'Ultron te llama',
+  'Created by (stays on this PC)': 'Creado por (no sale de este PC)',
+  'Your name': 'Tu nombre',
+  'Pause before Ultron answers': 'Pausa antes de que Ultron responda',
+  'Interrupt Ultron by talking over it (best with headphones)': 'Interrumpir a Ultron hablando encima (mejor con audífonos)',
+  'Mic sensitivity': 'Sensibilidad del micrófono',
+  'Noisy room': 'Lugar ruidoso',
+  'Low': 'Baja',
+  'Normal': 'Normal',
+  'High': 'Alta',
+  'Quiet room': 'Lugar silencioso',
+  'Hands-free (start listening automatically without pressing Space)': 'Manos libres (empieza a escuchar solo, sin pulsar Espacio)',
+  'Say “Ultron” to start (follow-ups within 30 s don’t need it)':
+    'Decir “Ultron” para empezar (no hace falta si sigues hablando antes de 30 s)',
+  'Your voice': 'Tu voz',
+  'Record my voice': 'Grabar mi voz',
+  'Reset my voice and start fresh': 'Borrar mi voz y empezar de cero',
+  'Owner lock': 'Bloqueo de dueño',
+  'Lock this Ultron to me': 'Que este Ultron solo me obedezca a mí',
+  'On, only this window can change or restart Ultron. A copied build has no key, so it can’t claim to be yours. Off, Ultron runs open for anyone.':
+    'Activado, solo esta ventana puede modificar o reiniciar a Ultron. Una copia no tiene la clave, así que no puede hacerse pasar por la tuya. Desactivado, Ultron queda abierto para cualquiera.',
+  'Phone': 'Teléfono',
+  'Pair my phone': 'Vincular mi teléfono',
+  'On the phone: Ultron, Settings, Your PC, Linked to my PC, Scan the QR code. The phone also gets your AI keys (nothing else), so keep this code to yourself.':
+    'En el teléfono: Ultron, Settings, Your PC, Linked to my PC, Scan the QR code. El teléfono también recibe tus claves de IA (nada más), así que no compartas este código.',
+  'PC address:': 'Dirección del PC:',
+  'install Tailscale, sign in, then press Pair again': 'instala Tailscale, inicia sesión y pulsa Vincular otra vez',
+  'Pairing key:': 'Clave de vinculación:',
+  'Once, in a terminal on this PC:': 'Una sola vez, en una terminal de este PC:',
+  'Unpair all phones': 'Desvincular todos los teléfonos',
+  'Unpairing blocks phones from this PC, but AI keys already copied stay on the phone. If a phone is lost, replace your AI keys.':
+    'Desvincular impide que los teléfonos usen este PC, pero las claves de IA ya copiadas siguen en el teléfono. Si pierdes un teléfono, cambia tus claves de IA.',
+  'Supporter': 'Patrocinador',
+  '♥ Thank you, {who}. New features reach you first, until {date}.': '♥ Gracias, {who}. Las novedades te llegan primero, hasta el {date}.',
+  '♥ Thank you, {who}. New features reach you first.': '♥ Gracias, {who}. Las novedades te llegan primero.',
+  'Supporter key': 'Clave de patrocinador',
+  'Add key': 'Agregar clave',
+  'That key is not valid, or it has run out.': 'Esa clave no es válida o ya venció.',
+  'Supporters get new features about six weeks before everyone else. Everything else stays free.':
+    'Los patrocinadores reciben las novedades unas seis semanas antes que los demás. Todo lo demás sigue siendo gratis.',
+  'Replay the setup tour': 'Repetir el recorrido inicial',
+  'Reset to defaults': 'Restablecer valores',
+
+  // vision mode
+  'Camera unavailable: {error}': 'La cámara no está disponible: {error}',
+  '✋ Hold to stop': '✋ Mantén para detener',
+  '☝ Hold to ask': '☝ Mantén para preguntar',
+  'Stopped': 'Detenido',
+  'Looking…': 'Mirando…',
+  'Gestures off': 'Gestos desactivados',
+  'Gestures on': 'Gestos activados',
+  'Gestures failed': 'Los gestos fallaron',
+  'Gestures loading…': 'Cargando gestos…',
+  'Vision mode camera': 'Cámara del modo visión',
+  'VISION': 'VISIÓN',
+  'camera on': 'cámara encendida',
+  'no camera': 'sin cámara',
+  'starting camera': 'encendiendo la cámara',
+  'Float the camera over other apps while Ultron works': 'Dejar la cámara flotando sobre otras apps mientras Ultron trabaja',
+  'Full screen': 'Pantalla completa',
+  'Hand gestures and object labels': 'Gestos con la mano y nombres de objetos',
+  '✋ hold while I talk: stop': '✋ mantén mientras hablo: me detengo',
+  '☝ hold: “what is this?”': '☝ mantén: “¿qué es esto?”',
+
+  // tour
+  'Setup: {step}': 'Configuración inicial: {step}',
+  'Step {n} of {total}': 'Paso {n} de {total}',
+  'Welcome': 'Bienvenida',
+  'Talking': 'Hablar',
+  'What I can do': 'Qué puedo hacer',
+  'Your screen': 'Tu pantalla',
+  'Ready': 'Listo',
+  "I'm Ultron": 'Soy Ultron',
+  'Your assistant on this PC. I answer questions, run your PC, read your mail, set reminders and check on your system, all by voice.':
+    'Tu asistente en este PC. Respondo preguntas, manejo tu PC, leo tu correo, creo recordatorios y reviso tu sistema, todo por voz.',
+  'This quick setup shows you around and learns your voice, so I only take orders from you. It takes about a minute.':
+    'Este recorrido rápido te muestra lo básico y aprende tu voz, para que solo te obedezca a ti. Toma más o menos un minuto.',
+  'Talking to me': 'Cómo hablarme',
+  'Start with **“Ultron”**, then ask. For a minute after I answer, just keep talking.':
+    'Empieza con **“Ultron”** y luego pregunta. Durante un minuto después de mi respuesta, puedes seguir hablando.',
+  'Press `Space`, click the orb, or toggle **Hands-free** to listen without pressing a button.':
+    'Pulsa `Espacio`, haz clic en el orbe o activa **Manos libres** para que escuche sin pulsar un botón.',
+  'Talk over me, or say **“stop”**, to cut me off.': 'Háblame encima, o di **“stop”**, para interrumpirme.',
+  'Prefer typing? Use the box at the bottom.': '¿Prefieres escribir? Usa el cuadro de abajo.',
+  'Anything that sends, deletes, pays or posts waits for your **“yes”**.':
+    'Todo lo que envía, borra, paga o publica espera tu **“sí”**.',
+  'Everyday': 'Día a día',
+  'Weather, web search, news, reminders, your Google Calendar, a morning brief':
+    'Clima, búsquedas en la web, noticias, recordatorios, tu Google Calendar y un resumen de la mañana',
+  '“Ultron, remind me at 6 to call mom”': '“Ultron, recuérdame a las 6 llamar a mamá”',
+  'Mail': 'Correo',
+  'Reads your unread Gmail and drafts replies; nothing is sent until you say yes':
+    'Lee tus correos sin leer de Gmail y prepara respuestas; no se envía nada hasta que digas que sí',
+  '“Ultron, any new email?”': '“Ultron, ¿tengo correos nuevos?”',
+  'Your PC': 'Tu PC',
+  'Opens and closes apps and sites, finds and moves files, music and volume, brightness, lock, sleep, startup apps, clean temp files':
+    'Abre y cierra apps y sitios, busca y mueve archivos, música y volumen, brillo, bloqueo, suspensión, apps de inicio y limpieza de archivos temporales',
+  '“Ultron, open Spotify and turn the volume up”': '“Ultron, abre Spotify y sube el volumen”',
+  'Screen and browser': 'Pantalla y navegador',
+  'Reads what is on your screen, drives a browser (open, click, type, read pages)':
+    'Lee lo que hay en tu pantalla y maneja un navegador (abrir, hacer clic, escribir, leer páginas)',
+  '“Ultron, what is on my screen?”': '“Ultron, ¿qué hay en mi pantalla?”',
+  'Live CPU, memory, graphics and app usage; a full system check scored in percent':
+    'CPU, memoria, gráficos y uso de apps en vivo; una revisión completa del sistema con puntaje en porcentaje',
+  '“Ultron, system check please”': '“Ultron, revisa el sistema, por favor”',
+  'Memory': 'Memoria',
+  'Remembers facts you tell it, recalls or forgets them': 'Recuerda lo que le cuentas, lo menciona o lo olvida',
+  '“Ultron, remember I live in Pune”': '“Ultron, recuerda que vivo en Bogotá”',
+  'Itself': 'Él mismo',
+  'Runs its own regression tests, checks the health of your PC, and restarts itself':
+    'Ejecuta sus propias pruebas, revisa la salud de tu PC y se reinicia',
+  '“Ultron, run a self test”': '“Ultron, haz una autoprueba”',
+  'Security': 'Seguridad',
+  'Bug-bounty recon on programs you are authorized for, with findings and a report':
+    'Reconocimiento de bug bounty en programas donde tienes autorización, con hallazgos y un informe',
+  '“Ultron, start a bug bounty on example.com”': '“Ultron, empieza un bug bounty en example.com”',
+  'Answers only your voice once it has learned it. Reset it any time in Settings':
+    'Responde solo a tu voz cuando la haya aprendido. Puedes borrarla cuando quieras en Configuración',
+  '“Ultron, learn my voice” · “forget my voice”': '“Ultron, learn my voice” · “forget my voice”',
+  '**Left:** the transcript of what we said.': '**Izquierda:** la conversación que hemos tenido.',
+  "**Right:** System (CPU, memory, graphics, brain speed), Now (what I'm doing) and Self test.":
+    '**Derecha:** Sistema (CPU, memoria, gráficos, velocidad del cerebro), Ahora (lo que estoy haciendo) y Autoprueba.',
+  "Click a card's title to fold it away.": 'Haz clic en el título de un panel para plegarlo.',
+  '**Top right:** everything I did, and Settings. Settings can reset your voice and replay this tour.':
+    '**Arriba a la derecha:** todo lo que hice y la Configuración, donde puedes borrar tu voz y repetir este recorrido.',
+  "You're set": 'Todo listo',
+  'Try saying:': 'Prueba a decir:',
+  "“Ultron, what's the weather?”": '“Ultron, ¿cómo está el clima?”',
+  '“Ultron, system check please.”': '“Ultron, revisa el sistema, por favor.”',
+  '“Ultron, remind me in ten minutes to stretch.”': '“Ultron, recuérdame en diez minutos estirarme.”',
+  'Press `Space` or turn on **Hands-free** below the orb to start listening.':
+    'Pulsa `Espacio` o activa **Manos libres**, debajo del orbe, para que empiece a escuchar.',
+  'Later': 'Después',
+  'Skip setup': 'Omitir',
+  'Back': 'Atrás',
+  'Next': 'Siguiente',
+  'Finish': 'Terminar',
+
+  // voice setup
+  'That was too short. Press record, read the whole sentence, then stop.':
+    'Fue muy corto. Pulsa grabar, lee la frase completa y luego detén la grabación.',
+  'Learning your voice…': 'Aprendiendo tu voz…',
+  'Done. From now on I only take orders from your voice.': 'Listo. Desde ahora solo obedezco a tu voz.',
+  "Couldn't save it: {error}": 'No se pudo guardar: {error}',
+  'Forgotten. I answer any voice until you record again.': 'Olvidada. Responderé a cualquier voz hasta que grabes otra vez.',
+  'I already know your voice. Record again to replace it.': 'Ya conozco tu voz. Graba otra vez para reemplazarla.',
+  'Read each sentence out loud in your normal voice. I use them to tell you apart from my own voice, videos and other people.':
+    'Lee cada frase en voz alta, con tu voz normal. Las uso para distinguirte de mi propia voz, de los videos y de otras personas.',
+  'Record': 'Grabar',
+  'Record again': 'Grabar otra vez',
+  'Stop recording': 'Detener la grabación',
+  '● Recording {s} s · click to stop': '● Grabando {s} s · haz clic para detener',
+  'Save as my voice': 'Guardar como mi voz',
+  'Reset my voice': 'Borrar mi voz',
+  "I can't reach my server yet ({error}), so the sentences aren't here. Trying again every 2 seconds.":
+    'Todavía no puedo conectar con mi servidor ({error}), así que las frases no están aquí. Reintento cada 2 segundos.',
+  'Fetching the sentences to read…': 'Buscando las frases para leer…',
+  // brain mode
+  'Local': 'Local',
+  'Cloud': 'Nube',
+  'Hybrid': 'Híbrido',
+  'Mode': 'Modo',
+  'checking…': 'comprobando…',
+  'your provider': 'tu proveedor',
+  'the local model': 'el modelo local',
+  'Cloud · {provider}': 'Nube · {provider}',
+  'Hybrid · local {model}': 'Híbrido · local {model}',
+  'No brain reachable': 'Ningún cerebro disponible',
+  'Local only: answers come from {model} on this PC right now. A vision question still posts its picture to the cloud when a vision key is set.':
+    'Solo local: ahora las respuestas vienen de {model} en este PC. Una pregunta con visión aún envía su imagen a la nube si hay una clave de visión.',
+  'Cloud only: prompts go to {provider}; there is no local model to fall back on.':
+    'Solo nube: los mensajes van a {provider}; no hay un modelo local de respaldo.',
+  'Hybrid: {provider} answers first; {model} answers when it is unreachable.':
+    'Híbrido: {provider} responde primero; {model} responde cuando no está disponible.',
+  'Activity log: every tool Ultron used, newest first, with secrets hidden':
+    'Registro de actividad: cada herramienta que usó Ultron, la más reciente primero, con los secretos ocultos',
+  'Settings: look, voice, language, privacy and which AI answers':
+    'Ajustes: aspecto, voz, idioma, privacidad y qué IA responde',
+  'Vision mode: show Ultron anything through your webcam (one frame per question).':
+    'Modo visión: muéstrale a Ultron cualquier cosa con tu cámara web (una imagen por pregunta).',
+  'Start listening (Space)': 'Empezar a escuchar (Espacio)',
+  'Tools menu: everything Ultron can use, switched on or off. Type / to filter.':
+    'Menú de herramientas: todo lo que Ultron puede usar, activado o desactivado. Escribe / para filtrar.',
+  'How Ultron looks on screen: the orb, or the full-screen humanoid sentinel.':
+    'Cómo se ve Ultron en pantalla: el orbe o el centinela humanoide a pantalla completa.',
+  'The orb renderer. Neural orb is the WebGL particle cloud; Classic web is lighter and needs no WebGL.':
+    'Cómo se dibuja el orbe. El orbe neuronal es la nube de partículas WebGL; la web clásica es más ligera y no necesita WebGL.',
+  'Cloud first asks the free cloud router first and falls back to the local Ollama model. Local only never sends your prompt off this PC (slower).':
+    'Nube primero pregunta antes al enrutador gratuito en la nube y, si falla, usa el modelo local de Ollama. Solo local nunca envía tu mensaje fuera de este PC (más lento).',
+  'How your speech becomes text. Instant uses the browser recognizer (fast, audio goes to Microsoft/Google). Private runs Whisper locally (2–4 s slower, nothing leaves this PC).':
+    'Cómo tu voz se convierte en texto. Instantáneo usa el reconocedor del navegador (rápido, el audio va a Microsoft/Google). Privado ejecuta Whisper en local (2–4 s más lento, nada sale de este PC).',
+  'The language you speak to Ultron in. Hindi makes Ultron reply in Hindi.':
+    'El idioma en el que le hablas a Ultron. Con hindi, Ultron responde en hindi.',
+  'How Ultron sounds. Ultron is the deep metallic voice, browser is instant neural voices, Kokoro is local (~3 s per sentence, private).':
+    'Cómo suena Ultron. Ultron es la voz grave y metálica, navegador son voces neuronales instantáneas, Kokoro es local (~3 s por frase, privado).',
+  "How long Ultron's spoken answers are: short and snappy, or detailed.":
+    'Qué tan largas son las respuestas habladas de Ultron: cortas y ágiles, o detalladas.',
+  'While Ultron is speaking, start talking to interrupt it. Works best with headphones.':
+    'Mientras Ultron habla, empieza a hablar para interrumpirlo. Funciona mejor con auriculares.',
+  'Ultron starts listening on its own after each reply, without pressing Space or the mic button.':
+    'Ultron empieza a escuchar solo después de cada respuesta, sin pulsar Espacio ni el botón del micrófono.',
+  'Only start listening when you say “Ultron”. Follow-up questions within 30 seconds don’t need it again.':
+    'Solo empieza a escuchar cuando dices “Ultron”. Las preguntas de seguimiento en 30 segundos no lo necesitan otra vez.',
+  'On this phone: save the QR code, then pick it from the gallery in your UPI app. Or pay to the ID.':
+    'En este teléfono: guarda el código QR y luego elígelo desde la galería en tu app de UPI. O paga al ID.',
+  'Saved to your gallery.': 'Guardado en tu galería.',
+  'Download QR': 'Descargar QR',
+  'Copy UPI ID': 'Copiar ID de UPI',
+  'Copied: {id}': 'Copiado: {id}',
+  'This PC is ready for your phone (port {port}).': 'Este PC está listo para tu teléfono (puerto {port}).',
+  'Tailscale needs your OK once:': 'Tailscale necesita tu permiso una vez:',
+  'open its page': 'abre su página',
+  ', allow it, then press Pair again.': ', permítelo y vuelve a pulsar Emparejar.',
+  'Another app already uses this PC’s Tailscale address, so Ultron left it alone. Your phone can’t connect until that app gives it up.':
+    'Otra app ya usa la dirección de Tailscale de este PC, así que Ultron no la tocó. Tu teléfono no podrá conectarse hasta que esa app la deje libre.',
+};

@@ -11,6 +11,7 @@
  */
 import { authHeaders } from './api';
 import { hub } from './phone';
+import { DICTIONARIES, tr } from './tr';
 
 /** owner: answer it. short: rejected only because it was too short to judge. */
 export type Verdict = { owner: boolean; short: boolean };
@@ -59,13 +60,18 @@ export async function isOwnerBlob(blob: Blob): Promise<Verdict> {
   }
 }
 
+const TOO_SHORT = "Didn't act on “{said}”: too short to tell it's you. Say a bit more, like “yes, please, Ultron” or “no, cancel that”, or type it.";
+const NOT_YOURS = 'Ignored “{said}” (not your voice).';
+
 /** What the window shows for an utterance it didn't act on. */
-export function ignoredNote(said: string, v: Verdict): string {
-  return v.short
-    ? `Didn't act on “${said}”: too short to tell it's you. Say a bit more, like “yes, please, Ultron” or “no, cancel that”, or type it.`
-    : `Ignored “${said}” (not your voice).`;
-}
+export const ignoredNote = (said: string, v: Verdict): string => tr(v.short ? TOO_SHORT : NOT_YOURS, { said });
 
 /** Is this system line one of ignoredNote's? The transcript hides other system lines. */
 export const isIgnoredNote = (text: string): boolean =>
-  text.startsWith('Didn\'t act on “') || text.endsWith('(not your voice).');
+  // in any language: a line stays in the transcript when the user switches
+  [TOO_SHORT, NOT_YOURS].some((note) =>
+    [note, ...Object.values(DICTIONARIES).map((d) => d[note] ?? note)].some((t) => {
+      const [before, after] = t.split('{said}');
+      return text.startsWith(before) && text.endsWith(after);
+    }),
+  );

@@ -1,0 +1,12 @@
+{
+  "code": "de",
+  "name": "German",
+  "native_name": "Deutsch",
+  "script": "",
+  "tts_voice": "de-DE-ChristophNeural",
+  "send": "senden|absenden|veröffentlichen|posten|antworten|kaufen|bezahlen|zahlungspflichtig|bestellen|überweisen|teilen|kommentieren",
+  "delete": "löschen|entfernen|installieren|deinstallieren|formatieren|abmelden|neu starten|herunterfahren|zulassen|erlauben|akzeptieren|papierkorb",
+  "search": "suche|suchen",
+  "password": "passwort|kennwort",
+  "checked_by": ""
+}

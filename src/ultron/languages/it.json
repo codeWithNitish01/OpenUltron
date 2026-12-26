@@ -1,0 +1,12 @@
+{
+  "code": "it",
+  "name": "Italian",
+  "native_name": "Italiano",
+  "script": "",
+  "tts_voice": "it-IT-DiegoNeural",
+  "send": "invia|inviare|pubblica|rispondi|acquista|compra|paga|ordina|trasferisci|condividi|commenta",
+  "delete": "elimina|cancella|rimuovi|installa|disinstalla|formatta|esci|riavvia|spegni|consenti|accetta|cestino",
+  "search": "cerca|ricerca",
+  "password": "password|parola d'ordine",
+  "checked_by": ""
+}

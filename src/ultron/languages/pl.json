@@ -1,0 +1,12 @@
+{
+  "code": "pl",
+  "name": "Polish",
+  "native_name": "Polski",
+  "script": "",
+  "tts_voice": "pl-PL-MarekNeural",
+  "send": "wyślij|opublikuj|odpowiedz|kup|zapłać|zamów|przelej|udostępnij|skomentuj",
+  "delete": "usuń|skasuj|zainstaluj|odinstaluj|formatuj|wyloguj|uruchom ponownie|wyłącz|zezwól|akceptuj|zaakceptuj|kosz",
+  "search": "szukaj|wyszukaj",
+  "password": "hasło",
+  "checked_by": ""
+}

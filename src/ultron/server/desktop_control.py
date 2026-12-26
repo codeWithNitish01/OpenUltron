@@ -24,6 +24,7 @@ from typing import Any, NamedTuple
 
 import psutil
 
+from ultron import languages
 from ultron.server import screen_text
 
 TOOLS = [
@@ -203,6 +204,30 @@ _OUTBOUND = re.compile(
     re.I,
 )
 _SEARCH_BOX = re.compile(r"search|address|find|filter|url|go to", re.I)
+
+
+# The user's apps may be in any language: the packs' own words count as well.
+def _is_risky(name: str) -> bool:
+    name = languages.plain(name)
+    return bool(_RISKY.search(name) or languages.guard("send", "delete").search(name))
+
+
+def _is_outbound(name: str) -> bool:
+    name = languages.plain(name)
+    return bool(_OUTBOUND.search(name) or languages.guard("send").search(name))
+
+
+def _is_search(name: str) -> bool:
+    name = languages.plain(name)
+    return bool(_SEARCH_BOX.search(name) or languages.guard("search").search(name))
+
+
+def _is_secret(field: str) -> bool:
+    field = languages.plain(field)
+    return bool(
+        re.search(r"pass(word|code)|\bpin\b|otp|cvv|card number", field, re.I)
+        or languages.guard("password").search(field)
+    )
 
 
 # Spellings press() treats as the same key, so the approval check sees them too.
@@ -970,7 +995,7 @@ def _point(win: Any, app: str, args: dict[str, Any]) -> Any:
         "double": bool(args.get("double")),
         "right": bool(args.get("right")),
     }
-    if _RISKY.search(target) or _RISKY.search(written):
+    if _is_risky(target) or _is_risky(written):
         del payload["at"]  # looked for again after the yes: the window may have moved
         payload.update(find=target, nth=args.get("nth"), seen=written)
         return {
@@ -1014,7 +1039,7 @@ def _drag(win: Any, app: str, args: dict[str, Any]) -> Any:
     seen = [ends[0][2], ends[1][2]]
     payload = {"source": source, "target": target, "app": app, **nths, "seen": seen}
     words = [source, target, ends[0][2], ends[1][2]]
-    if any(_RISKY.search(t) or _DROP_RISKY.search(t) for t in words):
+    if any(_is_risky(t) or _DROP_RISKY.search(t) for t in words):
         return {
             "confirm": f"I'm about to drag “{source}”{_reads(seen[0])} onto “{target}”"
             f"{_reads(seen[1])} in {win.Name}. That may delete, send or move something. "
@@ -1104,7 +1129,7 @@ def _enter_sends(win: Any) -> str:
     if f is None or f.ControlTypeName not in ("EditControl", "DocumentControl"):
         return ""
     name = (f.Name or "").strip()
-    if _SEARCH_BOX.search(name):
+    if _is_search(name):
         return ""
     if win.ClassName == "Chrome_WidgetWin_1":  # a browser
         # The page itself has focus (its document is named after the page title):
@@ -1116,7 +1141,7 @@ def _enter_sends(win: Any) -> str:
         (
             e.name
             for e in _snapshot(win)
-            if e.type not in _TEXT_BOXES and _OUTBOUND.search(e.name)
+            if e.type not in _TEXT_BOXES and _is_outbound(e.name)
         ),
         "",
     )
@@ -1183,7 +1208,7 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
                 "right": bool(args.get("right")),
             }
             # A text box named "Post body" only takes typing; buttons and links act.
-            if ctrl.type not in _TEXT_BOXES and _RISKY.search(ctrl.name or target):
+            if ctrl.type not in _TEXT_BOXES and _is_risky(ctrl.name or target):
                 return {
                     "confirm": f"I'm about to click “{ctrl.name}” in {win.Name}. That may delete, send, buy, install "
                     "or change something. Say yes to click it, or cancel.",
@@ -1205,7 +1230,7 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
                 str(args.get("text", ""))[:2000],
                 str(args.get("field", "") or "").strip(),
             )
-            if re.search(r"pass(word|code)|\bpin\b|otp|cvv|card number", field, re.I):
+            if _is_secret(field):
                 return "I don't type passwords, PINs, codes or card numbers. Please type that yourself."
             if args.get("id") is not None:
                 ctrl, why = _numbered(win, args["id"])

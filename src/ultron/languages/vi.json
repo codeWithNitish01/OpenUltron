@@ -1,0 +1,12 @@
+{
+  "code": "vi",
+  "name": "Vietnamese",
+  "native_name": "Tiếng Việt",
+  "script": "",
+  "tts_voice": "vi-VN-NamMinhNeural",
+  "send": "gửi|đăng|trả lời|mua|thanh toán|đặt hàng|chuyển|chia sẻ|bình luận",
+  "delete": "xóa|xoá|gỡ|cài đặt|định dạng|khởi động lại|tắt máy|cho phép|chấp nhận|đồng ý|thùng rác",
+  "search": "tìm",
+  "password": "mật khẩu",
+  "checked_by": ""
+}

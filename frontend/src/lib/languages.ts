@@ -1,0 +1,26 @@
+/** The languages Ultron hears, answers in and speaks: one per pack in
+ *  src/ultron/languages (tests/test_languages_everywhere.py keeps the two in step). */
+export const LANGUAGES: ReadonlyArray<{ tag: string; name: string; native: string }> = [
+  { tag: 'ar-SA', name: 'Arabic', native: 'العربية' },
+  { tag: 'bn-IN', name: 'Bengali', native: 'বাংলা' },
+  { tag: 'pt-BR', name: 'Brazilian Portuguese', native: 'Português (Brasil)' },
+  { tag: 'zh-CN', name: 'Chinese', native: '中文' },
+  { tag: 'nl-NL', name: 'Dutch', native: 'Nederlands' },
+  { tag: 'fr-FR', name: 'French', native: 'Français' },
+  { tag: 'de-DE', name: 'German', native: 'Deutsch' },
+  { tag: 'gu-IN', name: 'Gujarati', native: 'ગુજરાતી' },
+  { tag: 'id-ID', name: 'Indonesian', native: 'Bahasa Indonesia' },
+  { tag: 'it-IT', name: 'Italian', native: 'Italiano' },
+  { tag: 'ja-JP', name: 'Japanese', native: '日本語' },
+  { tag: 'ko-KR', name: 'Korean', native: '한국어' },
+  { tag: 'mr-IN', name: 'Marathi', native: 'मराठी' },
+  { tag: 'pl-PL', name: 'Polish', native: 'Polski' },
+  { tag: 'ru-RU', name: 'Russian', native: 'Русский' },
+  { tag: 'es-CO', name: 'Spanish', native: 'Español' },
+  { tag: 'ta-IN', name: 'Tamil', native: 'தமிழ்' },
+  { tag: 'te-IN', name: 'Telugu', native: 'తెలుగు' },
+  { tag: 'tr-TR', name: 'Turkish', native: 'Türkçe' },
+  { tag: 'uk-UA', name: 'Ukrainian', native: 'Українська' },
+  { tag: 'ur-PK', name: 'Urdu', native: 'اردو' },
+  { tag: 'vi-VN', name: 'Vietnamese', native: 'Tiếng Việt' },
+];

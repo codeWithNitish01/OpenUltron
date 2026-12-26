@@ -1,0 +1,12 @@
+{
+  "code": "pt",
+  "name": "Brazilian Portuguese",
+  "native_name": "Português (Brasil)",
+  "script": "",
+  "tts_voice": "pt-BR-AntonioNeural",
+  "send": "enviar|publicar|postar|responder|comprar|pagar|pedido|transferir|compartilhar|comentar",
+  "delete": "excluir|apagar|deletar|remover|instalar|desinstalar|formatar|sair|reiniciar|desligar|permitir|aceitar|lixeira",
+  "search": "pesquisar|buscar",
+  "password": "senha",
+  "checked_by": ""
+}

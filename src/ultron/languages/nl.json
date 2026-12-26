@@ -1,0 +1,12 @@
+{
+  "code": "nl",
+  "name": "Dutch",
+  "native_name": "Nederlands",
+  "script": "",
+  "tts_voice": "nl-NL-MaartenNeural",
+  "send": "verzenden|versturen|plaatsen|publiceren|beantwoorden|kopen|betalen|bestellen|overmaken|delen|reageren",
+  "delete": "verwijderen|wissen|installeren|formatteren|afmelden|uitloggen|opnieuw opstarten|afsluiten|toestaan|accepteren|prullenbak",
+  "search": "zoeken",
+  "password": "wachtwoord",
+  "checked_by": ""
+}

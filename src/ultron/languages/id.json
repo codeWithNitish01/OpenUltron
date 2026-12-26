@@ -1,0 +1,12 @@
+{
+  "code": "id",
+  "name": "Indonesian",
+  "native_name": "Bahasa Indonesia",
+  "script": "",
+  "tts_voice": "id-ID-ArdiNeural",
+  "send": "kirim|terbitkan|posting|balas|beli|bayar|pesan|transfer|bagikan|komentar",
+  "delete": "hapus|copot|pasang|instal|format|keluar|mulai ulang|matikan|izinkan|terima|setuju|sampah",
+  "search": "cari|telusuri",
+  "password": "kata sandi|sandi",
+  "checked_by": ""
+}

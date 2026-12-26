@@ -39,7 +39,7 @@ from urllib.parse import urlparse
 import httpx
 import numpy as np
 
-from ultron import first_run, voice_id
+from ultron import first_run, languages, voice_id
 from ultron.core.paths import get_config_dir
 from ultron.server.browser_control import LINUX_BROWSERS
 
@@ -474,7 +474,7 @@ AUDIO_LOCK = threading.Lock()
 
 
 def _words(text: str) -> list[str]:
-    return [w for w in re.findall(r"[a-z0-9']+", text.lower()) if len(w) > 2]
+    return [w for w in re.findall(r"[\w']+", text.lower()) if len(w) > 2]
 
 
 def is_echo(heard: str, said: list[str]) -> bool:
@@ -624,6 +624,10 @@ def _persona(text: str) -> str:
     return text
 
 
+# Chinese and Japanese put no space after a sentence.
+_SENTENCE = r"^([\s\S]*?(?:[.!?…।؟۔](?=\s)|[。！？]))(\s*)"
+
+
 class Brain:
     SYSTEM = (
         "You are Ultron, the user's personal AI assistant, created by your creator. Address the user as 'sir'. "
@@ -637,7 +641,10 @@ class Brain:
 
     @classmethod
     def system_prompt(cls) -> str:
-        reply_language = os.environ.get("ULTRON_REPLY_LANGUAGE", "").strip()
+        pack = languages.chosen(_stt_language())
+        reply_language = os.environ.get("ULTRON_REPLY_LANGUAGE", "").strip() or (
+            pack["name"] if pack else ""
+        )
         if not reply_language:
             return cls.SYSTEM
         return f"{cls.SYSTEM} Always reply in {reply_language}, whatever language the request is in."
@@ -672,7 +679,7 @@ class Brain:
                         break
                     full += delta
                     pending += delta
-                    while m := re.match(r"^([\s\S]*?[.!?…।])(\s+)", pending):
+                    while m := re.match(_SENTENCE, pending):
                         self.mouth.say(_persona(m.group(1)))
                         pending = pending[m.end() :]
         except Exception as exc:
@@ -751,7 +758,9 @@ class Ears:
         # first moment of every burst of speech (~0.3 s on an idle CPU), then base.en hears the rest.
         wake = WhisperModel("tiny.en", device="cpu", compute_type="int8", cpu_threads=2)
         stt = WhisperModel(
-            os.environ.get("ULTRON_DESKTOP_STT", "base.en"),
+            # "base.en" knows English only; "small" is the first good one for the rest
+            os.environ.get("ULTRON_DESKTOP_STT")
+            or ("base.en" if _stt_language() == "en" else "small"),
             device="cpu",
             compute_type="int8",
         )
@@ -907,7 +916,7 @@ class Ears:
             language=_stt_language(),
             beam_size=5,
             vad_filter=True,
-            initial_prompt=_STT_HINTS,
+            initial_prompt=_STT_HINTS if _stt_language() == "en" else "Ultron",
             hotwords=os.environ.get("ULTRON_STT_HOTWORDS", "").strip() or None,
         )
         text = " ".join(seg.text for seg in segs).strip()

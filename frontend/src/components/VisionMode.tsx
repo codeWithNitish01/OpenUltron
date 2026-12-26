@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type MutableRefObject, type PointerEvent as RPointerEvent } from 'react';
 import { createPortal } from 'react-dom';
+import { tr } from '../lib/tr';
 
 // Vision mode: the webcam fills the HUD like a camera viewfinder. Asking a question
 // sends that moment's frame (never a video, never saved). While Ultron drives the PC
@@ -84,7 +85,7 @@ export function VisionMode({
         if (dead) s.getTracks().forEach((t) => t.stop());
         else setStream((mine = s));
       })
-      .catch((e: Error) => setError(`Camera unavailable: ${e.message}`));
+      .catch((e: Error) => setError(tr('Camera unavailable: {error}', { error: e.message })));
     return () => {
       dead = true;
       mine?.getTracks().forEach((t) => t.stop());
@@ -344,7 +345,7 @@ export function VisionMode({
         g.arc(palm[0], palm[1], 42, -Math.PI / 2, -Math.PI / 2 + p * Math.PI * 2);
         g.stroke();
         g.restore();
-        chip(g, spec.label, palm[0], palm[1] - 60, 'center');
+        chip(g, tr(spec.label), palm[0], palm[1] - 60, 'center');
         if (p >= 1) {
           gestureRef.current(spec.action);
           flash = { text: spec.done, until: now + 1200 };
@@ -353,7 +354,7 @@ export function VisionMode({
           hist.length = 0;
         }
       }
-      if (flash && now < flash.until && palm) chip(g, `✓ ${flash.text}`, palm[0], palm[1] - 60, 'center', acc);
+      if (flash && now < flash.until && palm) chip(g, `✓ ${tr(flash.text)}`, palm[0], palm[1] - 60, 'center', acc);
     };
     draw();
     return () => {
@@ -363,7 +364,7 @@ export function VisionMode({
     };
   }, [track, stream]);
 
-  const trackLabel = !track ? 'Gestures off' : trackState === 'on' ? 'Gestures on' : trackState === 'failed' ? 'Gestures failed' : 'Gestures loading…';
+  const trackLabel = !track ? tr('Gestures off') : trackState === 'on' ? tr('Gestures on') : trackState === 'failed' ? tr('Gestures failed') : tr('Gestures loading…');
 
   return (
     <>
@@ -373,7 +374,7 @@ export function VisionMode({
         style={float === 'page' ? { left: pos.x, top: pos.y } : undefined}
         onPointerDown={drag}
         role="region"
-        aria-label="Vision mode camera"
+        aria-label={tr('Vision mode camera')}
       >
         <video
           ref={(v) => {
@@ -386,27 +387,27 @@ export function VisionMode({
         />
         <canvas ref={canvasRef} className="jv-vis-marks" aria-hidden />
         <div className="jv-vis-badge">
-          <span /> VISION · {stream ? 'camera on' : error ? 'no camera' : 'starting camera'}
+          <span /> {tr('VISION')} · {stream ? tr('camera on') : error ? tr('no camera') : tr('starting camera')}
         </div>
         <div className="jv-vis-bar">
           {float === 'none' ? (
-            <button onClick={() => void mini()} title="Float the camera over other apps while Ultron works">
+            <button onClick={() => void mini()} title={tr('Float the camera over other apps while Ultron works')}>
               ⧉ Mini
             </button>
           ) : (
-            <button onClick={full}>⤢ Full screen</button>
+            <button onClick={full}>⤢ {tr('Full screen')}</button>
           )}
           {float === 'none' && (
-            <button onClick={() => setTrack((t) => !t)} aria-pressed={track} title="Hand gestures and object labels">
+            <button onClick={() => setTrack((t) => !t)} aria-pressed={track} title={tr('Hand gestures and object labels')}>
               {trackLabel}
             </button>
           )}
-          <button onClick={onExit}>✕ Exit vision</button>
+          <button onClick={onExit}>✕ {tr('Exit vision')}</button>
         </div>
         {float === 'none' && track && trackState === 'on' && (
           <div className="jv-vis-help" aria-hidden>
-            <span>✋ hold while I talk: stop</span>
-            <span>☝ hold: “what is this?”</span>
+            <span>{tr('✋ hold while I talk: stop')}</span>
+            <span>{tr('☝ hold: “what is this?”')}</span>
           </div>
         )}
         {error && <p className="jv-vis-err">{error}</p>}
@@ -417,10 +418,10 @@ export function VisionMode({
           <div className="pip">
             <video ref={attach} autoPlay muted playsInline />
             <div className="pip-badge">
-              <span /> ULTRON · VISION
+              <span /> ULTRON · {tr('VISION')}
             </div>
             <div className="pip-bar">
-              <button onClick={full}>⤢ Back</button>
+              <button onClick={full}>⤢ {tr('Back')}</button>
               <button onClick={onExit}>✕</button>
             </div>
           </div>,

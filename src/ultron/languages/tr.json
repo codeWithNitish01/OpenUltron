@@ -1,0 +1,12 @@
+{
+  "code": "tr",
+  "name": "Turkish",
+  "native_name": "Türkçe",
+  "script": "",
+  "tts_voice": "tr-TR-AhmetNeural",
+  "send": "gönder|gönderin|ilet|onayla|onaylayın|siparişi|tweetle|yayınlayın|paylaşın|yayınla|paylaş|yanıtla|satın al|öde|sipariş|yorum yap",
+  "delete": "sil|silin|boşalt|boşaltın|sıfırla|sıfırlayın|kaldırın|kaldır|yükle|biçimlendir|oturumu kapat|çıkış yap|yeniden başlat|izin ver|kabul et|çöp",
+  "search": "ara|arama",
+  "password": "şifre|şifreniz|şifrenizi|parola|parolanız|parolanızı",
+  "checked_by": ""
+}

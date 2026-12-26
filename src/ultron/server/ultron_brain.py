@@ -34,6 +34,7 @@ from pydantic import BaseModel, Field
 from ultron import languages
 from ultron.engine.openai_compat_engines import normalize_openai_base_url
 from ultron.first_run import has_model, key_refused, ollama_host, ollama_models
+from ultron.languages import ui
 from ultron.server.cloud_router import _int_env
 from ultron.server.ultron_safety import log_action, recent_actions, redact
 
@@ -196,6 +197,7 @@ def _unverified_spoken_reply(
         ),
         "",
     )
+    last = languages.plain(last)
     # Only what _approved would act on: a yes, or a yes restating a PC action.
     runs = _YES.match(last) or (
         draft.get("kind") == "pc" and _restates(last, draft.get("say", ""))
@@ -1387,6 +1389,7 @@ def _announce(d: dict[str, Any]) -> str:
 
 def _approved(conv: str, draft: dict[str, Any], last: str) -> str | None:
     """Handle a pending draft/action. Returns the reply, or None to continue normally."""
+    last = languages.plain(last)
     tool = draft.get("tool", "draft_email" if draft.get("kind") != "pc" else "")
     approves = _YES.match(last) or (
         draft.get("kind") == "pc" and _restates(last, draft.get("say", ""))
@@ -2433,6 +2436,8 @@ class _ReplyRequest(BaseModel):
     image: str | None = Field(None, max_length=3_000_000)
     # Heard rather than typed: answering a pending action then needs a voice match.
     spoken: bool = False
+    # The language Ultron's own sentences leave in, like "es". Empty: English.
+    lang: str = Field("", max_length=20)
 
 
 # A status frame in the reply stream: ASCII record separator, one JSON line.
@@ -2507,12 +2512,14 @@ def ultron_apps(request: Request, day: str = "today") -> dict[str, Any]:
 def ultron_reply(req: _ReplyRequest, request: Request) -> dict[str, Any]:
     _check(request, json_body=True)
     if _unverified_spoken_reply(req.conversation_id, req.spoken, req.messages):
-        return {"text": _UNVERIFIED.strip(), "draft_pending": True}
+        text = ui.say(_UNVERIFIED.strip(), req.lang)
+        return {"text": text, "draft_pending": True}
     try:
         text, pending = reply(req.conversation_id, req.messages)
     except _NoBrain as exc:
         logger.warning("Ultron reply failed: %s", exc)
         raise HTTPException(status_code=503, detail=str(exc)) from exc
+    text = ui.say(text, req.lang)
     from ultron.server import assistant_tools
 
     assistant_tools.remember_said(text)
@@ -2533,7 +2540,7 @@ def ultron_reply_stream(req: _ReplyRequest, request: Request) -> StreamingRespon
 
         said = ""  # each sentence is remembered as soon as it's complete
         if _unverified_spoken_reply(req.conversation_id, req.spoken, req.messages):
-            yield _UNVERIFIED
+            yield ui.say(_UNVERIFIED, req.lang)
             return
         try:
             messages = req.messages
@@ -2560,6 +2567,7 @@ def ultron_reply_stream(req: _ReplyRequest, request: Request) -> StreamingRespon
                 messages = vision_mode.with_view(messages, seen)
             for item in reply_events(req.conversation_id, messages):
                 if isinstance(item, str):
+                    item = ui.say(item, req.lang)
                     said += item
                     if re.search(r"[.!?।]\s*$", said):
                         assistant_tools.remember_said(said)
@@ -2572,7 +2580,7 @@ def ultron_reply_stream(req: _ReplyRequest, request: Request) -> StreamingRespon
             detail = _explain_brain_error(exc)
             if req.events:
                 yield event_frame({"type": "error", "detail": detail})
-            yield f" {detail['message']}"
+            yield f" {ui.say(detail['message'], req.lang)}"
         finally:
             assistant_tools.remember_said(said)
 
@@ -2722,6 +2730,7 @@ def _ultron_version() -> str:
 
 class _SpeakRequest(BaseModel):
     text: str = Field(max_length=1500)
+    lang: str = Field("", max_length=20)
 
 
 @ultron_router.post("/v1/ultron/speak")
@@ -2731,7 +2740,7 @@ def ultron_speak(req: _SpeakRequest, request: Request) -> Response:
     from ultron import ultron_voice
 
     try:
-        audio, sr = ultron_voice.synth(req.text)
+        audio, sr = ultron_voice.synth(req.text, lang=req.lang)
     except Exception as exc:
         logger.warning("Ultron voice failed: %s", type(exc).__name__)
         raise HTTPException(status_code=503, detail="voice unavailable") from exc
@@ -2763,9 +2772,22 @@ def ultron_set_accessibility(req: _Accessibility, request: Request) -> dict[str,
 
 
 @ultron_router.get("/v1/ultron/actions")
-def ultron_actions(request: Request, limit: int = 100) -> dict[str, Any]:
+def ultron_actions(
+    request: Request, limit: int = 100, lang: str = ""
+) -> dict[str, Any]:
     _check(request)
-    return {"actions": recent_actions(limit)}
+    return {"actions": _shown_actions(limit, lang)}
+
+
+def _shown_actions(limit: int, lang: str) -> list[dict[str, Any]]:
+    """The newest actions for the window. The log itself stays in English."""
+    out = []
+    for a in recent_actions(limit):
+        a["result"] = ui.say(a["result"], lang)
+        if shown := ui.tool(a["tool"], lang):
+            a["label"] = shown[0]
+        out.append(a)
+    return out
 
 
 @ultron_router.get("/v1/ultron/bugbounty")
@@ -2793,7 +2815,7 @@ class _ToolSwitch(BaseModel):
 
 
 @ultron_router.get("/v1/ultron/tools")
-def ultron_tools(request: Request) -> list[dict[str, Any]]:
+def ultron_tools(request: Request, lang: str = "") -> list[dict[str, Any]]:
     """Every tool, with its group and whether it is on, for the HUD's tool menu."""
     _check(request)
     off = _tools_off()
@@ -2802,15 +2824,19 @@ def ultron_tools(request: Request) -> list[dict[str, Any]]:
         for m in _modules()
         for t in m.TOOLS
     }
-    return [
-        {
-            "name": (name := t["function"]["name"]),
+    out = []
+    for t in _all_tools():
+        name = t["function"]["name"]
+        row = {
+            "name": name,
             "description": t["function"].get("description", ""),
             "group": groups.get(name, "assistant"),
             "on": name not in off,
         }
-        for t in _all_tools()
-    ]
+        if shown := ui.tool(name, lang):
+            row["label"], row["description"] = shown
+        out.append(row)
+    return out
 
 
 @ultron_router.post("/v1/ultron/tools")
@@ -2833,12 +2859,12 @@ def ultron_tool_switch(req: _ToolSwitch, request: Request) -> dict[str, bool]:
 
 
 @ultron_router.post("/v1/ultron/pilot")
-def ultron_pilot(request: Request, on: bool) -> dict[str, Any]:
+def ultron_pilot(request: Request, on: bool, lang: str = "") -> dict[str, Any]:
     """The HUD's Pilot button and the tray menu turn Pilot mode on or off."""
     _check(request)
     from ultron.server import pilot_mode
 
-    return {"say": _pilot(on), "on": pilot_mode.STATE["on"]}
+    return {"say": ui.say(_pilot(on), lang), "on": pilot_mode.STATE["on"]}
 
 
 @ultron_router.post("/v1/ultron/sentinel")
@@ -3054,7 +3080,7 @@ def ultron_health(request: Request) -> dict[str, Any]:
 
 
 @ultron_router.get("/v1/ultron/stats")
-def ultron_stats(request: Request) -> dict[str, Any]:
+def ultron_stats(request: Request, lang: str = "") -> dict[str, Any]:
     """Live stats plus the self test and system check, for the HUD. Read-only."""
     _check(request)
     from ultron.server import self_dev
@@ -3063,7 +3089,7 @@ def ultron_stats(request: Request) -> dict[str, Any]:
         **machine_stats(),
         **self_dev.board(),
         "activity": self_dev.activity(),
-        "actions": recent_actions(5),  # already redacted when logged
+        "actions": _shown_actions(5, lang),  # already redacted when logged
     }
 
 
@@ -3391,7 +3417,7 @@ def ultron_presence_set(request: Request, body: dict[str, Any]) -> dict[str, Any
 
 @ultron_router.get("/v1/ultron/events")
 def ultron_events(
-    request: Request, client: str = "hud", listening: bool = False
+    request: Request, client: str = "hud", listening: bool = False, lang: str = ""
 ) -> dict[str, Any]:
     """Reminders / morning brief waiting to be spoken. The HUD reports when it
     is listening so the background desktop app pauses its own mic (no double answers)."""
@@ -3407,8 +3433,13 @@ def ultron_events(
     from ultron import owner_lock
     from ultron.server import pilot_mode, sentinel_mode
 
+    events = assistant_tools.pop_events() if take else []
+    for e in events:
+        if (text := ui.say(e["text"], lang)) != e["text"]:
+            assistant_tools.remember_said(text)  # what the mic may hear back
+            e["text"] = text
     return {
-        "events": assistant_tools.pop_events() if take else [],
+        "events": events,
         "hud_listening": hud_listening(),
         "look": sentinel_mode.look(),
         "restart_at": _RESTART["at"],

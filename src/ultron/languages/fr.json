@@ -1,0 +1,12 @@
+{
+  "code": "fr",
+  "name": "French",
+  "native_name": "Français",
+  "script": "",
+  "tts_voice": "fr-FR-YvesNeural",
+  "send": "envoyer|publier|répondre|acheter|payer|commander|transférer|partager|commenter",
+  "delete": "supprimer|effacer|installer|désinstaller|formater|déconnexion|se déconnecter|redémarrer|éteindre|autoriser|accepter|corbeille",
+  "search": "recherche|rechercher",
+  "password": "mot de passe|code secret",
+  "checked_by": ""
+}
