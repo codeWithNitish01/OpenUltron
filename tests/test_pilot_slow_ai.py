@@ -112,7 +112,7 @@ def test_when_every_model_fails_the_reason_is_worded_for_the_user(ai, monkeypatc
     ai.lines["own"] = [httpx.ReadTimeout("x")]
     ai.lines["brain"] = [httpx.ConnectError("refused")]
     ai.lines[LOCAL] = [httpx.ConnectError("no local")]
-    with pytest.raises(b._NoBrain, match="I can't reach my AI brain") as excinfo:
+    with pytest.raises(b._NoBrain, match="OmniRoute.*running") as excinfo:
         list(pm._stream([]))
     # the raw failure stays out of what the user hears
     assert "no local" not in str(excinfo.value)
@@ -155,6 +155,21 @@ def test_a_rejected_key_is_not_worded_as_a_missing_offline_model(
     with pytest.raises(b._NoBrain, match=expected) as excinfo:
         list(pm._stream([]))
     assert "ollama pull" not in str(excinfo.value)
+
+
+@pytest.mark.parametrize(
+    ("code", "expected"),
+    [(401, "didn't accept the key"), (429, "usage limit")],
+)
+def test_a_slow_offline_model_does_not_hide_the_providers_reason(
+    ai, monkeypatch, code, expected
+):
+    monkeypatch.delenv("ULTRON_PROVIDER", raising=False)
+    ai.lines["own"] = [httpx.ReadTimeout("x")]
+    ai.status["brain"] = code
+    ai.lines[LOCAL] = [httpx.ReadTimeout("x")]
+    with pytest.raises(b._NoBrain, match=expected):
+        list(pm._stream([]))
 
 
 def test_an_unreachable_cloud_keeps_the_missing_model_message(ai, monkeypatch):
