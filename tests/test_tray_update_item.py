@@ -215,7 +215,10 @@ def _poll(monkeypatch, bodies, started=0.0):
         if polls["n"] == len(bodies):
             raise _Polled
 
-    monkeypatch.setattr(ultron_desktop.httpx, "get", _get)
+    class _Client:
+        get = staticmethod(_get)
+
+    monkeypatch.setattr(ultron_desktop.httpx, "Client", _Client)
     monkeypatch.setattr(ultron_desktop, "float_hud", lambda *a: None)
     monkeypatch.setattr(ultron_desktop.time, "sleep", _sleep)
     app._update = lambda: calls.append("update")
