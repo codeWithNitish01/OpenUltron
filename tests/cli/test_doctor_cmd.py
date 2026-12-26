@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
@@ -22,6 +23,22 @@ from ultron.cli.doctor_cmd import (
 )
 from ultron.core.config import UltronConfig
 from ultron.core.registry import EngineRegistry
+
+# What doctor --fix writes into os.environ itself (not via monkeypatch, so pytest
+# would not undo it). A leftover OMNIROUTE_LOCAL_FALLBACK silently became the local
+# model every later test resolved, which read as a Pilot fallback bug in CI.
+_FIX_ENV = ("OMNIROUTE_LOCAL_FALLBACK", "OLLAMA_HOST")
+
+
+@pytest.fixture(autouse=True)
+def _no_fix_env_leak():
+    saved = {k: os.environ.get(k) for k in _FIX_ENV}
+    yield
+    for key, value in saved.items():
+        if value is None:
+            os.environ.pop(key, None)
+        else:
+            os.environ[key] = value
 
 
 class TestDoctorHelp:
