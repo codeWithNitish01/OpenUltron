@@ -302,8 +302,6 @@ def _stream(messages: list[dict[str, Any]]):  # -> Iterator[str]
                 # what the user needs, not "ollama pull".
                 logger.warning("Local %s isn't installed", b.LOCAL_MODEL)
                 raise b._NoBrain(b._why_no_brain(exc, headers)) from exc
-            except b._NoBrain:  # already worded for the user
-                raise
             except (httpx.HTTPError, TimeoutError) as local_exc:
                 logger.warning(
                     "Pilot local %s failed too (%s)", b.LOCAL_MODEL, local_exc
