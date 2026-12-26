@@ -21,12 +21,12 @@ export const wakeTurn = (on: boolean, screenOff = true): Promise<void> => invoke
 export const wakeDelete = (): Promise<void> => invoke('plugin:ultronwake|delete');
 export const wakeFront = (): Promise<void> => invoke('plugin:ultronwake|front');
 /** Ultron listens or talks itself: the service lets go of the microphone. */
-export const wakeBusy = (busy: boolean): void => void invoke('plugin:ultronwake|busy', { busy }).catch(() => undefined);
+export const wakeBusy = (busy: boolean): Promise<void> => invoke<void>('plugin:ultronwake|busy', { busy }).catch(() => undefined);
 
-/** Calls back each time someone says "Hey Ultron", also when that is what opened the app. */
-export function onCalled(answer: () => void): void {
-  const channel = new Channel<{ called?: boolean }>();
-  channel.onmessage = (m) => void (m.called && answer());
+/** Calls back each time someone says "Hey Ultron", also when that is what opened the app, and when you leave Ultron. */
+export function onCalled(answer: () => void, left: () => void): void {
+  const channel = new Channel<{ called?: boolean; left?: boolean }>();
+  channel.onmessage = (m) => (m.called ? answer() : m.left && left());
   void invoke('plugin:ultronwake|watch', { onCalled: channel }).catch(() => undefined);
 }
 
