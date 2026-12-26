@@ -3184,6 +3184,8 @@ def ultron_test_model(req: _BrainTest, request: Request) -> dict[str, Any]:
             "error": f"{type(exc).__name__}: {exc}",
             "ms": int((time.time() - started) * 1000),
         }
+
+
 def _omniroute_models() -> list[str] | None:
     """The models the local OmniRoute gateway serves, or None when it does not answer.
 
