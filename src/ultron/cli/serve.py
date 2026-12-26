@@ -600,6 +600,8 @@ def serve(
         speech_backend = get_speech_backend(config)
         if speech_backend:
             console.print(f"  Speech: [cyan]{speech_backend.backend_id}[/cyan]")
+            if hasattr(speech_backend, "warm"):
+                speech_backend.warm()  # or the first spoken question waits for it
     except Exception as exc:
         logger.debug("Speech backend discovery failed: %s", exc)
 
