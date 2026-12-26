@@ -6,7 +6,7 @@ import { authHeaders, fetchUltronDiagnostics, synthesizeSpeech, transcribeAudio 
 import { cameraCommand, checkLink, fetchHistory, hub, isSynced, listenOnce, loadLink, logTurn, LOOK_SAID, askedLook, lookCommand, onPhone, saveLink, shownLook, speakNative, stopNative, type Cam, type PhoneLink } from '../lib/phone';
 import { drawSphere, fire, makeMesh } from '../lib/neuralSphere';
 import { isHindi, replyIn } from '../lib/language';
-import { isBargeIn, isPastEcho } from '../lib/echo';
+import { isBargeIn, isPastEcho, shouldBargeIn, STOP_WORDS } from '../lib/echo';
 import { afterReply, backoff, BANNER, isDown, type Refusal } from '../lib/refusal';
 import { checkNoAudio, checkOwnerPcm, ignoredNote, isIgnoredNote, isOwnerBlob, type Verdict } from '../lib/voiceCheck';
 import { monthStats } from '../lib/supportStats';
@@ -22,11 +22,14 @@ import { UpdateSheet, useUpdate } from '../components/PhoneUpdate';
 import { LinkQr, PhoneScan } from '../components/PhoneLink';
 import { PhoneSetup, type SetupStep } from '../components/PhoneSetup';
 import { onCalled, wakeBusy } from '../lib/wake';
+import { Tip } from '../components/Tip';
 import { answer, cloudNames, forgetPcKeys, gemmaState, pcKeys, routes as phoneRoutes, warmGemma, why } from '../lib/brain';
 import { hydrateVault } from '../lib/vault';
 import { parseCommand, runCommand } from '../lib/commands';
+import { routineCommand } from '../lib/routines';
 import { fly, pilotState } from '../lib/pilot';
-import { facts, HANDS_NOTE, memoryCommand, memoryNote } from '../lib/skills';
+import { lessons, parseTask, runTask } from '../lib/teach';
+import { facts, HANDS_NOTE, HANDS_SAID, memoryCommand, memoryNote, recitesHands } from '../lib/skills';
 import { PhoneVision } from '../components/PhoneVision';
 import { IN_APP, VisionMode, visionFrame } from '../components/VisionMode';
 import { OrbParams, demoFrame, resolveOrbState, splitStatusFrames, type BrainErrorDetail, type Effort, type OrbEvent, type OrbState } from '../lib/orbStates';
@@ -127,7 +130,6 @@ const NEW_CHAT = /^\W*(ultron\W+)?(start (a )?)?(new|fresh) (conversation|chat)\
 const FOLLOW_UP_MS = 30000; // wake word needed again after 30 s of quiet
 // Saying just one of these while Ultron talks stops it, with no reply.
 const LEARN_VOICE = /\b(learn|train on|record|set up|remember) my voice\b/i;
-const STOP_WORDS = /^\s*(ok(ay)?\s+)?((ultron|ultron)\s+)?(stop|wait|hold on|enough|shut up|quiet|ruko|bas|chup)\b[\s.!,]*(ultron|ultron|please)?[\s.!]*$/i;
 const THRESHOLDS = [0.035, 0.026, 0.018, 0.012, 0.008];
 
 type Ring = { buf: Float32Array; pos: number; rate: number; stop: () => void };
@@ -853,13 +855,11 @@ export function UltronPage() {
       }
       netErrRef.current = 0;
       setHeardLive(live);
-      // Barge-in: stop Ultron when you talk over it, not after your sentence ends:
-      // "stop"/"wait", or 3+ words that are mostly not its own (its voice, misheard,
-      // or the desktop app talking, used to cut it off mid-sentence).
+      // Barge-in: stop words cut it off while thinking or speaking; talking
+      // over it only counts while it is actually speaking. During "thinking"
+      // a late result of the user's own question must not abort the reply.
       const p = phaseRef.current;
-      if ((p === 'speaking' || p === 'thinking') && settingsRef.current.bargeIn) {
-        if (STOP_WORDS.test(live) || isBargeIn(live, spokenRef.current)) bargeRef.current();
-      }
+      if (shouldBargeIn(p, live, spokenRef.current, settingsRef.current.bargeIn)) bargeRef.current();
       window.clearTimeout(timer);
       timer = window.setTimeout(commit, settingsRef.current.pauseMs);
     };
@@ -995,6 +995,11 @@ export function UltronPage() {
     markSpoke(); // keep filtering echo of the cut-off reply
     abortRef.current?.abort();
     abortRef.current = null;
+    // Drop the empty "thinking" reply line if it never got any text (e.g. stopped
+    // while thinking): otherwise its "···" placeholder stays in the transcript.
+    setLog((l) =>
+      l.length && l[l.length - 1].role === 'ultron' && !l[l.length - 1].text ? l.slice(0, -1) : l,
+    );
     if (onPhone()) stopNative();
     else speechSynthesis.cancel();
     try {
@@ -1033,10 +1038,27 @@ export function UltronPage() {
         abortRef.current = null;
         return go('idle');
       }
-      const newLook = onPhone() ? lookCommand(text) : null;
+      // A task you taught comes first: its name may read like a command ("open YouTube and…").
+      const known = onPhone() ? await lessons() : [];
+      const task = onPhone() ? parseTask(text, known.map((l) => l.name)) : null;
+      if (task && (task.do === 'learn' || task.do === 'replay')) {
+        const state = await pilotState();
+        if (state !== 'ready') {
+          setPilotCard(state);
+          abortRef.current = null;
+          return go('idle');
+        }
+      }
+      const newLook = onPhone() && !task ? lookCommand(text) : null;
       if (newLook) setLook(newLook);
-      const command = onPhone() && !newLook ? parseCommand(text, isSynced()) : null;
-      const did = (newLook && LOOK_SAID[newLook]) || (onPhone() && !isSynced() && memoryCommand(text)) || (command && (await runCommand(command)));
+      const routine = onPhone() && !task && !newLook ? await routineCommand(text, () => runId === runIdRef.current) : null;
+      const command = onPhone() && !task && !newLook && !routine ? parseCommand(text, isSynced()) : null;
+      const did =
+        (task && (await runTask(task, known, abort.signal))) ||
+        (newLook && LOOK_SAID[newLook]) ||
+        routine ||
+        (onPhone() && !isSynced() && memoryCommand(text)) ||
+        (command && (await runCommand(command)));
       if (runId !== runIdRef.current) return;
       if (did) {
         say({ role: 'ultron', text: did });
@@ -1078,10 +1100,10 @@ export function UltronPage() {
         { role: 'assistant', content: `I am Ultron, ${s.callMe || 'sir'}, an Artificial Intelligence created by your creator.` },
       ];
       // Away from the PC the phone looks things up itself; linked, the PC's brain does.
-      const known = onPhone() && !isSynced() ? (visionRef.current ? '' : HANDS_NOTE) + memoryNote() + (await facts(text, abort.signal)) : '';
+      const looked = onPhone() && !isSynced() ? (visionRef.current ? '' : HANDS_NOTE) + memoryNote() + (await facts(text, abort.signal)) : '';
       if (runId !== runIdRef.current) return;
       const language = replyIn(text, s.lang);
-      const messages = [{ role: 'system', content: systemPrompt(s) + known + language }, ...persona, ...historyRef.current.slice(-HISTORY_LIMIT)];
+      const messages = [{ role: 'system', content: systemPrompt(s) + looked + language }, ...persona, ...historyRef.current.slice(-HISTORY_LIMIT)];
 
       // Sentences are voiced as soon as they complete, in order, so speech
       // starts long before the whole reply has been generated.
@@ -1159,6 +1181,7 @@ export function UltronPage() {
       const feed = (delta: string) => {
         full += delta;
         pending += delta;
+        if (onPhone() && recitesHands(full)) full = pending = HANDS_SAID; // before askedLook: the note names both looks
         const to = onPhone() ? askedLook(full) : null; // the AI understood a wish for another look
         if (to) {
           setLook(to);
@@ -1260,7 +1283,7 @@ export function UltronPage() {
         setLocal(route.name === 'Gemma');
         try {
           // Gemma gets the short rules and no worked example: every word costs it time.
-          const asked = route.name === 'Gemma' ? [{ role: 'system', content: systemPrompt(s, true) + known + language }, ...historyRef.current.slice(-HISTORY_LIMIT)] : messages;
+          const asked = route.name === 'Gemma' ? [{ role: 'system', content: systemPrompt(s, true) + looked + language }, ...historyRef.current.slice(-HISTORY_LIMIT)] : messages;
           for await (const delta of answer(route, asked, image, abort.signal)) {
             if (runId !== runIdRef.current) return;
             feed(delta);
@@ -1949,31 +1972,38 @@ export function UltronPage() {
             <span>{now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
             <small>{now.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })}</small>
           </div>
-          <button
-            className={`jv-icon ${vision ? 'jv-icon-on' : ''}`}
-            onClick={() => setVision((v) => !v)}
-            aria-label={vision ? 'Exit vision mode' : 'Vision mode'}
-            aria-pressed={vision}
-            title="Vision mode: show Ultron anything through your webcam"
-          >
-            <Eye size={18} />
-          </button>
-          <button className="jv-icon" onClick={openActions} aria-label="Activity log" title="Everything Ultron did">
-            <History size={18} />
-          </button>
-          <button className="jv-icon" onClick={() => setShowSettings(true)} aria-label="Settings">
-            <Settings2 size={18} />
-          </button>
-          <button
-            className="jv-icon"
-            onClick={() => {
-              shutdown();
-              navigate('/');
-            }}
-            aria-label="Exit voice mode (Esc)"
-          >
-            <X size={18} />
-          </button>
+          <Tip text="Vision mode: show Ultron anything through your webcam" side="bottom">
+            <button
+              className={`jv-icon ${vision ? 'jv-icon-on' : ''}`}
+              onClick={() => setVision((v) => !v)}
+              aria-label={vision ? 'Exit vision mode' : 'Vision mode'}
+              aria-pressed={vision}
+            >
+              <Eye size={18} />
+            </button>
+          </Tip>
+          <Tip text="Activity log: every tool Ultron used, newest first, with secrets hidden" side="bottom">
+            <button className="jv-icon" onClick={openActions} aria-label="Activity log">
+              <History size={18} />
+            </button>
+          </Tip>
+          <Tip text="Settings: look, voice, language, privacy and which AI answers" side="bottom">
+            <button className="jv-icon" onClick={() => setShowSettings(true)} aria-label="Settings">
+              <Settings2 size={18} />
+            </button>
+          </Tip>
+          <Tip text="Exit voice mode (Esc)" side="left">
+            <button
+              className="jv-icon"
+              onClick={() => {
+                shutdown();
+                navigate('/');
+              }}
+              aria-label="Exit voice mode (Esc)"
+            >
+              <X size={18} />
+            </button>
+          </Tip>
         </div>
       </header>
 
@@ -2027,27 +2057,31 @@ export function UltronPage() {
           </div>
           <div className="jv-mode-pills">
             {!onPhone() && (
-              <button
-                className={`jv-vis-pill ${settings.autoListen ? 'jv-on' : ''}`}
-                onClick={() => toggleHandsFree(!settings.autoListen)}
-                aria-pressed={!!settings.autoListen}
-                title="Hands-free mode: start listening automatically without pressing Space."
-              >
-                <Mic size={16} aria-hidden /> {settings.autoListen ? 'Hands-free on' : 'Hands-free'}
-              </button>
+              <Tip text="Hands-free mode: start listening automatically without pressing Space.">
+                <button
+                  className={`jv-vis-pill ${settings.autoListen ? 'jv-on' : ''}`}
+                  onClick={() => toggleHandsFree(!settings.autoListen)}
+                  aria-pressed={!!settings.autoListen}
+                >
+                  <Mic size={16} aria-hidden /> {settings.autoListen ? 'Hands-free on' : 'Hands-free'}
+                </button>
+              </Tip>
             )}
-            <button className={`jv-vis-pill ${vision ? 'jv-on' : ''}`} onClick={() => setVision((v) => !v)} aria-pressed={vision}>
-              <Eye size={16} aria-hidden /> {vision ? 'Exit vision' : 'Vision mode'}
-            </button>
-            {!onPhone() && (
-              <button
-                className={`jv-vis-pill ${pilot ? 'jv-on' : ''}`}
-                onClick={togglePilot}
-                aria-pressed={!!pilot}
-                title="Pilot mode: tell Ultron what to do and it drives your mouse and keyboard. Esc twice stops it."
-              >
-                <Crosshair size={16} aria-hidden /> {pilot ? `Pilot · ${pilot.slice(0, 28)}` : 'Pilot mode'}
+            <Tip text="Vision mode: show Ultron anything through your webcam (one frame per question).">
+              <button className={`jv-vis-pill ${vision ? 'jv-on' : ''}`} onClick={() => setVision((v) => !v)} aria-pressed={vision}>
+                <Eye size={16} aria-hidden /> {vision ? 'Exit vision' : 'Vision mode'}
               </button>
+            </Tip>
+            {!onPhone() && (
+              <Tip text="Pilot mode: tell Ultron what to do and it drives your mouse and keyboard. Esc twice stops it.">
+                <button
+                  className={`jv-vis-pill ${pilot ? 'jv-on' : ''}`}
+                  onClick={togglePilot}
+                  aria-pressed={!!pilot}
+                >
+                  <Crosshair size={16} aria-hidden /> {pilot ? `Pilot · ${pilot.slice(0, 28)}` : 'Pilot mode'}
+                </button>
+              </Tip>
             )}
           </div>
           <p className="jv-live" aria-live="polite">{heardLive && `“${heardLive}”`}</p>
@@ -2209,12 +2243,16 @@ export function UltronPage() {
       </main>
 
       <form className="jv-bar" onSubmit={sendTyped}>
-        <button type="button" className={`jv-mic ${listening ? 'on' : ''}`} onClick={onCore} aria-label={listening ? 'Stop listening' : 'Start listening'}>
-          {phase === 'speaking' || phase === 'thinking' ? <Square size={18} /> : listening ? <Mic size={20} /> : <MicOff size={20} />}
-        </button>
-        <button type="button" className="jv-icon jv-toolbtn" onClick={() => setToolMenu((o) => !o)} aria-label="Tools" aria-expanded={toolsOpen}>
-          <LayoutGrid size={18} />
-        </button>
+        <Tip text={listening ? 'Stop listening' : 'Start listening (Space)'}>
+          <button type="button" className={`jv-mic ${listening ? 'on' : ''}`} onClick={onCore} aria-label={listening ? 'Stop listening' : 'Start listening'}>
+            {phase === 'speaking' || phase === 'thinking' ? <Square size={18} /> : listening ? <Mic size={20} /> : <MicOff size={20} />}
+          </button>
+        </Tip>
+        <Tip text="Tools menu: everything Ultron can use, switched on or off. Type / to filter.">
+          <button type="button" className="jv-icon jv-toolbtn" onClick={() => setToolMenu((o) => !o)} aria-label="Tools" aria-expanded={toolsOpen}>
+            <LayoutGrid size={18} />
+          </button>
+        </Tip>
         {toolsOpen && (
           <div className="jv-tools" role="group" aria-label="Tools">
             {shownTools.length === 0 && <p>No matching tool.</p>}
@@ -2417,55 +2455,67 @@ export function UltronPage() {
             </fieldset>
 
             <label>
-              Look
-              <select value={look} onChange={(e) => setLook(e.target.value as Look)}>
-                <option value="orb">Orb</option>
-                <option value="humanoid">Humanoid (Sentinel hologram, full screen)</option>
-              </select>
+              <span>Look</span>
+              <Tip text="How Ultron looks on screen: the orb, or the full-screen humanoid sentinel.">
+                <select value={look} onChange={(e) => setLook(e.target.value as Look)}>
+                  <option value="orb">Orb</option>
+                  <option value="humanoid">Humanoid (Sentinel hologram, full screen)</option>
+                </select>
+              </Tip>
             </label>
 
             <label>
-              Core
-              <select value={settings.orb} onChange={(e) => update({ orb: e.target.value as Settings['orb'] })}>
-                <option value="neural">Neural orb (red dust cloud, reacts to every state)</option>
-                <option value="classic">Classic web (lighter, no WebGL)</option>
-              </select>
+              <span>Core</span>
+              <Tip text="The orb renderer. Neural orb is the WebGL particle cloud; Classic web is lighter and needs no WebGL.">
+                <select value={settings.orb} onChange={(e) => update({ orb: e.target.value as Settings['orb'] })}>
+                  <option value="neural">Neural orb (red dust cloud, reacts to every state)</option>
+                  <option value="classic">Classic web (lighter, no WebGL)</option>
+                </select>
+              </Tip>
             </label>
 
             <label>
-              Brain
-              <select value={settings.model} onChange={(e) => update({ model: e.target.value as Settings['model'] })}>
-                <option value="ultron-free">Cloud first (fast, free, auto-fallback)</option>
-                <option value="qwen3.5:2b">Local only (private, slower)</option>
-              </select>
+              <span>Brain</span>
+              <Tip text="Cloud first asks the free cloud router first and falls back to the local Ollama model. Local only never sends your prompt off this PC (slower).">
+                <select value={settings.model} onChange={(e) => update({ model: e.target.value as Settings['model'] })}>
+                  <option value="ultron-free">Cloud first (fast, free, auto-fallback)</option>
+                  <option value="qwen3.5:2b">Local only (private, slower)</option>
+                </select>
+              </Tip>
             </label>
 
             <label>
-              Speech recognition
-              <select value={settings.ears} onChange={(e) => update({ ears: e.target.value as Settings['ears'] })}>
-                <option value="browser">Instant (browser, live captions; audio goes to Microsoft/Google)</option>
-                <option value="whisper">Private (local Whisper, ~2–4 s slower)</option>
-              </select>
+              <span>Speech recognition</span>
+              <Tip text="How your speech becomes text. Instant uses the browser recognizer (fast, audio goes to Microsoft/Google). Private runs Whisper locally (2–4 s slower, nothing leaves this PC).">
+                <select value={settings.ears} onChange={(e) => update({ ears: e.target.value as Settings['ears'] })}>
+                  <option value="browser">Instant (browser, live captions; audio goes to Microsoft/Google)</option>
+                  <option value="whisper">Private (local Whisper, ~2–4 s slower)</option>
+                </select>
+              </Tip>
             </label>
 
             <label>
-              Language you speak
-              <select value={settings.lang} onChange={(e) => update({ lang: e.target.value as Settings['lang'] })}>
-                <option value="en-IN">English (India)</option>
-                <option value="en-GB">English (UK)</option>
-                <option value="en-US">English (US)</option>
-                <option value="hi-IN">Hindi (Ultron replies in Hindi)</option>
-                <option value="pt-BR">Português (Brasil)</option>
-              </select>
+              <span>Language you speak</span>
+              <Tip text="The language you speak to Ultron in. Hindi makes Ultron reply in Hindi.">
+                <select value={settings.lang} onChange={(e) => update({ lang: e.target.value as Settings['lang'] })}>
+                  <option value="en-IN">English (India)</option>
+                  <option value="en-GB">English (UK)</option>
+                  <option value="en-US">English (US)</option>
+                  <option value="hi-IN">Hindi (Ultron replies in Hindi)</option>
+                  <option value="pt-BR">Português (Brasil)</option>
+                </select>
+              </Tip>
             </label>
 
             <label>
-              Voice engine
-              <select value={settings.engine} onChange={(e) => update({ engine: e.target.value as Settings['engine'] })}>
-                <option value="ultron">Ultron (deep, metallic)</option>
-                <option value="browser">Instant (browser neural voices)</option>
-                <option value="kokoro">Kokoro (local, ~3 s per sentence)</option>
-              </select>
+              <span>Voice engine</span>
+              <Tip text="How Ultron sounds. Ultron is the deep metallic voice, browser is instant neural voices, Kokoro is local (~3 s per sentence, private).">
+                <select value={settings.engine} onChange={(e) => update({ engine: e.target.value as Settings['engine'] })}>
+                  <option value="ultron">Ultron (deep, metallic)</option>
+                  <option value="browser">Instant (browser neural voices)</option>
+                  <option value="kokoro">Kokoro (local, ~3 s per sentence)</option>
+                </select>
+              </Tip>
             </label>
 
             {settings.engine === 'browser' ? (
@@ -2501,11 +2551,13 @@ export function UltronPage() {
             </label>
 
             <label>
-              Replies
-              <select value={settings.replyStyle} onChange={(e) => update({ replyStyle: e.target.value as Settings['replyStyle'] })}>
-                <option value="short">Short and snappy</option>
-                <option value="detailed">Detailed</option>
-              </select>
+              <span>Replies</span>
+              <Tip text="How long Ultron's spoken answers are: short and snappy, or detailed.">
+                <select value={settings.replyStyle} onChange={(e) => update({ replyStyle: e.target.value as Settings['replyStyle'] })}>
+                  <option value="short">Short and snappy</option>
+                  <option value="detailed">Detailed</option>
+                </select>
+              </Tip>
             </label>
 
             <label>
@@ -2524,8 +2576,10 @@ export function UltronPage() {
             </label>
 
             <label className="jv-check">
-              <input type="checkbox" checked={settings.bargeIn} onChange={(e) => update({ bargeIn: e.target.checked })} />
-              Interrupt Ultron by talking over it (best with headphones)
+              <Tip text="While Ultron is speaking, start talking to interrupt it. Works best with headphones.">
+                <input type="checkbox" checked={settings.bargeIn} onChange={(e) => update({ bargeIn: e.target.checked })} />
+              </Tip>
+              <span>Interrupt Ultron by talking over it (best with headphones)</span>
             </label>
 
             <label>
@@ -2534,12 +2588,16 @@ export function UltronPage() {
             </label>
 
             <label className="jv-check">
-              <input type="checkbox" checked={!!settings.autoListen} onChange={(e) => toggleHandsFree(e.target.checked)} />
-              Hands-free (start listening automatically without pressing Space)
+              <Tip text="Ultron starts listening on its own after each reply, without pressing Space or the mic button.">
+                <input type="checkbox" checked={!!settings.autoListen} onChange={(e) => toggleHandsFree(e.target.checked)} />
+              </Tip>
+              <span>Hands-free (start listening automatically without pressing Space)</span>
             </label>
             <label className="jv-check">
-              <input type="checkbox" checked={settings.wakeWord} onChange={(e) => update({ wakeWord: e.target.checked })} />
-              Say “Ultron” to start (follow-ups within 30 s don’t need it)
+              <Tip text="Only start listening when you say “Ultron”. Follow-up questions within 30 seconds don’t need it again.">
+                <input type="checkbox" checked={settings.wakeWord} onChange={(e) => update({ wakeWord: e.target.checked })} />
+              </Tip>
+              <span>Say “Ultron” to start (follow-ups within 30 s don’t need it)</span>
             </label>
 
             <fieldset>
@@ -2864,7 +2922,8 @@ const CSS = `
 .jv-look-humanoid .jv-core-wrap{align-self:end;margin-bottom:6px}
 
 .jv-look-humanoid{background:#030102;--panel:rgba(10,2,3,.28)}
-.jv-top,.jv-stage,.jv-bar{z-index:1}
+.jv-top{z-index:2}
+.jv-stage,.jv-bar{z-index:1}
 .jv-fold{display:flex;align-items:center;gap:10px;width:100%;min-height:28px;padding:0;border:0;background:none;color:var(--acc);cursor:pointer;font:inherit;text-align:left}
 .jv-fold h2{margin:0!important}
 .jv-fold h2{flex:none}
@@ -3011,6 +3070,19 @@ const CSS = `
 .jv-voice li.next{border-color:color-mix(in srgb,var(--acc) 60%,transparent)}
 .jv-voice li.rec{border-color:var(--acc);box-shadow:0 0 16px color-mix(in srgb,var(--acc) 35%,transparent)}
 .jv-voice li.ok .jv-icon{color:#4ade80}
+.jv-tip{position:relative;display:inline-flex}
+.jv-tip-bubble{position:absolute;z-index:60;left:50%;bottom:calc(100% + 10px);transform:translateX(-50%) translateY(4px);width:max-content;max-width:260px;padding:8px 12px;border:1px solid var(--acc);border-radius:9px;background:#0a0305;color:var(--text);font:13px/1.4 "Segoe UI Variable","Segoe UI",system-ui,sans-serif;font-weight:400;letter-spacing:0;text-transform:none;text-align:left;white-space:normal;pointer-events:none;opacity:0;visibility:hidden;transition:opacity .15s ease,transform .15s ease,visibility .15s;box-shadow:0 8px 26px rgba(0,0,0,.55)}
+.jv-tip:hover>.jv-tip-bubble,.jv-tip:has(:focus-visible)>.jv-tip-bubble{opacity:1;visibility:visible;transform:translateX(-50%) translateY(0)}
+.jv-tip-bottom>.jv-tip-bubble{top:calc(100% + 10px);bottom:auto;transform:translateX(-50%) translateY(-4px)}
+.jv-tip-bottom:hover>.jv-tip-bubble,.jv-tip-bottom:has(:focus-visible)>.jv-tip-bubble{transform:translateX(-50%) translateY(0)}
+.jv-tip-left>.jv-tip-bubble{left:auto;right:calc(100% + 10px);top:50%;bottom:auto;transform:translateX(4px) translateY(-50%)}
+.jv-tip-left:hover>.jv-tip-bubble,.jv-tip-left:has(:focus-visible)>.jv-tip-bubble{transform:translateX(0) translateY(-50%)}
+.jv-tip-right>.jv-tip-bubble{left:calc(100% + 10px);top:50%;bottom:auto;transform:translateX(-4px) translateY(-50%)}
+.jv-tip-right:hover>.jv-tip-bubble,.jv-tip-right:has(:focus-visible)>.jv-tip-bubble{transform:translateX(0) translateY(-50%)}
+.jv-drawer label{position:relative}
+.jv-drawer .jv-tip{display:flex;flex-direction:column;gap:8px;position:static}
+.jv-drawer .jv-check .jv-tip{flex-direction:row;align-items:center;gap:12px}
+.jv-drawer .jv-tip-bubble{max-width:240px}
 .jv-voice-line{flex:1;min-width:0;color:var(--text)}
 .jv-voice-rec{width:100%;color:var(--acc);animation:jv-blink 1s infinite}
 .jv-voice-actions{display:flex;gap:10px}

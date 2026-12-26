@@ -57,6 +57,17 @@ timer for 10 minutes", "pause", "next song", "volume 40", "turn on the flashligh
 "remind me to call Mom at 5 pm", "open Wi-Fi settings", "call 98765 43210" (you press call). "Play …" needs your music app or YouTube.
 Linked to your PC, the PC gets these; add "on my phone" to do them here.
 
+## Routines
+
+One phrase for several instant commands: "when I say movie time, volume 40, turn off the flashlight and open
+Netflix". Later, "movie time" does all three. No AI key, internet or new permission.
+
+- "When I get home, …" waits for you to say "I'm home": the phone can't notice it by itself yet. The same goes for
+  leaving, getting to work, getting in the car, going to bed ("good night") and waking up ("good morning").
+- "What are my routines", "what does movie time do", "delete the movie time routine".
+- One step can open an app or a page, and it runs last: Android lets no app in the background open a second one.
+- Routines stay on the phone. Linked to your PC, they still run on the phone.
+
 ## Without your PC
 
 The phone looks things up itself, with any AI, Gemma too: "weather in Pune", "what's in the news", "search for …",
@@ -80,6 +91,21 @@ names of the buttons on the screen, asks your AI for the next step, and taps, ty
   types into password boxes, and refuses banking, payment, wallet and password apps.
 - **STOP** on the bar stops it at once.
 - It is a helper, not a promise: it can tap the wrong thing. Watch it work.
+
+### Teach it a task
+
+Say or type "let me teach you to turn on dark theme", open the app and do it once, then press
+**Done**. From then on "turn on dark theme" repeats those steps, without asking an AI.
+
+- Open the app and wait for "Go ahead": Ultron starts it from its first page, where the repeat will too.
+- The bar shows every step it noticed. Some apps (YouTube, and those made with Jetpack Compose) don't tell
+  Android about a tap. If a page opened, Ultron goes back by itself and asks for that touch again. Otherwise,
+  and with gesture navigation, it tells you: undo it, press **Tap** on the bar and touch the button again.
+- Use **Back** and **Enter** on the bar too: Android doesn't report the gesture or the keyboard's own key.
+- A button that is missing or could be two things stops the task. Ultron never guesses.
+- A number that says which one it is has to match: the 9:00 alarm is never taken for the 3:33 one. Only a count may change ("3 unread").
+- It asks before the same taps as Pilot. It never learns passwords, codes or card numbers.
+- Tasks stay on the phone. "What have I taught you" lists them, "forget how to ..." removes one.
 
 It builds on [OpenPhoneUse](https://github.com/joungminsung/OpenPhoneUse) (MIT): see [CREDITS.md](CREDITS.md).
 

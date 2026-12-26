@@ -1457,9 +1457,11 @@ class UltronApp:
     def _events(self) -> None:
         """Speak reminders / morning brief and pause while the HUD listens."""
         vision = False
+        # one client: httpx.get sets up TLS each time, which cost 12% of a core while idle
+        client = httpx.Client()
         while True:
             try:
-                d = httpx.get(
+                d = client.get(
                     f"{API}/v1/ultron/events", params={"client": "desktop"}, timeout=5
                 ).json()
                 self.hud_listening = bool(d.get("hud_listening"))
