@@ -93,6 +93,7 @@ def test_tk_opens_before_the_tray_starts(monkeypatch):
     monkeypatch.setattr(ultron_desktop, "Widget", Widget)
     app = ultron_desktop.UltronApp.__new__(ultron_desktop.UltronApp)
     app.done = False
+    app.s = {"tray_icon": True, "widget": True}
     app._boot = app.menu = lambda: None
     app._image = lambda _color: None
     app.run()
