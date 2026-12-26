@@ -32,6 +32,7 @@ Flags (when invoked directly rather than via `irm | iex`):
 | `-Service` | Register the scheduled task without prompting |
 | `-SkipService` | Don't prompt; don't register |
 | `-Force` | Re-run all steps even if already done |
+| `-NoGui` | Don't open the settings window at the end |
 
 `irm | iex` can't pass `param()` args into a piped script string, so
 the same knobs are honored via env vars when the corresponding flag is
@@ -43,8 +44,39 @@ irm https://codeWithNitish01.github.io/OpenUltron/install.ps1 | iex
 ```
 
 The available env vars: `OPENJARVIS_SKIP_SERVICE`, `OPENJARVIS_SERVICE`,
-`OPENJARVIS_FORCE`. If you need richer control, save the script first
-(`irm ... -OutFile install.ps1; .\install.ps1 -Force`).
+`OPENJARVIS_FORCE`, `OPENJARVIS_NO_GUI`. If you need richer control, save the
+script first (`irm ... -OutFile install.ps1; .\install.ps1 -Force`).
+
+## Settings window
+
+The last thing the installer does is open a settings window — which AI Ultron
+thinks with, its key, the model, the name it calls you, and the city it uses for
+weather and time. Answering it is optional: every field keeps its current value
+and the window saves only what you change.
+
+Reopen it at any time by double-clicking `Ultron Settings.cmd` in
+`%LOCALAPPDATA%\Ultron\bin`, or:
+
+```powershell
+$src = "$env:LOCALAPPDATA\Ultron\src"
+powershell -NoProfile -ExecutionPolicy Bypass -STA -File "$src\deploy\windows\setup-gui.ps1" -SrcDir $src
+```
+
+`-STA` is required: the window is WPF, which needs single-threaded apartment
+mode. Windows PowerShell 5.1 `powershell.exe` is STA by default; `pwsh` 6 and
+later are MTA, so the script exits with code 2 rather than failing obscurely.
+
+The window reads and writes the same `cloud-keys.env` as `ultron --setup`, via
+`python -m ultron.setup_ui`, so a provider or a rule added there shows up in the
+window without the window changing. Your key is only ever sent to the module in
+a temporary file — never as a command-line argument — and an empty key field
+means "keep the one already stored".
+
+The same model can be switched from a terminal without opening the window:
+
+```powershell
+ultron model use nvidia/nemotron-3.5-lightning-30b-a3b
+```
 
 ## Manual scheduled-task setup
 

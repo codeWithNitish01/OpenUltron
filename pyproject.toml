@@ -329,6 +329,9 @@ select = ["E", "F", "I", "W"]
 "src/ultron/channels/telegram.py" = ["E501"]
 "src/ultron/engine/openai_compat_engines.py" = ["E501"]
 "tests/analytics/test_{opt_in,preferences}.py" = ["E501"]
+# The settings-window harness carries a whole PowerShell program as a raw
+# string; wrapping it at 88 columns would break its own line structure.
+"tests/test_setup_gui_script.py" = ["E501"]
 
 [dependency-groups]
 dev = [
