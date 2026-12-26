@@ -390,11 +390,16 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
         return execute("browser_goto", {"url": url})
 
     if name == "browser_read":
+        from playwright.sync_api import TimeoutError as PlaywrightTimeout
 
         def read(w: _Worker) -> dict[str, Any]:
             page = w._page()
-            # A tab a click just opened may still be loading.
-            page.wait_for_load_state("domcontentloaded", timeout=15000)
+            # A tab a click just opened may still be loading. One that never finishes
+            # is read as it is.
+            try:
+                page.wait_for_load_state("domcontentloaded", timeout=5000)
+            except PlaywrightTimeout:
+                pass
             text = (
                 page.inner_text("body", timeout=10000)
                 if page.url != "about:blank"

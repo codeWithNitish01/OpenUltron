@@ -101,3 +101,22 @@ def test_each_engine_gets_its_own_profile_and_options(
         assert call.args == (str(tmp_path / "ultron-edge-profile"),)
         assert call.kwargs["chromium_sandbox"] is True
         assert ("--auto-open-devtools-for-tabs" in call.kwargs["args"]) is devtools
+
+
+def test_reads_a_page_that_never_finishes_loading(monkeypatch):
+    class PlaywrightTimeout(Exception):
+        pass
+
+    api = SimpleNamespace(TimeoutError=PlaywrightTimeout)
+    monkeypatch.setitem(sys.modules, "playwright", SimpleNamespace(sync_api=api))
+    monkeypatch.setitem(sys.modules, "playwright.sync_api", api)
+    page = MagicMock(url="https://example.com")
+    page.wait_for_load_state.side_effect = PlaywrightTimeout
+    page.inner_text.return_value = "Visible text"
+    page.eval_on_selector_all.return_value = []
+    page.title.return_value = "Slow page"
+    worker = SimpleNamespace(call=lambda fn: fn(SimpleNamespace(_page=lambda: page)))
+    monkeypatch.setattr(bc, "_w", lambda: worker)
+
+    assert bc.run("browser_read", {}, "")["page"]["text"] == "Visible text"
+    assert page.wait_for_load_state.call_args.kwargs["timeout"] == 5000
