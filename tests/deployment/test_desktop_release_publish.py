@@ -63,7 +63,7 @@ def test_download_aliases_copy_the_verified_versioned_files(tmp_path):
     gh.chmod(0o755)
     log = tmp_path / "uploads.jsonl"
     result = subprocess.run(
-        [GIT_BASH, "-e", "-o", "pipefail", "-c", script],
+        [BASH, "-e", "-o", "pipefail", "-c", script],
         env={
             **os.environ,
             "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}",
