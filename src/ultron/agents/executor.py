@@ -352,7 +352,9 @@ class AgentExecutor:
 
         for attempt in range(_MAX_RETRIES):
             try:
-                return self._invoke_agent(agent, advice=advice)
+                if advice:
+                    return self._invoke_agent(agent, advice=advice)
+                return self._invoke_agent(agent)
             except AgentTickError as e:
                 if not e.retryable or attempt == _MAX_RETRIES - 1:
                     raise
