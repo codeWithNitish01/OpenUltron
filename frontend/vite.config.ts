@@ -53,6 +53,9 @@ export default defineConfig({
       '@': path.resolve(import.meta.dirname, './src'),
     },
   },
+  optimizeDeps: {
+    entries: ['index.html'],
+  },
   plugins: [
     react(),
     tailwindcss(),
@@ -62,8 +65,8 @@ export default defineConfig({
         name: 'Ultron',
         short_name: 'Ultron',
         description: 'On-device AI assistant',
-        theme_color: '#161618',
-        background_color: '#161618',
+        theme_color: '#f3f7fc',
+        background_color: '#f3f7fc',
         display: 'standalone',
         icons: [
           { src: 'pwa-192x192.png', sizes: '192x192', type: 'image/png' },

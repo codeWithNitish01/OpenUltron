@@ -199,7 +199,7 @@ Queries are classified into broad categories for grouping:
 When `select_model()` is called:
 
 1. Classify the query into a category
-2. If the policy map has an entry for this category **and** the confidence (sample count) exceeds `min_samples` (default: 5), use the learned model
+2. Use the learned model only when its evaluated sample count for this query class reaches `min_samples` (default: 5)
 3. Otherwise, fall back to: `default_model` -> `fallback_model` -> first available model
 
 ### Batch Updates via `update_from_traces()`
@@ -207,13 +207,13 @@ When `select_model()` is called:
 The primary update mechanism reads all traces from a `TraceAnalyzer` and recomputes the policy map:
 
 ```python
-from ultron.learning.trace_policy import TraceDrivenPolicy
+from ultron.learning.routing.learned_router import LearnedRouterPolicy
 from ultron.traces.analyzer import TraceAnalyzer
 from ultron.traces.store import TraceStore
 
 store = TraceStore("traces.db")
 analyzer = TraceAnalyzer(store)
-policy = TraceDrivenPolicy(
+policy = LearnedRouterPolicy(
     analyzer=analyzer,
     available_models=["qwen3:8b", "llama3.2:3b", "deepseek-coder-v2:16b"],
     default_model="qwen3:8b",
@@ -228,11 +228,13 @@ The update algorithm:
 
 1. Fetches all traces (optionally filtered by time range)
 2. Groups traces by query classification
-3. For each query class, scores each model using a **composite score**:
-    - 60% success rate (fraction of traces with `outcome="success"`)
-    - 40% average feedback score (user quality ratings)
-4. Selects the model with the highest composite score for each query class
+3. Ignores traces without an outcome or explicit feedback, then scores each model using available signals:
+    - 60% success rate when outcome is present
+    - 40% average feedback when feedback is present
+4. Selects the highest-scoring model per query class only if that model meets `min_samples`
 5. Returns a summary of changes
+
+The `min_samples` threshold is per model and query class; unlabeled traces never count toward it. When only one evaluation signal is present, its weight is normalized over the available signals. `ultron ask --route learned` reads up to 10,000 recent traces from the configured `traces.db_path` when that file already exists; routing does not create an empty trace database.
 
 ### Online Updates via `observe()`
 
@@ -247,7 +249,7 @@ policy.observe(
 )
 ```
 
-The online update uses a conservative strategy: it only switches the preferred model for a query class when the new model shows clearly better outcomes (`feedback > 0.7`) and the existing policy has fewer than `min_samples` observations.
+Online observations use the same evaluation scoring and per-model threshold as batch updates. Unlabeled observations are ignored; once a model has enough evaluated samples, the best aggregate score is selected and can be reassessed as further observations arrive.
 
 ---
 

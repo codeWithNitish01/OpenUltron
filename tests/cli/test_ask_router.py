@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib
+from pathlib import Path
 from unittest import mock
 
 import pytest
@@ -10,6 +11,8 @@ from click.testing import CliRunner
 
 from ultron.cli import cli
 from ultron.core.config import UltronConfig
+from ultron.core.types import Trace
+from ultron.traces.store import TraceStore
 
 _ask_mod = importlib.import_module("ultron.cli.ask")
 
@@ -348,3 +351,89 @@ class TestAskModelResolution:
             )
         assert result.exit_code == 0, result.output
         assert engine.generate.call_args.kwargs["model"] == "forced-model"
+
+    def test_learned_router_loads_configured_trace_history(
+        self, tmp_path: Path
+    ) -> None:
+        db_path = tmp_path / "configured-traces.db"
+        store = TraceStore(db_path)
+        try:
+            for _ in range(2):
+                store.save(
+                    Trace(
+                        query="def parse(): pass",
+                        model="qwen2.5-coder:7b",
+                        outcome="success",
+                        feedback=0.9,
+                    )
+                )
+                store.save(
+                    Trace(
+                        query="def parse(): pass",
+                        model="llama3.2:3b",
+                        outcome="failure",
+                        feedback=0.1,
+                    )
+                )
+        finally:
+            store.close()
+
+        engine = _mock_engine()
+        patches = _patch_engine(engine)
+        models = ["llama3.2:3b", "qwen2.5-coder:7b"]
+        cfg = UltronConfig()
+        cfg.telemetry.enabled = False
+        cfg.learning.enabled = True
+        cfg.learning.routing.policy = "learned"
+        cfg.learning.routing.min_samples = 2
+        cfg.traces.db_path = str(db_path)
+        cfg.intelligence.default_model = "llama3.2:3b"
+        cfg.agent.default_agent = ""
+        with (
+            patches[0],
+            patches[1],
+            mock.patch.object(
+                _ask_mod,
+                "discover_models",
+                return_value={"mock": models},
+            ),
+            patches[3],
+            patches[4],
+            patches[5],
+            mock.patch.object(_ask_mod, "load_config", return_value=cfg),
+        ):
+            result = CliRunner().invoke(
+                cli,
+                ["ask", "Write a Python function: def parse(): pass"],
+            )
+
+        assert result.exit_code == 0, result.output
+        assert engine.generate.call_args.kwargs["model"] == "qwen2.5-coder:7b"
+
+    def test_learned_router_does_not_create_missing_trace_database(
+        self, tmp_path: Path
+    ) -> None:
+        db_path = tmp_path / "not-created.db"
+        engine = _mock_engine()
+        patches = _patch_engine(engine)
+        cfg = UltronConfig()
+        cfg.telemetry.enabled = False
+        cfg.learning.enabled = True
+        cfg.learning.routing.policy = "learned"
+        cfg.traces.db_path = str(db_path)
+        cfg.intelligence.default_model = "test-model"
+        cfg.agent.default_agent = ""
+        with (
+            patches[0],
+            patches[1],
+            patches[2],
+            patches[3],
+            patches[4],
+            patches[5],
+            mock.patch.object(_ask_mod, "load_config", return_value=cfg),
+        ):
+            result = CliRunner().invoke(cli, ["ask", "Hello"])
+
+        assert result.exit_code == 0, result.output
+        assert engine.generate.call_args.kwargs["model"] == "test-model"
+        assert not db_path.exists()

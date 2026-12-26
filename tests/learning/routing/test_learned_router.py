@@ -98,6 +98,31 @@ class TestLearnedRouterPolicy:
         assert policy.select_model(ctx) == "codestral"
         store.close()
 
+    def test_update_from_traces_ignores_unlabeled_samples(self, tmp_path: Path) -> None:
+        store = TraceStore(tmp_path / "test.db")
+        for _ in range(5):
+            store.save(
+                _make_trace(
+                    query="hello",
+                    model="unlabeled-model",
+                    outcome=None,
+                    feedback=None,
+                )
+            )
+
+        policy = LearnedRouterPolicy(
+            analyzer=TraceAnalyzer(store),
+            default_model="fallback",
+        )
+        policy.min_samples = 1
+        result = policy.update_from_traces()
+
+        assert result["updated"] is False
+        assert result["reason"] == "no evaluated traces"
+        assert policy.policy_map == {}
+        assert policy.select_model(RoutingContext(query="hello")) == "fallback"
+        store.close()
+
     def test_policy_map_readable(self, tmp_path: Path) -> None:
         store = TraceStore(tmp_path / "test.db")
         for _ in range(5):
@@ -120,11 +145,64 @@ class TestLearnedRouterPolicy:
         assert pmap["short"] == "small-model"
         store.close()
 
-    def test_observe_online(self) -> None:
+    def test_observe_online_requires_per_model_samples_and_reassesses(self) -> None:
         policy = LearnedRouterPolicy(default_model="default")
-        policy.min_samples = 3
+        policy.min_samples = 2
+        context = RoutingContext(query="hello")
+
+        policy.observe("hello", "unlabeled-model", None, None)
         policy.observe("hello", "fast-model", "success", 0.9)
-        assert policy.policy_map.get("short") == "fast-model"
+        policy.observe("hello", "slow-model", "success", 0.9)
+        assert policy.select_model(context) == "default"
+        assert policy.policy_map == {}
+
+        policy.observe("hello", "fast-model", "success", 0.8)
+        assert policy.select_model(context) == "fast-model"
+
+        policy.observe("hello", "slow-model", None, 1.0)
+        assert policy.select_model(context) == "slow-model"
+
+    def test_batch_update_uses_labeled_per_model_minimum(self) -> None:
+        from unittest.mock import MagicMock
+
+        policy = LearnedRouterPolicy(default_model="fallback")
+        policy.min_samples = 3
+        mock_store = MagicMock()
+        mock_store.list_traces.return_value = [
+            *[
+                _make_trace(
+                    query=f"hello {i}",
+                    model="candidate",
+                    outcome=None,
+                    feedback=None,
+                )
+                for i in range(5)
+            ],
+            *[
+                _make_trace(
+                    query="hello",
+                    model="candidate",
+                    outcome="success",
+                    feedback=0.9,
+                )
+                for _ in range(2)
+            ],
+            *[
+                _make_trace(
+                    query="hello",
+                    model="qualified",
+                    outcome="failure",
+                    feedback=0.1,
+                )
+                for _ in range(3)
+            ],
+        ]
+
+        result = policy.update(mock_store)
+
+        assert result["updated"] is True
+        assert policy.select_model(RoutingContext(query="hello")) == "qualified"
+        mock_store.list_traces.assert_called_once_with(limit=10_000)
 
     def test_batch_update(self) -> None:
         """Test the batch update() method inherited from SFT routing logic."""

@@ -316,7 +316,7 @@ policy = "heuristic"
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
 | `policy` | string | `"heuristic"` | Router policy for model selection. Available: `heuristic`, `learned` (trace-driven), `sft` (supervised fine-tuning), `grpo` (RL stub). |
-| `min_samples` | int | `5` | Minimum number of traces required before trusting a learned routing decision. |
+| `min_samples` | int | `5` | Minimum number of evaluated traces per model and query class before trusting a learned routing decision. Traces without an outcome or explicit feedback do not count. |
 
 **`[learning.intelligence]` — Intelligence learning policy:**
 

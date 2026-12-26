@@ -8,6 +8,7 @@ class registered as ``"learned"`` in ``RouterPolicyRegistry``.
 from __future__ import annotations
 
 import logging
+import math
 from typing import Any, Dict, List, Optional
 
 from ultron.core.registry import RouterPolicyRegistry
@@ -16,6 +17,32 @@ from ultron.learning._stubs import RouterPolicy
 from ultron.learning.routing._utils import classify_query
 
 logger = logging.getLogger(__name__)
+
+
+def _evaluated_score(
+    outcome: Optional[str],
+    feedback: Optional[float],
+) -> Optional[float]:
+    """Return a normalized score only when a trace has an evaluation signal."""
+    weighted_score = 0.0
+    total_weight = 0.0
+
+    if isinstance(outcome, str) and outcome.strip():
+        weighted_score += 0.6 if outcome == "success" else 0.0
+        total_weight += 0.6
+
+    if feedback is not None:
+        try:
+            feedback_value = float(feedback)
+        except (TypeError, ValueError):
+            feedback_value = float("nan")
+        if math.isfinite(feedback_value) and 0.0 <= feedback_value <= 1.0:
+            weighted_score += 0.4 * feedback_value
+            total_weight += 0.4
+
+    if total_weight == 0.0:
+        return None
+    return weighted_score / total_weight
 
 
 class LearnedRouterPolicy(RouterPolicy):
@@ -40,6 +67,7 @@ class LearnedRouterPolicy(RouterPolicy):
         self._fallback = fallback_model
         self._policy_map: Dict[str, str] = {}
         self._confidence: Dict[str, int] = {}
+        self._model_scores: Dict[str, Dict[str, _ModelScore]] = {}
         self.min_samples: int = 5
 
     @property
@@ -81,53 +109,20 @@ class LearnedRouterPolicy(RouterPolicy):
         traces = self._analyzer._store.list_traces(
             since=since, until=until, limit=10_000
         )
+        changes, evaluated = self._rebuild(traces)
         if not traces:
             return {"updated": False, "reason": "no traces"}
-
-        groups: Dict[str, list] = {}
-        for t in traces:
-            qclass = classify_query(t.query)
-            groups.setdefault(qclass, []).append(t)
-
-        old_map = dict(self._policy_map)
-        changes: Dict[str, Dict[str, str]] = {}
-
-        for qclass, class_traces in groups.items():
-            model_scores: Dict[str, _ModelScore] = {}
-            for t in class_traces:
-                if not t.model:
-                    continue
-                if t.model not in model_scores:
-                    model_scores[t.model] = _ModelScore()
-                score = model_scores[t.model]
-                score.count += 1
-                score.total_latency += t.total_latency_seconds
-                if t.outcome == "success":
-                    score.successes += 1
-                if t.feedback is not None:
-                    score.feedback_sum += t.feedback
-                    score.feedback_count += 1
-
-            if not model_scores:
-                continue
-
-            best_model = max(
-                model_scores.items(),
-                key=lambda kv: kv[1].composite_score(),
-            )[0]
-
-            self._policy_map[qclass] = best_model
-            self._confidence[qclass] = sum(s.count for s in model_scores.values())
-
-            if old_map.get(qclass) != best_model:
-                changes[qclass] = {
-                    "old": old_map.get(qclass, ""),
-                    "new": best_model,
-                }
+        if not evaluated:
+            return {
+                "updated": False,
+                "reason": "no evaluated traces",
+                "total_traces": len(traces),
+                "changes": changes,
+            }
 
         return {
             "updated": True,
-            "query_classes": len(groups),
+            "query_classes": len(self._model_scores),
             "total_traces": len(traces),
             "changes": changes,
         }
@@ -140,19 +135,19 @@ class LearnedRouterPolicy(RouterPolicy):
         feedback: Optional[float],
     ) -> None:
         """Record a single observation for online (incremental) updates."""
-        qclass = classify_query(query)
-        current_count = self._confidence.get(qclass, 0)
-
-        if qclass not in self._policy_map:
-            self._policy_map[qclass] = model
-            self._confidence[qclass] = 1
+        score_value = _evaluated_score(outcome, feedback)
+        if (
+            not model
+            or score_value is None
+            or (self._available and model not in self._available)
+        ):
             return
 
-        self._confidence[qclass] = current_count + 1
-
-        if outcome == "success" and feedback is not None and feedback > 0.7:
-            if current_count < self.min_samples:
-                self._policy_map[qclass] = model
+        qclass = classify_query(query)
+        model_scores = self._model_scores.setdefault(qclass, {})
+        model_score = model_scores.setdefault(model, _ModelScore())
+        model_score.add(score_value)
+        self._select_best_model(qclass, model_scores)
 
     def update(self, trace_store: Any, **kwargs: object) -> Dict[str, Any]:
         """Batch update: analyze trace outcomes and update the policy map.
@@ -160,69 +155,95 @@ class LearnedRouterPolicy(RouterPolicy):
         This is the batch learning interface (from the old SFTRouterPolicy).
         """
         try:
-            traces = trace_store.list_traces()
+            traces = trace_store.list_traces(limit=10_000)
         except Exception as exc:
             logger.warning("Learned router update failed: %s", exc)
             return {"updated": False, "reason": "Could not access trace store"}
 
-        class_model_scores: Dict[str, Dict[str, List[float]]] = {}
-        for trace in traces:
-            query_class = classify_query(trace.query)
-            model = trace.model or "unknown"
-            outcome_score = 1.0 if trace.outcome == "success" else 0.0
-            fb = trace.feedback if trace.feedback is not None else 0.5
-            composite = 0.6 * outcome_score + 0.4 * fb
-
-            if query_class not in class_model_scores:
-                class_model_scores[query_class] = {}
-            if model not in class_model_scores[query_class]:
-                class_model_scores[query_class][model] = []
-            class_model_scores[query_class][model].append(composite)
-
-        changes = {}
-        for qclass, model_scores in class_model_scores.items():
-            best_model = None
-            best_score = -1.0
-            for model, scores in model_scores.items():
-                if len(scores) >= self.min_samples:
-                    avg = sum(scores) / len(scores)
-                    if avg > best_score:
-                        best_score = avg
-                        best_model = model
-            if best_model and best_model != self._policy_map.get(qclass):
-                self._policy_map[qclass] = best_model
-                changes[qclass] = best_model
+        changes, evaluated = self._rebuild(traces)
 
         return {
-            "updated": bool(changes),
-            "changes": changes,
+            "updated": bool(evaluated),
+            "changes": {qclass: change["new"] for qclass, change in changes.items()},
             "policy_map": dict(self._policy_map),
         }
+
+    def _rebuild(self, traces: List[Any]) -> tuple[Dict[str, Dict[str, str]], int]:
+        old_map = dict(self._policy_map)
+        model_scores: Dict[str, Dict[str, _ModelScore]] = {}
+        evaluated = 0
+
+        for trace in traces:
+            model = trace.model
+            if not model or (self._available and model not in self._available):
+                continue
+            score_value = _evaluated_score(trace.outcome, trace.feedback)
+            if score_value is None:
+                continue
+
+            qclass = classify_query(trace.query)
+            scores = model_scores.setdefault(qclass, {})
+            scores.setdefault(model, _ModelScore()).add(score_value)
+            evaluated += 1
+
+        self._model_scores = model_scores
+        self._policy_map = {}
+        self._confidence = {}
+        for qclass, scores in model_scores.items():
+            self._select_best_model(qclass, scores, previous=old_map.get(qclass))
+
+        changes: Dict[str, Dict[str, str]] = {}
+        for qclass in old_map.keys() | self._policy_map.keys():
+            old_model = old_map.get(qclass, "")
+            new_model = self._policy_map.get(qclass, "")
+            if old_model != new_model:
+                changes[qclass] = {"old": old_model, "new": new_model}
+        return changes, evaluated
+
+    def _select_best_model(
+        self,
+        qclass: str,
+        scores: Dict[str, _ModelScore],
+        *,
+        previous: Optional[str] = None,
+    ) -> None:
+        minimum = max(1, int(self.min_samples))
+        eligible = [
+            (model, score) for model, score in scores.items() if score.count >= minimum
+        ]
+        if not eligible:
+            self._policy_map.pop(qclass, None)
+            self._confidence.pop(qclass, None)
+            return
+
+        current = previous or self._policy_map.get(qclass)
+        model, score = max(
+            eligible,
+            key=lambda item: (
+                item[1].composite_score(),
+                item[0] == current,
+            ),
+        )
+        self._policy_map[qclass] = model
+        self._confidence[qclass] = score.count
 
 
 class _ModelScore:
     """Accumulator for per-model scoring during policy update."""
 
-    __slots__ = (
-        "count",
-        "successes",
-        "total_latency",
-        "feedback_sum",
-        "feedback_count",
-    )
+    __slots__ = ("count", "score_sum")
 
     def __init__(self) -> None:
         self.count = 0
-        self.successes = 0
-        self.total_latency = 0.0
-        self.feedback_sum = 0.0
-        self.feedback_count = 0
+        self.score_sum = 0.0
+
+    def add(self, score: float) -> None:
+        self.count += 1
+        self.score_sum += score
 
     def composite_score(self) -> float:
-        """Weighted score combining success rate and feedback."""
-        sr = self.successes / self.count if self.count else 0.0
-        fb = self.feedback_sum / self.feedback_count if self.feedback_count else 0.5
-        return 0.6 * sr + 0.4 * fb
+        """Average normalized score of evaluated observations."""
+        return self.score_sum / self.count if self.count else 0.0
 
 
 def ensure_registered() -> None:

@@ -98,7 +98,7 @@ class TraceAnalyzer:
             return TraceSummary()
 
         total_steps = sum(len(t.steps) for t in traces)
-        evaluated = [t for t in traces if t.outcome is not None]
+        evaluated = [t for t in traces if _has_evaluated_outcome(t.outcome)]
         successes = [t for t in evaluated if t.outcome == "success"]
 
         step_dist: Dict[str, int] = {}
@@ -183,7 +183,7 @@ class TraceAnalyzer:
 
         results = []
         for (model, agent), group in sorted(groups.items()):
-            evaluated = [t for t in group if t.outcome is not None]
+            evaluated = [t for t in group if _has_evaluated_outcome(t.outcome)]
             successes = [t for t in evaluated if t.outcome == "success"]
             feedbacks = [t.feedback for t in group if t.feedback is not None]
             results.append(
@@ -276,6 +276,10 @@ class TraceAnalyzer:
 
 def _avg(values: list[float]) -> float:
     return sum(values) / len(values) if values else 0.0
+
+
+def _has_evaluated_outcome(outcome: Optional[str]) -> bool:
+    return isinstance(outcome, str) and bool(outcome.strip())
 
 
 def _step_type_str(step: TraceStep) -> str:

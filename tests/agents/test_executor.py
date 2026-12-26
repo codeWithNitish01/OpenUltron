@@ -234,6 +234,77 @@ def test_managed_router_retains_resolved_model_when_discovery_fails() -> None:
     assert _available_tick_models(engine, "remote:model") == ["remote:model"]
 
 
+def test_managed_learned_router_uses_configured_threshold_and_trace_store() -> None:
+    from types import SimpleNamespace
+
+    from ultron.agents.executor import _update_learned_router_policy
+
+    policy = MagicMock()
+    store = MagicMock()
+    system = SimpleNamespace(
+        config=SimpleNamespace(
+            learning=SimpleNamespace(
+                routing=SimpleNamespace(min_samples=3),
+            ),
+            traces=SimpleNamespace(db_path="missing.db"),
+        ),
+    )
+
+    _update_learned_router_policy(policy, system, store)
+
+    assert policy.min_samples == 3
+    policy.update.assert_called_once_with(store)
+    store.close.assert_not_called()
+
+
+def test_managed_learned_router_does_not_create_missing_trace_database(
+    tmp_path: Path,
+) -> None:
+    from types import SimpleNamespace
+
+    from ultron.agents.executor import _update_learned_router_policy
+
+    db_path = tmp_path / "missing.db"
+    policy = MagicMock()
+    system = SimpleNamespace(
+        config=SimpleNamespace(
+            learning=SimpleNamespace(routing=SimpleNamespace(min_samples=5)),
+            traces=SimpleNamespace(db_path=str(db_path)),
+        ),
+    )
+
+    _update_learned_router_policy(policy, system, None)
+
+    assert not db_path.exists()
+    policy.update.assert_not_called()
+
+
+def test_managed_learned_router_loads_existing_configured_database(
+    tmp_path: Path,
+) -> None:
+    from types import SimpleNamespace
+
+    from ultron.agents.executor import _update_learned_router_policy
+
+    db_path = tmp_path / "existing.db"
+    db_path.touch()
+    policy = MagicMock()
+    store = MagicMock()
+    system = SimpleNamespace(
+        config=SimpleNamespace(
+            learning=SimpleNamespace(routing=SimpleNamespace(min_samples=4)),
+            traces=SimpleNamespace(db_path=str(db_path)),
+        ),
+    )
+
+    with patch("ultron.traces.store.TraceStore", return_value=store) as factory:
+        _update_learned_router_policy(policy, system, None)
+
+    factory.assert_called_once_with(db_path)
+    policy.update.assert_called_once_with(store)
+    store.close.assert_called_once_with()
+
+
 def test_new_agent_without_model_keeps_system_default_unpinned(manager) -> None:
     agent = manager.create_agent("inherits-system-model", config={})
 

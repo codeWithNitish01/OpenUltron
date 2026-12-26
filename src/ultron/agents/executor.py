@@ -6,6 +6,7 @@ import json
 import logging
 import threading
 import time
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from ultron.agents._stubs import AgentResult
@@ -82,6 +83,40 @@ def _available_tick_models(engine: Any, resolved_model: str) -> list[str]:
     return available
 
 
+def _update_learned_router_policy(
+    policy: Any,
+    system: Any,
+    trace_store: Any,
+) -> None:
+    """Apply configured learning limits and load existing trace history."""
+    app_config = getattr(system, "config", None)
+    min_samples = getattr(
+        getattr(getattr(app_config, "learning", None), "routing", None),
+        "min_samples",
+        5,
+    )
+    policy.min_samples = max(1, int(min_samples))
+
+    store = trace_store
+    close_store = False
+    if store is None:
+        db_path = getattr(getattr(app_config, "traces", None), "db_path", None)
+        if db_path:
+            path = Path(db_path).expanduser()
+            if path.is_file():
+                from ultron.traces.store import TraceStore
+
+                store = TraceStore(path)
+                close_store = True
+
+    if store is not None:
+        try:
+            policy.update(store)
+        finally:
+            if close_store:
+                store.close()
+
+
 def _tool_calls_for_storage(result: AgentResult) -> list[dict[str, Any]] | None:
     """Convert executor tool results to the managed-message storage contract."""
 
@@ -127,6 +162,7 @@ class AgentExecutor:
         self._bus = event_bus
         self._trace_store = trace_store
         self._toolkit_local = threading.local()
+        self._routing_local = threading.local()
 
     def set_system(self, system: Any) -> None:
         """Deferred system injection — called after UltronSystem is constructed."""
@@ -285,6 +321,7 @@ class AgentExecutor:
         tick_start = time.time()
         result = None
         error_info = None
+        self._routing_local.selected_model = None
 
         try:
             result = self._run_with_retries(agent)
@@ -299,18 +336,22 @@ class AgentExecutor:
                 self._bus.unsubscribe(EventType.TOOL_CALL_END, _on_tool_end)
 
             tick_duration = time.time() - tick_start
-            self._finalize_tick(agent_id, result, error_info, tick_duration)
+            try:
+                self._finalize_tick(agent_id, result, error_info, tick_duration)
 
-            if self._trace_store:
-                self._save_trace(
-                    agent_id,
-                    agent,
-                    result,
-                    error_info,
-                    tick_start,
-                    tick_duration,
-                    trace_steps,
-                )
+                if self._trace_store:
+                    self._save_trace(
+                        agent_id,
+                        agent,
+                        result,
+                        error_info,
+                        tick_start,
+                        tick_duration,
+                        trace_steps,
+                        model=getattr(self._routing_local, "selected_model", None),
+                    )
+            finally:
+                self._routing_local.selected_model = None
 
     def _run_with_retries(self, agent: dict) -> AgentResult:
         """Invoke the agent, retrying on RetryableError up to _MAX_RETRIES."""
@@ -405,17 +446,33 @@ class AgentExecutor:
                     build_routing_context,
                 )
 
+                if not RouterPolicyRegistry.contains(router_policy_key):
+                    from ultron.learning import ensure_registered
+
+                    ensure_registered()
                 policy = RouterPolicyRegistry.create(
                     router_policy_key,
                     available_models=_available_tick_models(engine, model),
                 )
+                if router_policy_key == "learned":
+                    _update_learned_router_policy(
+                        policy,
+                        self._system,
+                        self._trace_store,
+                    )
                 instruction = config.get("instruction", "")
                 ctx = build_routing_context(instruction)
                 selected = policy.select_model(ctx)
                 if selected:
                     model = selected
-            except Exception:
-                pass  # Fall back to configured model
+            except Exception as exc:
+                logger.warning(
+                    "Managed agent routing via %s failed; using configured model: %s",
+                    router_policy_key,
+                    exc,
+                    exc_info=True,
+                )
+        self._routing_local.selected_model = model
 
         mcp_tools: list[Any] = []
         mcp_clients: list[Any] = []
@@ -948,6 +1005,8 @@ class AgentExecutor:
         tick_start: float,
         tick_duration: float,
         trace_steps: list[dict[str, Any]],
+        *,
+        model: str | None = None,
     ) -> None:
         """Persist an execution trace to the trace store."""
         from ultron.core.types import StepType, Trace, TraceStep
@@ -973,11 +1032,12 @@ class AgentExecutor:
             metadata["error_detail"] = self._build_error_detail(error)
 
         outcome = "success" if error is None else "error"
+        agent_config = agent.get("config") or {}
         trace = Trace(
             agent=agent_id,
-            query=agent.get("summary_memory", "")[:200],
+            query=(agent_config.get("instruction") or "")[:200],
             result=result.content[:200] if result else "",
-            model=agent.get("config", {}).get("model", ""),
+            model=model or agent_config.get("model", ""),
             outcome=outcome,
             steps=steps,
             started_at=tick_start,

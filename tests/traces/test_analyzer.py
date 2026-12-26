@@ -89,6 +89,20 @@ class TestTraceAnalyzer:
         assert "respond" in summary.step_type_distribution
         store.close()
 
+    def test_blank_outcomes_are_not_evaluated(self, tmp_path: Path) -> None:
+        store = TraceStore(tmp_path / "test.db")
+        store.save(_make_trace(outcome="success"))
+        store.save(_make_trace(outcome=""))
+        store.save(_make_trace(outcome="   "))
+        store.save(_make_trace(outcome=None))
+
+        analyzer = TraceAnalyzer(store)
+        assert analyzer.summary().success_rate == 1.0
+        route_stats = analyzer.per_route_stats()
+        assert len(route_stats) == 1
+        assert route_stats[0].success_rate == 1.0
+        store.close()
+
     def test_per_route_stats(self, tmp_path: Path) -> None:
         store = TraceStore(tmp_path / "test.db")
         store.save(

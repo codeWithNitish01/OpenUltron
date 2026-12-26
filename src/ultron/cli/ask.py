@@ -7,6 +7,7 @@ import json as json_mod
 import logging
 import sys
 import time
+from pathlib import Path
 
 import click
 from rich.console import Console
@@ -1041,6 +1042,20 @@ def ask(
                         default_model=preferred_model,
                         fallback_model=fallback_model,
                     )
+                    if effective_router_policy == "learned":
+                        policy.min_samples = max(
+                            1,
+                            int(config.learning.routing.min_samples),
+                        )
+                        trace_db_path = Path(config.traces.db_path).expanduser()
+                        if trace_db_path.is_file():
+                            from ultron.traces.store import TraceStore
+
+                            trace_store = TraceStore(trace_db_path)
+                            try:
+                                policy.update(trace_store)
+                            finally:
+                                trace_store.close()
                     routing_context = build_routing_context(
                         query_text,
                         model=preferred_model,

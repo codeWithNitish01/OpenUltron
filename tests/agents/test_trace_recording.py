@@ -18,9 +18,16 @@ def test_executor_records_trace(tmp_path):
     bus = EventBus()
     executor = AgentExecutor(mgr, bus, trace_store=trace_store)
 
-    agent = mgr.create_agent("trace-test")
+    agent = mgr.create_agent(
+        "trace-test",
+        config={
+            "instruction": "Write a Python function",
+            "model": "configured-model",
+        },
+    )
 
     def fake_invoke(agent_dict):
+        executor._routing_local.selected_model = "routed-model"
         bus.publish(
             EventType.TOOL_CALL_START,
             {
@@ -46,6 +53,8 @@ def test_executor_records_trace(tmp_path):
     traces = trace_store.list_traces(agent=agent["id"])
     assert len(traces) == 1
     assert traces[0].agent == agent["id"]
+    assert traces[0].model == "routed-model"
+    assert traces[0].query == "Write a Python function"
     assert traces[0].outcome == "success"
     assert len(traces[0].steps) == 1
     assert traces[0].steps[0].step_type.value == "tool_call"
