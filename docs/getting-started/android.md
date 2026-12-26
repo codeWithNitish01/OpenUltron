@@ -159,17 +159,10 @@ This is optional. When your phone is linked, it uses your PC's AI, tools and voi
 
 1. Set up Ultron on the PC first: [PC setup guide](voice-assistant.md).
 2. Install [Tailscale](https://tailscale.com/download) on the PC and the phone, and sign in with the same account on both. Only your own devices can then reach your PC.
-3. With Ultron running on the PC, open this address in the PC's browser: `http://127.0.0.1:8000/v1/speech/health`. If you see the word `available`, your port is **8000**. If not, another program uses that port: try 8001, then 8002, in the same address.
-4. On the PC, open a terminal and run this once, with your port:
+3. In Ultron on the PC, open **Settings > Phone** and press **Pair my phone**. A QR code appears, and Ultron connects Tailscale to its own port by itself. If it shows a link to Tailscale's page, open it, allow it and press **Pair my phone** again.
+4. On the phone, open **Settings > Your PC > Linked to my PC**, tap **Scan the QR code** and say yes.
 
-    ```
-    tailscale serve --bg 8000
-    ```
-
-    If Tailscale shows a link and asks you to switch this on, open it and allow it.
-
-5. In Ultron on the PC, open **Settings > Phone** and press **Pair my phone**. A QR code appears.
-6. On the phone, open **Settings > Your PC > Linked to my PC**, tap **Scan the QR code** and say yes.
+If Ultron on the PC shows a command that starts with `tailscale serve`, run it once in a terminal, exactly as shown.
 
 The phone also gets your PC's AI keys, so keep the code to yourself. If you lose the phone, press **Unpair all phones** on the PC and replace your AI keys.
 
@@ -259,7 +252,7 @@ Ultron never learns passwords, codes or card numbers.
 | Pilot's switch is grey, or "Restricted setting" | Do part 2 of [step 4](#4-switch-on-pilot). |
 | You can't find Ultron Pilot in the settings | See [your phone brand](#settings-for-your-phone-brand). |
 | Pilot switched itself off | It does that after 5 quiet minutes and when the phone locks. Tap the crosshair again. If the Android switch is off too, see the battery settings for [your phone brand](#settings-for-your-phone-brand). |
-| "Your PC isn't answering" | Check that the PC is on, Ultron is running, and Tailscale is connected on both. Then check the port in [step 5](#5-link-your-pc). |
+| "Your PC isn't answering" | Check that the PC is on, Ultron is running, and Tailscale is connected on both. Then update Ultron on the PC and press **Pair my phone** again. |
 | Something else | In Ultron: **Settings > About and help > Report a problem**. It opens a public GitHub page, so leave your keys out. |
 
 For technical details, see the [Android page for developers](https://github.com/codeWithNitish01/OpenUltron/blob/main/android/README.md).
