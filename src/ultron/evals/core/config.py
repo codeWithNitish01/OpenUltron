@@ -74,6 +74,7 @@ KNOWN_BENCHMARKS = {
     "liveresearch",
     "liveresearchbench",
     "toolcall15",
+    "gha_check",
 }
 
 

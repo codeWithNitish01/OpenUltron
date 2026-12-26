@@ -538,6 +538,58 @@ Same as Apple Notes — requires Full Disk Access.
 
 ---
 
+## Local Events (opt-in)
+
+**What it does:** Lists upcoming events for a city you choose, from one or
+more pluggable providers. This is a **custom connector you install only if
+you want it**: it is disabled by default and is *not* part of the morning
+digest.
+
+- **Providers:** Ticketmaster Discovery, Eventbrite and SeatGeek each use
+  your own API key from that service. `findtorontoevents.ca` needs no key.
+- **City is explicit:** you type it in the settings. The connector never
+  guesses your location from the device.
+- **Cached:** results are cached for an hour (configurable) so repeat digests
+  do not re-query the providers.
+
+### About findtorontoevents.ca
+
+This is **our own Toronto events site** (maintained by this project's
+maintainer), not a third-party service. It is queried by a single
+unauthenticated HTTP GET of its public homepage: no login, no cookies, no API
+key, and no identifying data beyond a normal User-Agent. The returned HTML is
+read for event links and their titles. Because the site covers Toronto, it
+returns nothing when your city is not Toronto. If you would prefer a
+commercial or free alternative, use the Ticketmaster, Eventbrite or SeatGeek
+providers instead — or install nothing at all.
+
+### Setup
+
+Create `~/.openjarvis/connectors/events.json` (saved with `0600`
+permissions):
+
+```json
+{
+  "enabled": true,
+  "city": "Toronto, ON",
+  "providers": {
+    "ticketmaster": {"api_key": "YOUR_TICKETMASTER_KEY"},
+    "seatgeek": {"api_key": "YOUR_SEATGEEK_CLIENT_ID"},
+    "findtorontoevents": {"enabled": true}
+  },
+  "cache_ttl_minutes": 60
+}
+```
+
+Get keys from
+[Ticketmaster](https://developer.ticketmaster.com/),
+[Eventbrite](https://www.eventbrite.com/platform/api) or
+[SeatGeek](https://seatgeek.com/build). API keys are read from that file
+only: they are never written to the cache, included in the digest, or
+printed in error messages.
+
+---
+
 ## General Troubleshooting
 
 ### All connectors
@@ -562,5 +614,7 @@ All credentials are saved locally at `~/.openjarvis/connectors/` with file permi
 ├── notion.json        # Notion integration token
 ├── granola.json       # Granola API key
 ├── outlook.json       # Outlook email + app password
-└── dropbox.json       # Dropbox access token
+├── dropbox.json       # Dropbox access token
+├── events.json        # Local Events: city + provider API keys (opt-in)
+└── events_cache.json  # Local Events cached listings (no credentials)
 ```
