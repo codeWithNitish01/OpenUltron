@@ -953,6 +953,7 @@ def _chat(messages: list[dict[str, Any]], tools: bool) -> dict[str, Any]:
     global _OMNIROUTE_DOWN_UNTIL
     url, headers, model = _endpoint(CLOUD_MODEL)
     if _skip_dead_omniroute(url, headers):
+        _say_route("local", "cloud refused a moment ago; not asking it again yet")
         try:
             return _local(messages)
         except httpx.HTTPError as exc:
@@ -1091,6 +1092,7 @@ def _chat_stream(  # -> Generator[str, None, dict]
     global _OMNIROUTE_DOWN_UNTIL
     url, headers, model_id = _endpoint(model)
     if _skip_dead_omniroute(url, headers):
+        _say_route("local", "cloud refused a moment ago; not asking it again yet")
         try:
             return (yield from _local_stream(messages))
         except httpx.HTTPError as exc:
