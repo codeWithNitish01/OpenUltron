@@ -128,9 +128,10 @@ class OllamaEngine(AsyncHTTPEngineMixin, InferenceEngine):
         *,
         timeout: float = 1800.0,
     ) -> None:
-        # Priority: explicit host (from config.toml) > OLLAMA_HOST env var > default
-        if host is None:
-            host = ollama_host()
+        # Priority: explicit host (from config.toml) > OLLAMA_HOST env var > default.
+        # OLLAMA_HOST is often Ollama's *listen* form (``0.0.0.0`` or bare
+        # ``host:port``), which is not a usable client URL: normalise it.
+        host = ollama_host(host) if host is not None else ollama_host()
         self._host = host.rstrip("/")
         # Used by the shared async streaming plumbing (AsyncHTTPEngineMixin) so a
         # wedged token read is bounded by ``timeout`` instead of hanging the

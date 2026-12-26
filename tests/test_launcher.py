@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
+import contextlib
+import ctypes
+import sys
 import time
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -638,3 +642,309 @@ def test_start_ultron_cmd_runs_the_module(monkeypatch, tmp_path):
         with pytest.raises(SystemExit) as exit_info:
             runpy.run_module("ultron.launcher", run_name="__main__")
     assert exit_info.value.code == 0
+
+
+# -- Desktop and Start Menu shortcuts -------------------------------------------------
+#
+# Windows writes the .lnk: IShellLinkW hands it UTF-16 paths, through ctypes, so nothing
+# has to be installed and no code page can mangle a profile's name. These tests check
+# that Windows is asked where its folders are instead of a path being guessed from
+# %USERPROFILE%, that a name survives whatever the profile is called, and that a refusal
+# from Windows is reported with what it said rather than swallowed.
+
+
+@pytest.fixture
+def profile(tmp_path, monkeypatch):
+    """A profile whose folders answer for themselves; nothing is read from the env."""
+    programs = (
+        tmp_path / "appdata" / "Microsoft" / "Windows" / "Start Menu" / "Programs"
+    )
+    desktop = tmp_path / "home" / "Desktop"
+    programs.mkdir(parents=True)
+    desktop.mkdir(parents=True)
+    folders = {"Programs": programs, "Desktop": desktop}
+    monkeypatch.setattr(launcher, "_shell_folder", folders.get)
+    monkeypatch.setattr(launcher, "ROOT", tmp_path)
+    (tmp_path / launcher.TARGET_NAME).write_text("@echo off\n", encoding="utf-8")
+    return programs, desktop
+
+
+@pytest.fixture
+def written(monkeypatch):
+    """Stands in for the COM write, recording exactly what Windows would be told."""
+    state = {"links": [], "error": ""}
+
+    def save(lnk, target, workdir):
+        state["links"].append({"lnk": lnk, "target": target, "workdir": workdir})
+        if state["error"]:
+            raise OSError(state["error"])
+        lnk.write_text("", encoding="utf-8")
+
+    monkeypatch.setattr(launcher, "_com_save_link", save)
+    return state
+
+
+def _vtable(functions):
+    """One COM interface: a pointer to a table of the given function pointers.
+
+    The module reaches a method by reading the first word of the interface pointer as
+    the table, which is how Windows makes these calls, so the fake is laid out the same.
+    """
+    table = (ctypes.c_void_p * (max(functions) + 1))()
+    for slot, fn in functions.items():
+        table[slot] = ctypes.cast(fn, ctypes.c_void_p)
+    holder = (ctypes.c_void_p * 1)()
+    holder[0] = ctypes.cast(table, ctypes.c_void_p)
+    return holder, (table, holder, *functions.values())
+
+
+# The ABI's own slot numbers, spelled out here so the module's constants are what is
+# being checked: 3 IUnknown slots, then IShellLinkW's (SetDescription is 7,
+# SetWorkingDirectory 9, SetPath 20), and IPersistFile's Save after GetClassID,
+# IsDirty and Load is 6.
+_COM_QI, _COM_RELEASE, _COM_SAVE = 0, 2, 6
+_COM_DESCRIPTION, _COM_WORKDIR, _COM_PATH = 7, 9, 20
+
+
+@pytest.fixture
+def com(monkeypatch):
+    """A fake IShellLinkW + IPersistFile, driven by the module's own COM calls."""
+    winfunctype = getattr(ctypes, "WINFUNCTYPE", ctypes.CFUNCTYPE)
+    hr, arg = ctypes.c_long, ctypes.c_void_p
+    query = (hr, arg, ctypes.POINTER(launcher._GUID), ctypes.POINTER(ctypes.c_void_p))
+    text = (hr, arg, ctypes.c_wchar_p)
+    state = {
+        "path": "",
+        "workdir": "",
+        "description": "",
+        "saved": "",
+        "remember": None,
+    }
+    keep: list = []
+    interfaces: dict = {}
+
+    def query_interface(this, iid, out):
+        out[0] = ctypes.cast(interfaces["persist"][0], ctypes.c_void_p).value
+        return 0
+
+    def release(this):
+        return 1
+
+    def save(this, path, remember):
+        state["saved"], state["remember"] = path, bool(remember)
+        Path(path).write_text("", encoding="utf-8")
+        return 0
+
+    def set_path(this, path):
+        state["path"] = path
+        return 0
+
+    def set_workdir(this, path):
+        state["workdir"] = path
+        return 0
+
+    def set_description(this, text):
+        state["description"] = text
+        return 0
+
+    slots = {
+        "persist": {
+            _COM_QI: (query, query_interface),
+            _COM_RELEASE: ((ctypes.c_ulong, arg), release),
+            _COM_SAVE: ((hr, arg, ctypes.c_wchar_p, ctypes.c_int), save),
+        },
+        "link": {
+            _COM_QI: (query, query_interface),
+            _COM_RELEASE: ((ctypes.c_ulong, arg), release),
+            _COM_PATH: (text, set_path),
+            _COM_WORKDIR: (text, set_workdir),
+            _COM_DESCRIPTION: (text, set_description),
+        },
+    }
+    for name, functions in slots.items():
+        make = {
+            slot: winfunctype(*kinds)(body) for slot, (kinds, body) in functions.items()
+        }
+        holder, alive = _vtable(make)
+        keep.extend(alive)
+        interfaces[name] = (holder, alive)
+
+    monkeypatch.setattr(launcher, "_apartment", contextlib.nullcontext)
+    monkeypatch.setattr(
+        launcher,
+        "_create_shell_link",
+        lambda ole32: ctypes.cast(interfaces["link"][0], ctypes.c_void_p),
+    )
+    state["keep"] = keep
+    return state
+
+
+def test_both_shortcuts_are_written(profile, written):
+    programs, desktop = profile
+    made = launcher.install_shortcuts()
+
+    assert made == [programs / "Ultron.lnk", desktop / "Ultron.lnk"]
+    assert all(link.exists() for link in made)
+    assert [entry["lnk"] for entry in written["links"]] == made
+
+
+def test_the_shortcut_starts_the_console_script_in_its_own_folder(profile, written):
+    programs, _ = profile
+    launcher.write_shortcut(programs / "Ultron.lnk")
+
+    (told,) = written["links"]
+    assert told["target"] == launcher.ROOT / launcher.TARGET_NAME
+    assert told["workdir"] == launcher.ROOT
+
+
+@pytest.mark.parametrize("name", ["José", "नितीश", "Łukasz"])
+def test_a_profile_called_anything_is_written_as_it_is(
+    name, tmp_path, monkeypatch, com
+):
+    """The old VBScript went through cscript's ANSI reading: these names are the bug."""
+    home = tmp_path / name
+    programs = home / "AppData" / "Start Menu" / "Programs"
+    desktop = home / "OneDrive" / "Desktop"
+    programs.mkdir(parents=True)
+    desktop.mkdir(parents=True)
+    monkeypatch.setattr(
+        launcher,
+        "_shell_folder",
+        {"Programs": programs, "Desktop": desktop}.get,
+    )
+    monkeypatch.setattr(launcher, "ROOT", home / "Ultron")
+    (home / "Ultron").mkdir()
+    (home / "Ultron" / launcher.TARGET_NAME).write_text("@echo off\n", encoding="utf-8")
+
+    made = launcher.install_shortcuts()
+
+    assert made == [programs / "Ultron.lnk", desktop / "Ultron.lnk"]
+    assert com["path"] == str(home / "Ultron" / launcher.TARGET_NAME)
+    assert com["workdir"] == str(home / "Ultron")
+    assert com["description"] == launcher.SHORTCUT_DESCRIPTION
+    assert com["saved"] == str(desktop / "Ultron.lnk")
+    assert com["remember"] is True
+
+
+def test_one_drives_desktop_is_the_one_written_to(tmp_path, monkeypatch, written):
+    """A backed-up Desktop lives elsewhere: guessing hides the shortcut."""
+    home = tmp_path / "home"
+    programs = home / "AppData" / "Start Menu" / "Programs"
+    desktop = home / "OneDrive" / "Desktop"
+    programs.mkdir(parents=True)
+    desktop.mkdir(parents=True)
+    monkeypatch.setattr(
+        launcher, "_shell_folder", {"Programs": programs, "Desktop": desktop}.get
+    )
+    monkeypatch.setattr(launcher, "ROOT", tmp_path)
+    (tmp_path / launcher.TARGET_NAME).write_text("@echo off\n", encoding="utf-8")
+
+    made = launcher.install_shortcuts()
+
+    assert made == [programs / "Ultron.lnk", desktop / "Ultron.lnk"]
+    assert not (home / "Desktop").exists()
+
+
+def test_a_folder_windows_does_not_have_is_not_invented(tmp_path, monkeypatch, written):
+    missing = tmp_path / "home" / "Desktop"
+    monkeypatch.setattr(launcher, "_shell_folder", lambda name: missing)
+    monkeypatch.setattr(launcher, "ROOT", tmp_path)
+    (tmp_path / launcher.TARGET_NAME).write_text("@echo off\n", encoding="utf-8")
+
+    assert launcher.install_shortcuts() == []
+    assert not missing.exists()
+    assert written["links"] == []
+
+
+def test_the_registry_answer_is_expanded(monkeypatch):
+    """The value is %USERPROFILE%\\OneDrive\\Desktop: the literal is not a folder."""
+    import types
+
+    class Key:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+    fake = types.ModuleType("winreg")
+    fake.HKEY_CURRENT_USER = 0
+    fake.OpenKey = lambda root, path: Key()
+    fake.QueryValueEx = lambda key, name: (r"%USERPROFILE%\OneDrive\Desktop", 2)
+    monkeypatch.setitem(sys.modules, "winreg", fake)
+    monkeypatch.setattr(launcher.sys, "platform", "win32")
+    monkeypatch.setenv("USERPROFILE", "C:\\Users\\José")
+
+    found = launcher._shell_folders_value("Desktop")
+
+    assert found == Path("C:\\Users\\José\\OneDrive\\Desktop")
+
+
+def test_the_known_folder_path_is_what_windows_reports(monkeypatch, tmp_path):
+    """SHGetKnownFolderPath wins over the registry: it is the answer Explorer uses."""
+    monkeypatch.setattr(launcher, "_known_folder", lambda name: tmp_path / name)
+    monkeypatch.setattr(
+        launcher, "_shell_folders_value", lambda name: tmp_path / "registry" / name
+    )
+
+    assert launcher._shell_folder("Desktop") == tmp_path / "Desktop"
+
+
+def test_a_missing_install_is_reported_not_guessed(profile, written, tmp_path):
+    (tmp_path / launcher.TARGET_NAME).unlink()
+
+    with pytest.raises(OSError, match="isn't installed"):
+        launcher.install_shortcuts()
+    assert written["links"] == []
+
+
+def test_what_windows_said_is_what_the_user_reads(profile, written):
+    written["error"] = "IPersistFile::Save failed: Windows said 0x80070005"
+
+    with pytest.raises(OSError, match="0x80070005"):
+        launcher.install_shortcuts()
+
+
+def test_a_quote_in_a_folder_is_just_a_character(profile, written, tmp_path):
+    """No script is written any more, so a quote needs no escaping and stays one.
+
+    A single quote, because Windows refuses ``"`` in a folder name (WinError 123).
+    """
+    odd = tmp_path / "it's a folder"
+    odd.mkdir()
+
+    launcher.write_shortcut(odd / "Ultron.lnk")
+
+    (told,) = written["links"]
+    assert told["lnk"] == odd / "Ultron.lnk"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the reason is for elsewhere")
+def test_without_windows_the_reason_is_windows(profile):
+    with pytest.raises(OSError, match="need Windows"):
+        launcher.install_shortcuts()
+
+
+def test_the_flag_makes_the_shortcuts_and_starts_nothing(profile, written, monkeypatch):
+    """--shortcut is a setup action on its own: it must not start a second Ultron."""
+    monkeypatch.setattr(
+        launcher, "start_app", lambda: pytest.fail("--shortcut must not start Ultron")
+    )
+    lines = []
+    monkeypatch.setattr(launcher, "say", lines.append)
+
+    assert launcher.main(["--shortcut"]) == 0
+    assert any("Ultron.lnk" in line for line in lines)
+
+
+def test_a_profile_with_neither_folder_says_why(profile, written, monkeypatch):
+    monkeypatch.setattr(launcher, "_shell_folder", lambda name: None)
+
+    assert launcher.main(["--shortcut"]) == 1
+    assert written["links"] == []
+
+
+def test_a_failed_shortcut_exits_nonzero_with_the_reason(profile, written):
+    written["error"] = "denied"
+
+    assert launcher.main(["--shortcut"]) == 1

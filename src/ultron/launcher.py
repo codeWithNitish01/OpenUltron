@@ -14,6 +14,8 @@ Exit code 0: Ultron is running. 1: it isn't (the console stays open to read why)
 from __future__ import annotations
 
 import argparse
+import ctypes
+import ntpath
 import os
 import re
 import select
@@ -22,6 +24,7 @@ import socket
 import subprocess
 import sys
 import time
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -44,6 +47,73 @@ _PROGRESS = {
 _LINE = re.compile(r"^\S+ \S+ (?P<level>[A-Z]+) (?P<name>[\w.]+): (?P<msg>.*)$")
 _PORTS = re.compile(r"Ultron uses API (\d+), HUD (\d+)")
 _FAILED = ("Ultron isn't running", "keeps crashing", "Ultron desktop crashed")
+
+
+# The shortcut Windows users look for, and the console script it starts. The console is
+# deliberate: on a first start it is what shows the setup questions and, if Ultron can't
+# start, the reason — a shortcut that opens nothing and says nothing is worse than none.
+SHORTCUT_NAME = "Ultron"
+TARGET_NAME = "Start Ultron.cmd"
+
+# Windows' .lnk format is undocumented and pywin32 is not one of this app's extras, so
+# the shortcut is written by asking Windows to write it: CLSID_ShellLink's IShellLinkW
+# plus IPersistFile, the interfaces Explorer itself uses, called through ctypes (always
+# there) so no extra has to be installed. Paths and names are handed over as UTF-16, so
+# a profile called José or नितीश or Łukasz keeps its name: VBScript's cscript read the
+# script as ANSI and could not.
+SHORTCUT_DESCRIPTION = (
+    "Start Ultron: the tray icon, the floating orb and the Ultron window"
+)
+_CLSID_SHELL_LINK = "00021401-0000-0000-C000-000000000046"
+_IID_SHELL_LINK_W = "000214F9-0000-0000-C000-000000000046"
+_IID_PERSIST_FILE = "0000010B-0000-0000-C000-000000000046"
+
+# A COM call is the stdcall convention on Windows and a plain cdecl pointer elsewhere,
+# where these shortcuts are never written but this module still imports.
+_WINFUNCTYPE = getattr(ctypes, "WINFUNCTYPE", ctypes.CFUNCTYPE)
+_COINIT_APARTMENTTHREADED = 0x2
+_CLSCTX_INPROC_SERVER = 0x1
+
+# Vtable slots, counted from IUnknown's three (QueryInterface, AddRef, Release).
+_QI = 0
+_RELEASE = 2
+# IShellLinkW, after IUnknown: GetPath, GetIDList, SetIDList, GetDescription,
+# SetDescription, GetWorkingDirectory, SetWorkingDirectory, ... , SetPath.
+_SL_SET_DESCRIPTION = 7
+_SL_SET_WORKING_DIRECTORY = 9
+_SL_SET_PATH = 20
+# IPersistFile, after IUnknown and GetClassID: IsDirty, Load, Save.
+_IPF_SAVE = 6
+
+# The two folders a user finds Ultron in, by the names both SHGetKnownFolderPath and the
+# registry's "User Shell Folders" know them by, and their GUIDs (FOLDERID_Programs,
+# FOLDERID_Desktop).
+_FOLDER_IDS = {
+    "Programs": "A77F5D77-2E2B-44C3-A6A2-ABA601054A51",
+    "Desktop": "B4BFCC3A-DB2C-424C-B029-7FE99A87C641",
+}
+_SHELL_FOLDERS_KEY = (
+    r"Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders"
+)
+
+
+class _GUID(ctypes.Structure):
+    """A COM GUID, in the shape Windows reads it from memory."""
+
+    _fields_ = [
+        ("Data1", ctypes.c_uint32),
+        ("Data2", ctypes.c_uint16),
+        ("Data3", ctypes.c_uint16),
+        ("Data4", ctypes.c_ubyte * 8),
+    ]
+
+    @classmethod
+    def parse(cls, text: str) -> _GUID:
+        one, two, three, four, five = text.strip("{}").split("-")
+        tail = bytes.fromhex(four + five)
+        return cls(
+            int(one, 16), int(two, 16), int(three, 16), (ctypes.c_ubyte * 8)(*tail)
+        )
 
 
 @dataclass
@@ -330,6 +400,256 @@ def show_log_tail(log: Path, offset: int) -> None:
             say(f"  {line}")
 
 
+# -- shortcuts ------------------------------------------------------------------------
+
+
+def shortcut_dirs() -> list[Path]:
+    """Where a user goes looking for Ultron: Start Menu first, then the Desktop.
+
+    Both come from Windows, so a Desktop that OneDrive backs up (or that a policy moved)
+    is the one written to. A folder Windows can't name, or that isn't there, is left
+    out: a "Desktop" Ultron invented is one the user never sees, and the caller prints
+    the paths it really used.
+    """
+    found = (_shell_folder("Programs"), _shell_folder("Desktop"))
+    return [folder for folder in found if folder and folder.is_dir()]
+
+
+def _shell_folder(name: str) -> Path | None:
+    """Ask Windows where one of its folders really is; None when it can't say.
+
+    The API is the answer Explorer itself uses. The registry value is the same answer
+    stored as text for a Windows that won't give it up (it needs a loaded profile).
+    """
+    return _known_folder(name) or _shell_folders_value(name)
+
+
+def _known_folder(name: str) -> Path | None:
+    """SHGetKnownFolderPath(FOLDERID_<name>): the path as Windows resolves it now.
+
+    None on a Windows too old to have the call, so the registry answer is used instead.
+    """
+    folder_id = _FOLDER_IDS.get(name)
+    if not folder_id or sys.platform != "win32":
+        return None
+    try:
+        shell32 = ctypes.WinDLL("shell32", use_last_error=True)
+        shell32.SHGetKnownFolderPath.argtypes = [
+            ctypes.POINTER(_GUID),
+            ctypes.c_uint32,
+            ctypes.c_void_p,
+            ctypes.POINTER(ctypes.c_wchar_p),
+        ]
+        shell32.SHGetKnownFolderPath.restype = ctypes.c_long
+        known = _GUID.parse(folder_id)
+        path = ctypes.c_wchar_p()
+        hr = shell32.SHGetKnownFolderPath(
+            ctypes.byref(known), 0, None, ctypes.byref(path)
+        )
+    except (AttributeError, OSError):
+        return None
+    text = path.value
+    if text:
+        _co_task_mem_free(path)
+    if _failed(hr) or not text:
+        return None
+    return Path(text)
+
+
+def _shell_folders_value(name: str) -> Path | None:
+    """The `User Shell Folders` value for `name`, with its %VAR%s expanded.
+
+    It holds e.g. %USERPROFILE%\\OneDrive\\Desktop, so the expansion is the part that
+    matters: the literal text names a folder that only exists on an unbacked-up profile.
+    """
+    if sys.platform != "win32":
+        return None
+    import winreg
+
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, _SHELL_FOLDERS_KEY) as key:
+            value, _ = winreg.QueryValueEx(key, name)
+    except OSError:
+        return None
+    text = ntpath.expandvars(str(value))
+    return Path(text) if text else None
+
+
+def _co_task_mem_free(text: ctypes.c_wchar_p) -> None:
+    """SHGetKnownFolderPath answers on the COM heap: that memory has to go back."""
+    ole32 = ctypes.WinDLL("ole32", use_last_error=True)
+    ole32.CoTaskMemFree.argtypes = [ctypes.c_void_p]
+    ole32.CoTaskMemFree.restype = None
+    ole32.CoTaskMemFree(ctypes.cast(text, ctypes.c_void_p))
+
+
+def _failed(hr: int) -> bool:
+    """A COM HRESULT's sign bit: FAILED() from the Windows headers."""
+    return bool(int(hr) & 0x80000000)
+
+
+def _refused(hr: int, what: str) -> OSError:
+    return OSError(f"{what} failed: Windows said 0x{int(hr) & 0xFFFFFFFF:08X}")
+
+
+def _method(ptr: ctypes.c_void_p, index: int, *argtypes: object):
+    """The callable at slot `index` of the COM interface `ptr`'s vtable."""
+    table = ctypes.cast(ptr, ctypes.POINTER(ctypes.POINTER(ctypes.c_void_p)))[0]
+    if not table:
+        raise OSError("Windows returned no COM interface")
+    return _WINFUNCTYPE(ctypes.c_long, ctypes.c_void_p, *argtypes)(table[index])
+
+
+def _call(
+    ptr: ctypes.c_void_p, index: int, what: str, *args: tuple[object, object]
+) -> None:
+    """Call a vtable slot with (ctype, value) pairs, reporting what Windows refuses."""
+    call = _method(ptr, index, *[kind for kind, _ in args])
+    hr = call(ptr, *[value for _, value in args])
+    if _failed(hr):
+        raise _refused(hr, what)
+
+
+def _release(ptr: ctypes.c_void_p) -> None:
+    """One Release per interface that was handed over: the count is Windows' own."""
+    if ptr:
+        _method(ptr, _RELEASE)(ptr)
+
+
+def _ole32():
+    """ole32 with this module's calls typed, so a 64-bit interface pointer fits."""
+    if sys.platform != "win32":
+        raise OSError("shortcuts need Windows")
+    dll = ctypes.WinDLL("ole32", use_last_error=True)
+    dll.CoInitializeEx.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
+    dll.CoInitializeEx.restype = ctypes.c_long
+    dll.CoUninitialize.argtypes = []
+    dll.CoUninitialize.restype = None
+    dll.CoCreateInstance.argtypes = [
+        ctypes.POINTER(_GUID),
+        ctypes.c_void_p,
+        ctypes.c_uint32,
+        ctypes.POINTER(_GUID),
+        ctypes.POINTER(ctypes.c_void_p),
+    ]
+    dll.CoCreateInstance.restype = ctypes.c_long
+    return dll
+
+
+@contextmanager
+def _apartment():
+    """A COM apartment for the write: Windows needs one before CoCreateInstance."""
+    ole32 = _ole32()
+    hr = ole32.CoInitializeEx(None, _COINIT_APARTMENTTHREADED)
+    try:
+        yield ole32
+    finally:
+        if not _failed(hr):
+            ole32.CoUninitialize()
+
+
+def _create_shell_link(ole32) -> ctypes.c_void_p:
+    """CLSID_ShellLink's IShellLinkW: the object Explorer writes shortcuts with."""
+    link = ctypes.c_void_p()
+    clsid = _GUID.parse(_CLSID_SHELL_LINK)
+    iid = _GUID.parse(_IID_SHELL_LINK_W)
+    hr = ole32.CoCreateInstance(
+        ctypes.byref(clsid),
+        None,
+        _CLSCTX_INPROC_SERVER,
+        ctypes.byref(iid),
+        ctypes.byref(link),
+    )
+    if _failed(hr):
+        raise _refused(hr, "CoCreateInstance(ShellLink)")
+    return link
+
+
+def _query(ptr: ctypes.c_void_p, iid: str) -> ctypes.c_void_p:
+    """Ask a COM object for another one of its interfaces."""
+    out = ctypes.c_void_p()
+    wanted = _GUID.parse(iid)
+    _call(
+        ptr,
+        _QI,
+        "QueryInterface",
+        (ctypes.POINTER(_GUID), ctypes.byref(wanted)),
+        (ctypes.POINTER(ctypes.c_void_p), ctypes.byref(out)),
+    )
+    return out
+
+
+def _com_save_link(lnk: Path, target: Path, workdir: Path) -> None:
+    """Write `lnk` through IShellLinkW + IPersistFile, the way Explorer does.
+
+    Every string goes over as UTF-16, which is why a profile called José, नितीश or
+    Łukasz lands in the shortcut exactly as Windows spells it: the VBScript this
+    replaces went through cscript's ANSI reading of its own file and lost those names.
+    """
+    with _apartment() as ole32:
+        link = _create_shell_link(ole32)
+        try:
+            _call(
+                link,
+                _SL_SET_PATH,
+                "IShellLinkW::SetPath",
+                (ctypes.c_wchar_p, str(target)),
+            )
+            _call(
+                link,
+                _SL_SET_WORKING_DIRECTORY,
+                "IShellLinkW::SetWorkingDirectory",
+                (ctypes.c_wchar_p, str(workdir)),
+            )
+            _call(
+                link,
+                _SL_SET_DESCRIPTION,
+                "IShellLinkW::SetDescription",
+                (ctypes.c_wchar_p, SHORTCUT_DESCRIPTION),
+            )
+            persist = _query(link, _IID_PERSIST_FILE)
+            try:
+                _call(
+                    persist,
+                    _IPF_SAVE,
+                    "IPersistFile::Save",
+                    (ctypes.c_wchar_p, str(lnk)),
+                    (ctypes.c_int, 1),  # fRemember
+                )
+            finally:
+                _release(persist)
+        finally:
+            _release(link)
+
+
+def write_shortcut(lnk: Path) -> Path:
+    """Write one .lnk that starts ROOT's console script, and return it.
+
+    Raises OSError with what Windows said, because the caller has a console to print it
+    on and "couldn't create the shortcut" alone would send the user looking in the wrong
+    place. The folder has to be there already: this never makes one, because a Desktop
+    the user doesn't have is a shortcut the user never finds.
+    """
+    target = ROOT / TARGET_NAME
+    if not target.exists():
+        raise OSError(f"{target} is missing: Ultron isn't installed in {ROOT}")
+    if not lnk.parent.is_dir():
+        raise OSError(f"{lnk.parent} isn't a folder: nowhere to put the shortcut")
+    _com_save_link(lnk, target, ROOT)
+    if not lnk.exists():
+        raise OSError(f"Windows said it wrote {lnk}, but it isn't there")
+    return lnk
+
+
+def install_shortcuts() -> list[Path]:
+    """Put Ultron on the Desktop and in the Start Menu, replacing earlier shortcuts.
+
+    Both carry the same name, so a user who moves or deletes one is not surprised by a
+    second Ultron entry appearing somewhere else later; writing again is harmless.
+    """
+    return [write_shortcut(d / f"{SHORTCUT_NAME}.lnk") for d in shortcut_dirs()]
+
+
 # -- main ---------------------------------------------------------------------------
 
 
@@ -339,10 +659,17 @@ def main(argv: list[str] | None = None) -> int:
         "--setup", action="store_true", help="ask the setup questions again"
     )
     ap.add_argument("--no-start", action="store_true", help="setup and checks only")
+    ap.add_argument(
+        "--shortcut",
+        action="store_true",
+        help="add Ultron to the Desktop and the Start Menu, then exit",
+    )
     args = ap.parse_args(argv)
 
     say("Ultron")
     say("------")
+    if args.shortcut:
+        return create_shortcuts()
     interactive = sys.stdin is not None and sys.stdin.isatty()
     try:
         first_run.ensure(force=args.setup, interactive=interactive, say=say)
@@ -397,6 +724,25 @@ def main(argv: list[str] | None = None) -> int:
     say("")
     say('[OK] Ultron is running. Say "Ultron", or click the orb.')
     say("     The tray icon (near the clock) has Quit and other options.")
+    return 0
+
+
+def create_shortcuts() -> int:
+    """The --shortcut action: say where each shortcut went, or why none did."""
+    try:
+        made = install_shortcuts()
+    except OSError as e:
+        say(f"[X] Couldn't create the shortcuts: {e}")
+        return 1
+    if not made:
+        say("[!] Windows named no Start Menu or Desktop folder to put a shortcut in.")
+        return 1
+    for link in made:
+        say(f"  [OK] {link}")
+    say("")
+    say(
+        f'Double-click {SHORTCUT_NAME} to start it, or say "Ultron" once it is running.'
+    )
     return 0
 
 
