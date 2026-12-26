@@ -341,3 +341,24 @@ def test_omniroute_missing_or_empty_says_what_to_do(monkeypatch):
     monkeypatch.setenv("ULTRON_PROVIDER", "nvidia")
     said = ultron_brain._why_no_brain(off, {"Authorization": "Bearer k"})
     assert "OmniRoute" not in said
+
+
+@pytest.mark.parametrize(
+    ("exc", "why"),
+    [
+        (httpx.ConnectError("x"), "Check your internet connection"),
+        (httpx.ReadTimeout("x"), "took too long"),
+        (
+            httpx.HTTPStatusError(
+                "x",
+                request=httpx.Request("POST", "http://x"),
+                response=httpx.Response(404),
+            ),
+            "error 404",
+        ),
+    ],
+)
+def test_the_message_says_why_the_provider_failed(monkeypatch, exc, why):
+    monkeypatch.setenv("ULTRON_PROVIDER", "nvidia")  # (#342)
+    said = ultron_brain._why_no_brain(exc, {"Authorization": "Bearer k"})
+    assert "can't reach my AI brain (nvidia)" in said and why in said

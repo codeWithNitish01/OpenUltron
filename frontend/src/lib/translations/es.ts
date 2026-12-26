@@ -419,4 +419,10 @@ export const es: Dictionary = {
   'Download QR': 'Descargar QR',
   'Copy UPI ID': 'Copiar ID de UPI',
   'Copied: {id}': 'Copiado: {id}',
+  'This PC is ready for your phone (port {port}).': 'Este PC está listo para tu teléfono (puerto {port}).',
+  'Tailscale needs your OK once:': 'Tailscale necesita tu permiso una vez:',
+  'open its page': 'abre su página',
+  ', allow it, then press Pair again.': ', permítelo y vuelve a pulsar Emparejar.',
+  'Another app already uses this PC’s Tailscale address, so Ultron left it alone. Your phone can’t connect until that app gives it up.':
+    'Otra app ya usa la dirección de Tailscale de este PC, así que Ultron no la tocó. Tu teléfono no podrá conectarse hasta que esa app la deje libre.',
 };

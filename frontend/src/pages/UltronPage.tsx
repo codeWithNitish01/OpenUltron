@@ -389,7 +389,7 @@ export function UltronPage() {
   // Phone app: 'synced' = the PC answers (its brain, voice, history); else 'standalone'.
   const [link, setLinkState] = useState<'pc' | 'synced' | 'standalone'>(onPhone() ? 'standalone' : 'pc');
   const [phoneLink, setPhoneLink] = useState<PhoneLink>(loadLink);
-  const [pairing, setPairing] = useState<{ key: string; address: string | null } | null>(null);
+  const [pairing, setPairing] = useState<{ key: string; address: string | null; port: number; link: { state: 'ready' | 'allow' | 'taken' | 'manual'; url?: string } } | null>(null);
   // Sponsorware: a supporter key opens new features a few weeks before everyone gets them.
   const [supporter, setSupporter] = useSupporter();
   const [supKey, setSupKey] = useState('');
@@ -2612,7 +2612,7 @@ export function UltronPage() {
                 onClick={() =>
                   void fetch('/v1/ultron/phone', { method: 'POST', headers: authHeaders() })
                     .then((r) => r.json())
-                    .then((d) => setPairing({ key: d.key, address: d.address }))
+                    .then(setPairing)
                 }
               >
                 {tr('Pair my phone')}
@@ -2623,8 +2623,15 @@ export function UltronPage() {
                   {tr('PC address:')} {pairing.address ?? tr('install Tailscale, sign in, then press Pair again')}
                   <br />
                   {tr('Pairing key:')} <code>{pairing.key}</code>
-                  <br />
-                  {tr('Once, in a terminal on this PC:')} <code>tailscale serve --bg 8001</code>
+                  {pairing.address && (
+                    <>
+                      <br />
+                      {pairing.link.state === 'ready' && tr('This PC is ready for your phone (port {port}).', { port: pairing.port })}
+                      {pairing.link.state === 'allow' && <>{tr('Tailscale needs your OK once:')} <a href={pairing.link.url} target="_blank" rel="noreferrer">{tr('open its page')}</a>{tr(', allow it, then press Pair again.')}</>}
+                      {pairing.link.state === 'taken' && tr('Another app already uses this PC’s Tailscale address, so Ultron left it alone. Your phone can’t connect until that app gives it up.')}
+                      {pairing.link.state === 'manual' && <>{tr('Once, in a terminal on this PC:')} <code>tailscale serve --bg {pairing.port}</code></>}
+                    </>
+                  )}
                 </p>
               )}
               <button
