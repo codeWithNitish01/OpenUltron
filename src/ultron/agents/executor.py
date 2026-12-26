@@ -16,6 +16,13 @@ from ultron.agents.errors import (
     classify_error,
     retry_delay,
 )
+from ultron.agents.failure_advisor import (
+    DEFAULT_ADVISOR_MAX_TOKENS,
+    DEFAULT_MAX_ATTEMPTS,
+    FailureAdvisor,
+    advisor_enabled,
+    build_failure_packet,
+)
 from ultron.agents.tool_resolver import resolve_agent_tools
 from ultron.core.events import EventBus, EventType
 
@@ -127,6 +134,8 @@ class AgentExecutor:
         self._bus = event_bus
         self._trace_store = trace_store
         self._toolkit_local = threading.local()
+        # Every failure-advisor attempt of the current tick, kept for the trace.
+        self._failure_records: list[dict[str, Any]] = []
 
     def set_system(self, system: Any) -> None:
         """Deferred system injection — called after UltronSystem is constructed."""
@@ -254,6 +263,9 @@ class AgentExecutor:
 
         # Trace recording: collect tool call steps
         trace_steps: list[dict[str, Any]] = []
+        # Bounded tool-call window for the failure advisor (and the trace, when on).
+        recent_tool_calls: list[dict[str, Any]] = []
+        self._failure_records = []
 
         def _on_tool_start(event: Any) -> None:
             if event.data.get("agent") == agent_id:
@@ -269,7 +281,17 @@ class AgentExecutor:
                 )
 
         def _on_tool_end(event: Any) -> None:
-            if event.data.get("agent") == agent_id and trace_steps:
+            if event.data.get("agent") != agent_id:
+                return
+            recent_tool_calls.append(
+                {
+                    "tool": event.data.get("tool", ""),
+                    "success": bool(event.data.get("success", False)),
+                    "output": str(event.data.get("result", "")),
+                }
+            )
+            del recent_tool_calls[:-8]
+            if trace_steps:
                 for step in reversed(trace_steps):
                     if step["type"] == "tool_call" and "output" not in step:
                         step["output"] = {
@@ -278,9 +300,11 @@ class AgentExecutor:
                         step["duration"] = event.data.get("duration", 0)
                         break
 
+        # TOOL_CALL_END is always watched: the advisor needs the last calls even
+        # when no trace store is configured. TOOL_CALL_START only feeds the trace.
+        self._bus.subscribe(EventType.TOOL_CALL_END, _on_tool_end)
         if self._trace_store:
             self._bus.subscribe(EventType.TOOL_CALL_START, _on_tool_start)
-            self._bus.subscribe(EventType.TOOL_CALL_END, _on_tool_end)
 
         tick_start = time.time()
         tick_t0 = time.perf_counter()
@@ -288,16 +312,16 @@ class AgentExecutor:
         error_info = None
 
         try:
-            result = self._run_with_retries(agent)
+            result = self._run_with_retries(agent, recent_tool_calls)
         except AgentTickError as e:
             error_info = e
         finally:
             self._bus.unsubscribe(EventType.TOOL_CALL_START, _on_activity)
             self._bus.unsubscribe(EventType.INFERENCE_START, _on_activity)
 
+            self._bus.unsubscribe(EventType.TOOL_CALL_END, _on_tool_end)
             if self._trace_store:
                 self._bus.unsubscribe(EventType.TOOL_CALL_START, _on_tool_start)
-                self._bus.unsubscribe(EventType.TOOL_CALL_END, _on_tool_end)
 
             tick_duration = time.perf_counter() - tick_t0
             self._finalize_tick(agent_id, result, error_info, tick_duration)
@@ -313,16 +337,31 @@ class AgentExecutor:
                     trace_steps,
                 )
 
-    def _run_with_retries(self, agent: dict) -> AgentResult:
-        """Invoke the agent, retrying on RetryableError up to _MAX_RETRIES."""
+    def _run_with_retries(
+        self,
+        agent: dict,
+        recent_tool_calls: list[dict[str, Any]] | None = None,
+    ) -> AgentResult:
+        """Invoke the agent, retrying on RetryableError up to _MAX_RETRIES.
+
+        Before each retry the failure advisor (when enabled) reads the failed
+        attempt and its advice is appended to the next attempt's input.
+        """
         last_error: AgentTickError | None = None
+        advisor = self._build_failure_advisor(agent)
+        advice = ""
 
         for attempt in range(_MAX_RETRIES):
             try:
+                if advice:
+                    return self._invoke_agent(agent, advice=advice)
                 return self._invoke_agent(agent)
             except AgentTickError as e:
                 if not e.retryable or attempt == _MAX_RETRIES - 1:
                     raise
+                advice = self._advise_on_failure(
+                    advisor, agent, e, recent_tool_calls or [], advice
+                )
                 last_error = e
                 delay = retry_delay(attempt)
                 logger.info(
@@ -338,6 +377,9 @@ class AgentExecutor:
                 classified = classify_error(e)
                 if not classified.retryable or attempt == _MAX_RETRIES - 1:
                     raise classified from e
+                advice = self._advise_on_failure(
+                    advisor, agent, classified, recent_tool_calls or [], advice
+                )
                 delay = retry_delay(attempt)
                 logger.info(
                     "Agent %s tick retry %d/%d in %ds: %s",
@@ -352,20 +394,95 @@ class AgentExecutor:
         # Should not reach here, but just in case
         raise last_error or FatalError("max retries exhausted")
 
-    def _invoke_agent(self, agent: dict) -> AgentResult:
+    def _build_failure_advisor(self, agent: dict) -> FailureAdvisor | None:
+        """The tick's failure advisor, or None when it is off or has no engine."""
+        config = agent.get("config", {}) or {}
+        if not advisor_enabled(config):
+            return None
+        engine = self._system.engine if self._system else None
+        if engine is None or not hasattr(engine, "generate"):
+            return None
+        failed_model = _resolve_tick_model(config, self._system)
+        try:
+            listed = engine.list_models()
+        except Exception:
+            listed = []
+        candidates = [m for m in listed or [] if isinstance(m, str)]
+        fa_config = config.get("failure_advisor") or {}
+
+        def complete(prompt: str, model: str, max_tokens: int) -> str:
+            # Tool-less on purpose: the advisor only writes text, it never acts.
+            result = engine.generate(
+                [{"role": "user", "content": prompt}],
+                model=model,
+                temperature=0.2,
+                max_tokens=max_tokens,
+            )
+            return str(result.get("content") or "")
+
+        return FailureAdvisor(
+            complete=complete,
+            models=candidates,
+            failed_model=failed_model,
+            enabled=True,
+            max_attempts=int(fa_config.get("max_attempts", DEFAULT_MAX_ATTEMPTS)),
+            advisor_max_tokens=int(
+                fa_config.get("max_tokens", DEFAULT_ADVISOR_MAX_TOKENS)
+            ),
+        )
+
+    def _advise_on_failure(
+        self,
+        advisor: FailureAdvisor | None,
+        agent: dict,
+        error: Exception,
+        recent_tool_calls: list[dict[str, Any]],
+        previous_advice: str,
+    ) -> str:
+        """Record one advisor attempt and return the advice to append next time."""
+        if advisor is None or not advisor.can_advise():
+            return previous_advice
+        config = agent.get("config", {}) or {}
+        packet = build_failure_packet(
+            task=config.get("instruction", "") or agent.get("name", ""),
+            tool_calls=recent_tool_calls,
+            error=error,
+            environment={
+                "agent_type": agent.get("agent_type", ""),
+                "model": _resolve_tick_model(config, self._system),
+                "engine": type(self._system.engine).__name__ if self._system else "",
+                "error_type": type(error).__name__,
+            },
+        )
+        record = advisor.advise(packet)
+        if record is None:
+            return previous_advice
+        self._failure_records.append(record.to_dict())
+        logger.info(
+            "Agent %s failure advisor attempt %d (%s): %s",
+            agent["id"],
+            record.attempt,
+            record.advisor_model,
+            record.outcome,
+        )
+        if record.outcome != "advised":
+            return previous_advice
+        return f"{previous_advice}\n\n{record.advice}".strip()
+
+    def _invoke_agent(self, agent: dict, *, advice: str = "") -> AgentResult:
         """Invoke one agent while owning every resource its resolver opens."""
 
         previous = getattr(self._toolkit_local, "current", None)
         self._toolkit_local.current = None
         try:
-            return self._invoke_agent_impl(agent)
+            return self._invoke_agent_impl(agent, advice=advice)
         finally:
             current = getattr(self._toolkit_local, "current", None)
             if current is not None:
                 current.close()
             self._toolkit_local.current = previous
 
-    def _invoke_agent_impl(self, agent: dict) -> AgentResult:
+    def _invoke_agent_impl(self, agent: dict, *, advice: str = "") -> AgentResult:
         """Implementation split out so the wrapper owns resolver lifetime."""
         from ultron.agents import AgentRegistry
 
@@ -740,6 +857,15 @@ class AgentExecutor:
                 pass  # Don't break agent tick if memory retrieval fails
 
         agent_ctx.memory_results = memory_results
+        if advice:
+            # Advice from the failure advisor on an earlier attempt of this tick.
+            # It is guidance only: the agent still decides what to do with it.
+            input_text = (
+                f"{input_text}\n\n"
+                f"Advisor feedback on your previous failed attempt:\n{advice}\n\n"
+                "Incorporate it where it improves the next attempt; ignore it where "
+                "it is wrong."
+            )
         self._set_activity(agent["id"], "Generating response...")
         logger.info(
             "Agent %s: calling agent.run() with %d chars input",
@@ -972,6 +1098,9 @@ class AgentExecutor:
         metadata: dict[str, Any] = {}
         if error is not None:
             metadata["error_detail"] = self._build_error_detail(error)
+        if self._failure_records:
+            # Every advisor attempt of this tick, so the UI can show what was tried.
+            metadata["failure_advisor_attempts"] = list(self._failure_records)
 
         outcome = "success" if error is None else "error"
         trace = Trace(

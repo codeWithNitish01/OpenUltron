@@ -51,6 +51,9 @@ CLOUD_MODEL = (
 # ponytail: measured 2026-12-15 on replayed real requests: Nemotron Super only *said* it
 # was acting, MiniMax M3.1 acted right but took ~60 s a command. The combo stays.
 BRAIN_MODEL = os.environ.get("ULTRON_BRAIN_MODEL", CLOUD_MODEL)
+# Second rung of the brain's fallback chain: primary -> this -> the local model.
+# Defaults to the OmniRoute combo, which itself tries several models.
+BRAIN_FALLBACK_MODEL = os.environ.get("ULTRON_BRAIN_FALLBACK_MODEL", CLOUD_MODEL)
 # Any OpenAI-compatible provider instead of OmniRoute: ULTRON_PROVIDER=gemini and its
 # key in ~/.openjarvis/cloud-keys.env (ULTRON_BRAIN_MODEL picks another model).
 # ponytail: one provider at a time; failover across providers is OmniRoute's job (#50).
@@ -832,6 +835,46 @@ def _say_route(mode: str, why: str = "") -> None:
         logger.warning(text)
 
 
+def brain_chain(model: str | None = None) -> list[tuple[str, str]]:
+    """The ordered fallback chain: primary -> fallback provider/model -> local.
+
+    Each entry is ``(kind, model)`` with kind in ``primary`` / ``fallback`` /
+    ``local``. Duplicates are dropped, so the default setup (primary == fallback ==
+    the OmniRoute combo) is just primary -> local. ``ULTRON_BRAIN_MODEL``,
+    ``ULTRON_BRAIN_FALLBACK_MODEL`` and ``OMNIROUTE_LOCAL_FALLBACK`` set the rungs.
+    """
+    chain: list[tuple[str, str]] = []
+    for kind, candidate in (
+        ("primary", BRAIN_MODEL if model is None else model),
+        ("fallback", BRAIN_FALLBACK_MODEL),
+        ("local", LOCAL_MODEL),
+    ):
+        if candidate and all(candidate != known for _, known in chain):
+            chain.append((kind, candidate))
+    return chain
+
+
+def _next_route(model: str) -> tuple[str, str] | None:
+    """The rung after ``model`` in the chain, or None when nothing is left.
+
+    A model that isn't in the chain (a per-request override) falls back to the first
+    configured cloud route, then local, preserving the old ``model != CLOUD_MODEL``
+    behavior.
+    """
+    chain = brain_chain()
+    names = [known for _, known in chain]
+    if model in names:
+        index = names.index(model)
+        return chain[index + 1] if index + 1 < len(chain) else None
+    for kind, candidate in chain:
+        if kind != "local" and candidate != model:
+            return kind, candidate
+    for kind, candidate in chain:
+        if kind == "local" and candidate != model:
+            return kind, candidate
+    return None
+
+
 def _local_too_slow() -> _NoBrain:
     """The first answer loads the model from disk: a slow PC can run out of time."""
     return _NoBrain(
@@ -1044,9 +1087,10 @@ def _chat_stream(  # -> Generator[str, None, dict]
     local_down: bool = False,
 ):
     """Streamed completion with tools: yields text deltas, returns the full
-    message (content + tool_calls). The combo, then the local model, if it fails first.
-    A busy provider is asked again, after each of `waits` seconds, only when neither
-    answers: silence is worse than a backup model."""
+    message (content + tool_calls). Walks the fallback chain (``brain_chain``:
+    primary -> fallback provider/model -> local) and logs every rung it tries.
+    A busy provider is asked again, after each of `waits` seconds, only when
+    neither answers: silence is worse than a backup model."""
     global _OMNIROUTE_DOWN_UNTIL
     url, headers, model_id = _endpoint(model)
     if _skip_dead_omniroute(url, headers):
@@ -1126,13 +1170,27 @@ def _chat_stream(  # -> Generator[str, None, dict]
                     )
                     slot["function"]["arguments"] += fn.get("arguments") or ""
     except Exception as exc:
+        # Retry rule: a failed attempt is retried on the next rung only when it
+        # produced nothing (no text, no tool calls). Once tool calls exist they may
+        # have had side effects, so they are never replayed automatically: the
+        # caller sees the error, and a retry is only safe for read-only tools or an
+        # idempotent / checkpointed task, which the caller decides.
         if content or calls:
             raise
-        if model != CLOUD_MODEL:
-            _say_route("cloud", f"{model} failed ({exc}); asking {CLOUD_MODEL}")
+        next_route = _next_route(model)
+        if next_route is not None and next_route[0] != "local":
+            kind, next_model = next_route
+            _say_route("cloud", f"{model} failed ({exc}); asking {next_model}")
+            logger.info(
+                "Brain fallback: %s failed (%s); trying %s route %s",
+                model,
+                exc,
+                kind,
+                next_model,
+            )
             return (
                 yield from _chat_stream(
-                    _unsigned(messages), own_browser, CLOUD_MODEL, effort
+                    _unsigned(messages), own_browser, next_model, effort
                 )
             )
         if (
@@ -1142,6 +1200,12 @@ def _chat_stream(  # -> Generator[str, None, dict]
         ):
             _OMNIROUTE_DOWN_UNTIL = time.monotonic() + 30.0
         if not local_down:
+            logger.info(
+                "Brain fallback: %s failed (%s); trying local route %s",
+                model,
+                exc,
+                LOCAL_MODEL,
+            )
             _say_route("local", f"cloud failed ({exc}); {LOCAL_MODEL} without tools")
             try:
                 return (yield from _local_stream(messages))
@@ -2705,6 +2769,7 @@ def ultron_diagnostics(request: Request) -> dict[str, Any]:
         "cloud_auth_set": bool(auth) and auth != "Bearer",
         "local_url": LOCAL_URL,
         "local_model": LOCAL_MODEL,
+        "fallback_chain": [f"{kind}:{name}" for kind, name in brain_chain()],
         "vision_model": os.environ.get("ULTRON_VISION_MODEL", "").strip() or None,
         "ollama_host_env": os.environ.get("OLLAMA_HOST"),
         "version": _ultron_version(),
