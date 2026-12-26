@@ -990,9 +990,7 @@ def _chat(messages: list[dict[str, Any]], tools: bool) -> dict[str, Any]:
             and isinstance(exc, _UNREACHABLE)
         ):
             _OMNIROUTE_DOWN_UNTIL = time.monotonic() + 30.0
-        _say_route(
-            "local", f"cloud failed ({exc}); {local_model()} without tools"
-        )
+        _say_route("local", f"cloud failed ({exc}); {local_model()} without tools")
         return _local(messages)
 
 
@@ -1194,9 +1192,7 @@ def _chat_stream(  # -> Generator[str, None, dict]
         ):
             _OMNIROUTE_DOWN_UNTIL = time.monotonic() + 30.0
         if not local_down:
-            _say_route(
-                "local", f"cloud failed ({exc}); {local_model()} without tools"
-            )
+            _say_route("local", f"cloud failed ({exc}); {local_model()} without tools")
             try:
                 return (yield from _local_stream(messages))
             except _NoLocalModel:
