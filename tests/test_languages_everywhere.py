@@ -204,7 +204,15 @@ def test_a_reminder_asked_for_in_hindi_or_english_is_set(said):  # issue 352
 
 
 @pytest.mark.parametrize(
-    "said", ["what's the time", "¿sonó la alarma?", "yaad hai?", "bata do kya hua"]
+    "said",
+    [
+        "what's the time",
+        "¿sonó la alarma?",
+        "yaad hai?",
+        "bata do kya hua",
+        "kal ke baare mein bata dena",
+        "tell me at what time it opens",
+    ],
 )
 def test_no_reminder_without_asking(said):
     from ultron.server import assistant_tools as at
@@ -216,3 +224,14 @@ def test_a_refusal_says_nothing_was_done():
     from ultron.server import assistant_tools as at
 
     assert all(text.startswith("NOT ") for text in at.REFUSED.values())
+
+
+def test_korean_reminder_words_need_a_time(monkeypatch):  # 4Benny, issue 352
+    from ultron import languages
+    from ultron.server import assistant_tools as at
+
+    ko = languages.packs()["ko"]
+    monkeypatch.setitem(languages.packs(), "ko", {**ko, "checked_by": "test"})
+    assert at._said("9시 40분에 알려 줘", "remind")
+    assert at._said("내일 아침에 깨워 줘", "remind")
+    assert not at._said("오늘 날씨 알려 줘", "remind")

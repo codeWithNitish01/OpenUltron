@@ -9,7 +9,7 @@
   "no": "mat|nahi|rehne do",
   "remember": "yaad rakh\\w*|याद रख[ऀ-ॿ]*",
   "forget": "bhool\\w*|भूल[ऀ-ॿ]*",
-  "remind": "yaad dila\\w*|jaga d\\w*|(pe|par) bata d\\w*|याद दिला[ऀ-ॿ]*|जगा द[ऀ-ॿ]*|(पर|पे) बता द[ऀ-ॿ]*|अलार्म[ऀ-ॿ]*",
+  "remind": "yaad dila\\w*|jaga d\\w*|\\d\\S* (pe|par) bata d\\w*|याद दिला[ऀ-ॿ]*|जगा द[ऀ-ॿ]*|\\d\\S* (पर|पे) बता द[ऀ-ॿ]*|अलार्म[ऀ-ॿ]*",
   "latin_words": [
     "hai", "hain", "tha", "thi", "nahi", "nahin", "kya", "kyun", "kyon", "haan", "aur",
     "toh", "bhi", "abhi", "kuch", "koi", "baat", "kar", "karo", "karna", "karenge",
