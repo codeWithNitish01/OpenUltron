@@ -33,7 +33,7 @@ from pydantic import BaseModel, Field
 
 from ultron import languages
 from ultron.engine.openai_compat_engines import normalize_openai_base_url
-from ultron.first_run import has_model, ollama_host, ollama_models
+from ultron.first_run import has_model, key_refused, ollama_host, ollama_models
 from ultron.server.cloud_router import _int_env
 from ultron.server.ultron_safety import log_action, recent_actions, redact
 
@@ -1013,7 +1013,7 @@ def _why_no_brain(exc: Exception, headers: dict[str, str]) -> str:
             f"My AI key is missing for {who}. Add your provider's key to "
             "cloud-keys.env and restart me."
         )
-    if status in (401, 403):
+    if status and key_refused(exc.response):
         return (
             f"My AI provider {who} didn't accept the key. Check it in "
             "cloud-keys.env and restart me."

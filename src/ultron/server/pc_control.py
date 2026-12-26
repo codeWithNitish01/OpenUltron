@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import os
 import re
+import shlex
 import shutil
 import stat
 import subprocess
@@ -217,6 +218,11 @@ _LINUX_ALIASES = {
     "visual studio code": _VS_CODE,
 }
 _FILE_MANAGER = {"files", "file explorer", "explorer", "file manager"}
+# Never closed on Linux: the desktop itself, and programs that run many other things.
+_LINUX_PROTECTED = re.compile(
+    r"systemd|plasmashell|kwin.*|gnome-shell|xorg|xwayland|sway|hyprland"
+    r"|python[\d.]*|(ba|da|fi|z)?sh|env|flatpak|snap|java|electron\d*|gjs|perl|wine.*"
+)
 
 
 # -- helpers -------------------------------------------------------------------
@@ -277,6 +283,44 @@ def _linux_apps() -> dict[str, Path]:
     return found
 
 
+def _linux_app(key: str, apps: dict[str, Path]) -> Path | None:
+    """The app people mean by *key*: its name, a usual name for it, or whole words of one."""
+    if not key or key in apps:
+        return apps.get(key)
+    # Whole words only: "word" must not open a password manager.
+    word = re.compile(rf"(?<!\w){re.escape(key)}(?!\w)")
+    names = [n for n in _LINUX_ALIASES.get(key, ()) if n in apps]
+    names += sorted(filter(word.search, apps), key=len)
+    return apps[names[0]] if names else None
+
+
+def _linux_processes(want: str) -> list[psutil.Process]:
+    """The user's processes of an app from the desktop's menu, by exact program name."""
+    app = _linux_app("file manager" if want in _FILE_MANAGER else want, _linux_apps())
+    if app is None:  # part of the desktop, or not an app: nothing to close
+        return []
+    try:
+        command = shlex.split(_desktop_entry(app).get("Exec", ""))
+    except ValueError:  # unbalanced quotes
+        command = []
+    while command and (Path(command[0]).name == "env" or "=" in command[0]):
+        command.pop(0)  # env NAME=value program
+    # Flatpak names the app's own program in an option.
+    inner = [c.partition("=")[2] for c in command if c.startswith("--command=")]
+    exes = {Path(c).name.lower() for c in inner or command[:1]}
+    # Some start through a script of another name: google-chrome-stable runs chrome.
+    exes |= {want, _ALIASES.get(want, want)}
+    me = psutil.Process().username()
+    return [
+        p
+        for p in psutil.process_iter(["name", "username"])
+        if (exe := (p.info["name"] or "").lower()) in exes
+        and p.info["username"] == me
+        and exe not in _PROTECTED
+        and not _LINUX_PROTECTED.fullmatch(exe)
+    ]
+
+
 def _start_menu_shortcuts() -> dict[str, Path]:
     """App name -> what opens it: Start Menu shortcuts on Windows, installed apps elsewhere."""
     if _MAC:
@@ -306,6 +350,8 @@ def _match_processes(name: str) -> list[psutil.Process]:
     from ultron.server.app_tracker import _NAMES
 
     want = name.lower().strip().removesuffix(".exe")
+    if _LINUX:
+        return _linux_processes(want)
     exe_targets = {k for k, v in _NAMES.items() if want in v.lower() or want == k}
     exe_targets.add(_ALIASES.get(want, want))
     procs = []
@@ -436,14 +482,8 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
             open_path(_ALIASES[key])  # a fixed allow-list target
             return f"Opened {target}."
         lnks = _start_menu_shortcuts()
-        hit = lnks.get(key)
-        if _LINUX and hit is None and key:
-            # Whole words only: "word" must not open a password manager.
-            word = re.compile(rf"(?<!\w){re.escape(key)}(?!\w)")
-            names = [n for n in _LINUX_ALIASES.get(key, ()) if n in lnks]
-            names += sorted(filter(word.search, lnks), key=len)
-            hit = lnks[names[0]] if names else None
-        elif hit is None and not _LINUX:
+        hit = _linux_app(key, lnks) if _LINUX else lnks.get(key)
+        if hit is None and not _LINUX:
             partial = [p for n, p in lnks.items() if key in n]
             if _MAC:  # whole words first, then the shortest name: "codex" -> Codex, not CodexBar
                 partial.sort(
