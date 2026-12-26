@@ -21,6 +21,8 @@ class PilotRulesTest {
 
     @Test fun asksBeforeRiskyTaps() {
         for (l in listOf("Send", "Buy now", "Delete chat", "Allow", "Pay ₹500", "भेजें")) assertTrue(l, PilotRules.risky(l, ""))
+        for (l in listOf("Try 2 months for ₹0", "Start free trial", "Try it free", "Get Premium for $9.99")) assertTrue(l, PilotRules.risky(l, ""))
+        for (l in listOf("Try again", "Get directions", "Start", "Subscriptions", "Headphones ₹1,299")) assertFalse(l, PilotRules.risky(l, ""))
         assertTrue(PilotRules.risky("", "")) // a button with no name at all
         assertTrue(PilotRules.risky("Enviar", "com.chat:id/send_button"))
         assertTrue(PilotRules.risky("", "com.chat:id/btnSend"))
@@ -117,7 +119,8 @@ class PilotRulesTest {
     @Test fun saysWhyNoAiAnswered() {
         assertTrue("limit" in PilotRules.silent(429))
         assertTrue("key" in PilotRules.silent(401))
-        assertTrue("Try again" in PilotRules.silent(503))
+        assertTrue("(error 503). Try again" in PilotRules.silent(503)) // the code, so a report says why (issue #312)
+        assertFalse("error" in PilotRules.silent(0))
     }
 
     @Test fun aResultMustBeOnTheScreen() {
