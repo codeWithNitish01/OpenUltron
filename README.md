@@ -36,7 +36,7 @@
 | 3. Double-click **`Start Ultron.cmd`** | 3. Pick how it thinks: your PC, a free AI key, or Google Gemma on the phone itself |
 | 4. Say **"Ultron, what's the weather?"** | 4. Tap the orb and ask **"What's the weather in Pune?"** |
 
-You can use either one alone. If you have both, [link them](#pc-and-phone-together) with a QR code.
+📖 Step by step for the phone: **[Android setup guide](docs/getting-started/android.md)**. You can use either one alone. If you have both, [link them](#pc-and-phone-together) with a QR code.
 
 ---
 
@@ -168,7 +168,7 @@ Pilot looks at up to 8 screens per request. For a long job it stops and asks; sa
 3. Tap the orb and talk, or type. The camera button is on the left.
 4. For Pilot, tap the crosshair and allow **Ultron Pilot** in Android's Accessibility settings. It switches itself off after 5 quiet minutes and when the phone locks.
 
-The timers, alarms, flashlight and volume work before you add any key. More in [android/README.md](android/README.md).
+The timers, alarms, flashlight and volume work before you add any key. Step by step, with help for common problems: **[Android setup guide](docs/getting-started/android.md)**. More in [android/README.md](android/README.md).
 
 ---
 
