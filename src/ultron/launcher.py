@@ -1,5 +1,5 @@
-"""What `Start Ultron.cmd` runs: start the Ultron desktop app from a console window,
-and say plainly what is wrong when something is.
+"""What `Start Ultron.cmd` (on a Mac, `Start Ultron.command`) runs: start the Ultron
+desktop app from a console window, and say plainly what is wrong when something is.
 
 1. First start (no cloud-keys.env yet), or --setup: the setup questions (skippable).
 2. Checks: which AI is set up, Ollama and the offline model, the window's packages.
@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import ctypes
+import importlib.util
 import ntpath
 import os
 import re
@@ -33,6 +34,10 @@ import httpx
 from ultron import first_run
 from ultron.core.paths import get_config_dir
 
+_MAC = sys.platform == "darwin"
+_END_IT = (
+    "Quit its Python in Activity Monitor" if _MAC else "End pythonw.exe in Task Manager"
+)
 ROOT = Path(__file__).resolve().parents[2]
 START_TIMEOUT_S = 240  # first start loads the server, the HUD and the voice models
 EARS_GRACE_S = 45  # after the server is up, how long to wait for the microphone
@@ -195,8 +200,29 @@ def check_local(keys: dict[str, str]) -> list[Check]:
     return found
 
 
+_MAC_NEEDS = (
+    "AppKit",
+    "Quartz",
+    "WebKit",
+    "ApplicationServices",
+    "pystray",
+    "edge_tts",
+)
+
+
 def check_install() -> list[Check]:
     found = []
+    if _MAC and (
+        gone := [m for m in _MAC_NEEDS if importlib.util.find_spec(m) is None]
+    ):
+        found.append(
+            Check(
+                False,
+                f"Parts of the desktop app aren't installed ({', '.join(gone)})",
+                "uv sync --inexact --extra desktop --extra voice "
+                "--extra ultron-desktop --extra browser",
+            )
+        )
     if not (ROOT / "frontend" / "node_modules").is_dir():
         found.append(
             Check(
@@ -214,6 +240,30 @@ def check_install() -> list[Check]:
             )
         )
     return found
+
+
+def mac_permissions() -> list[str]:
+    """What macOS still has to allow, and what won't work until then."""
+    try:
+        import ApplicationServices
+        import Quartz
+    except ImportError:
+        return []
+    missing = []
+    if not ApplicationServices.AXIsProcessTrusted():
+        missing.append("  - Accessibility: Pilot, play/pause and brightness")
+    if not Quartz.CGPreflightScreenCaptureAccess():
+        missing.append(
+            '  - Screen Recording: "what\'s on my screen", clicking by sight'
+        )
+    if missing:
+        missing.insert(0, "")
+        missing.insert(1, "[!] macOS hasn't allowed these yet (Ultron runs without):")
+        missing.append(
+            "  Fix: System Settings > Privacy & Security: switch on Terminal,"
+        )
+        missing.append("       then quit Ultron from the menu bar and start it again.")
+    return missing
 
 
 def report(checks: list[Check]) -> None:
@@ -334,6 +384,7 @@ def start_app() -> subprocess.Popen:
         [str(exe), "-m", "ultron.ultron_desktop", "--open"],
         cwd=ROOT,
         creationflags=flags,
+        start_new_session=sys.platform != "win32",  # outlives the Terminal window
         close_fds=True,
         stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL,
@@ -654,7 +705,7 @@ def install_shortcuts() -> list[Path]:
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(prog="Start Ultron.cmd")
+    ap = argparse.ArgumentParser(prog=first_run.START_FILE)
     ap.add_argument(
         "--setup", action="store_true", help="ask the setup questions again"
     )
@@ -701,9 +752,7 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         stop(running)
         if desktop_processes():
-            say(
-                "[X] It didn't stop. End pythonw.exe in Task Manager, then start again."
-            )
+            say(f"[X] It didn't stop. {_END_IT}, then start again.")
             return 1
         say("  Stopped.")
 
@@ -723,7 +772,12 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     say("")
     say('[OK] Ultron is running. Say "Ultron", or click the orb.')
-    say("     The tray icon (near the clock) has Quit and other options.")
+    if _MAC:
+        say("     The red ring in the menu bar has Quit and other options.")
+        for line in mac_permissions():
+            say(line)
+    else:
+        say("     The tray icon (near the clock) has Quit and other options.")
     return 0
 
 

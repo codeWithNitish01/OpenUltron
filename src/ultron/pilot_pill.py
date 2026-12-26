@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import functools
 import math
+import sys
 
 from PIL import Image, ImageDraw, ImageFont
 
@@ -22,9 +23,17 @@ ACCENT = {  # by state: working/ready red, done green, stopped or waiting amber
 }
 
 
+_MAC_FONTS = {  # what a Mac has instead
+    "bahnschrift.ttf": "Avenir Next Condensed.ttc",
+    "CascadiaMono.ttf": "Menlo.ttc",
+}
+
+
 @functools.cache
 def _font(name: str, size: int, variation: str = "") -> ImageFont.FreeTypeFont:
     try:
+        if sys.platform == "darwin":
+            return ImageFont.truetype(_MAC_FONTS.get(name, name), size)
         f = ImageFont.truetype(name, size)
         if variation:
             f.set_variation_by_name(variation)
@@ -43,6 +52,17 @@ def mood(status: str) -> str:
 
 def _mix(a: tuple[int, ...], b: tuple[int, ...], t: float) -> tuple[int, ...]:
     return tuple(round(x + (y - x) * t) for x, y in zip(a, b, strict=False))
+
+
+def shape(scale: float) -> Image.Image:
+    """The capsule's outline, for a window with real transparency (macOS)."""
+    s = SS * scale
+    w, h = round(W * s), round(H * s)
+    mask = Image.new("L", (w, h), 0)
+    ImageDraw.Draw(mask).rounded_rectangle(
+        (0, 0, w - 1, h - 1), radius=h // 2, fill=255
+    )
+    return mask.resize((round(W * scale), round(H * scale)), Image.LANCZOS)
 
 
 def render(status: str, step: int, secs: float, tick: int, scale: float) -> Image.Image:

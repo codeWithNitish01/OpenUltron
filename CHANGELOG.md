@@ -10,6 +10,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+**macOS desktop app.** The floating orb, menu bar icon, Ultron window and voice now work
+on a Mac. Double-click `Start Ultron.command`, and see `docs/getting-started/macos.md`
+for the permissions macOS asks for. The native extension also loads on macOS 27, which
+refused it before.
+
 **Teach Ultron a task (Android).** Say "let me teach you to ...", do it once in any app,
 and Ultron repeats the same steps whenever you ask, without an AI. It stops when a button
 isn't there any more, asks before sending, buying or deleting, and never learns passwords.

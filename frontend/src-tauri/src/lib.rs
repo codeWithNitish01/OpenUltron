@@ -1529,6 +1529,9 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
     sync_cmd
         .args([
             "sync",
+            // Without this, every launch uninstalled what the orb, the voice and
+            // Pilot need: they come with extras this app doesn't ask for.
+            "--inexact",
             "--extra",
             "desktop",
             "--extra",

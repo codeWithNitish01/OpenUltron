@@ -2465,8 +2465,9 @@ _ALLOWED_ORIGINS = {
     for o in os.environ.get("ULTRON_ALLOWED_ORIGINS", _HUD_ORIGINS).split(",")
     if o.strip()
 } | {
-    "http://tauri.localhost"
-}  # the Android app's webview (any other app is a local program anyway)
+    "http://tauri.localhost",  # the Android and Windows apps' webview
+    "tauri://localhost",  # the Mac and Linux app's; no website can have this origin
+}
 
 
 def _check(request: Request, json_body: bool = False) -> None:
