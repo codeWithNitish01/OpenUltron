@@ -42,7 +42,7 @@ import javax.crypto.spec.GCMParameterSpec
 import kotlinx.coroutines.runBlocking
 
 @InvokeArg
-class QrArgs {
+class SaveQrArgs {
     var png: String = "" // base64
 }
 
@@ -328,7 +328,7 @@ class BrainPlugin(private val activity: Activity) : Plugin(activity) {
     /** The support QR code, into your gallery: UPI apps can read it there. Needs no permission from Android 10 on. */
     @Command
     fun saveqr(invoke: Invoke) {
-        val png = Base64.decode(invoke.parseArgs(QrArgs::class.java).png, Base64.DEFAULT)
+        val png = Base64.decode(invoke.parseArgs(SaveQrArgs::class.java).png, Base64.DEFAULT)
         if (Build.VERSION.SDK_INT < 29) return invoke.reject("This Android can't save it from here. Take a screenshot instead.")
         work.execute {
             val gallery = activity.contentResolver
