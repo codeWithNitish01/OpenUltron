@@ -57,6 +57,14 @@ both append each exchange to `~/.openjarvis/ultron_history.jsonl`, and the HUD
 opens where you left off. Each line has an id, so a retried upload is stored
 once.
 
+**Spanish (es-ES).** Settings, then **Language you speak**, now offers
+**Español (España)**. Recognition listens in Spanish, the reply is written in
+Spanish, and it is read by a Spanish voice. The voice follows the language in
+general: before this, a voice was picked from the English ones whatever language
+was chosen, so Portuguese was already being read by an English voice. When the PC
+is set to a language other than English the browser's voices speak instead of
+Ultron's own voice and Kokoro, which ship in English only.
+
 ### Fixed
 
 - On macOS, "open Chrome" (and any other app) failed with `module 'os' has no
