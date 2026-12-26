@@ -132,6 +132,44 @@ export function UltronTour({ start, onClose }: { start: number; onClose: () => v
   );
 }
 
+/** The read-aloud lines and a record button each. While the server has not answered
+ *  yet, say so: three bare "…" boxes read as broken setup (issue #219). */
+export function VoiceLines({
+  lines, loadErr, clips, rec, secs, onRecord,
+}: {
+  lines: string[]; loadErr: string; clips: (Clip | null)[]; rec: number | null;
+  secs: number; onRecord: (i: number) => void;
+}) {
+  if (!lines.length) {
+    return (
+      <p className="jv-voice-wait" role="status">
+        {loadErr
+          ? `I can't reach my server yet (${loadErr}), so the sentences aren't here. Trying again every 2 seconds.`
+          : 'Fetching the sentences to read…'}
+      </p>
+    );
+  }
+  const next = clips.findIndex((c) => !c);
+  return (
+    <ol className="jv-voice">
+      {lines.map((line, i) => (
+        <li key={i} className={rec === i ? 'rec' : clips[i] ? 'ok' : i === next ? 'next' : ''}>
+          <span className="jv-voice-line">“{line}”</span>
+          <button
+            className="jv-icon"
+            onClick={() => onRecord(i)}
+            disabled={rec !== null && rec !== i}
+            aria-label={rec === i ? 'Stop recording' : clips[i] ? 'Record again' : 'Record'}
+          >
+            {rec === i ? <Square size={16} /> : clips[i] ? <Check size={16} /> : <Mic size={16} />}
+          </button>
+          {rec === i && <small className="jv-voice-rec">● Recording {secs.toFixed(1)} s · click to stop</small>}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
 function VoiceSetup({ voice, setVoice, loadErr }: { voice: Voice; setVoice: (v: Voice) => void; loadErr: string }) {
   const lines = voice?.lines ?? [];
   const enrolled = !!voice?.enrolled;
@@ -209,30 +247,26 @@ function VoiceSetup({ voice, setVoice, loadErr }: { voice: Voice; setVoice: (v: 
           ? 'I already know your voice. Record again to replace it.'
           : 'Read each sentence out loud in your normal voice. I use them to tell you apart from my own voice, videos and other people.'}
       </p>
-      <ol className="jv-voice">
-        {(lines.length ? lines : ['…', '…', '…']).map((line, i) => (
-          <li key={i} className={rec === i ? 'rec' : clips[i] ? 'ok' : i === next ? 'next' : ''}>
-            <span className="jv-voice-line">“{line}”</span>
-            <button
-              className="jv-icon"
-              onClick={() => void record(i)}
-              disabled={!lines.length || (rec !== null && rec !== i)}
-              aria-label={rec === i ? 'Stop recording' : clips[i] ? 'Record again' : 'Record'}
-            >
-              {rec === i ? <Square size={16} /> : clips[i] ? <Check size={16} /> : <Mic size={16} />}
-            </button>
-            {rec === i && <small className="jv-voice-rec">● Recording {secs.toFixed(1)} s · click to stop</small>}
-          </li>
-        ))}
-      </ol>
+      <VoiceLines
+        lines={lines}
+        loadErr={loadErr}
+        clips={clips}
+        rec={rec}
+        secs={secs}
+        onRecord={(i) => void record(i)}
+      />
       <div className="jv-voice-actions">
-        <button className="jv-reset jv-go" onClick={() => void save()} disabled={next !== -1 || rec !== null}>
+        <button
+          className="jv-reset jv-go"
+          onClick={() => void save()}
+          disabled={!lines.length || next !== -1 || rec !== null}
+        >
           Save as my voice
         </button>
         {enrolled && <button className="jv-reset" onClick={() => void forget()}>Reset my voice</button>}
       </div>
       <p className="jv-voice-status" role="status">
-        {status || (!lines.length && loadErr ? `I can't reach my server yet (${loadErr}), so I can't show the sentences. Trying again…` : '')}
+        {status}
       </p>
     </>
   );
