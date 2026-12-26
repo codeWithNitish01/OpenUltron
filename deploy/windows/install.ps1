@@ -532,7 +532,66 @@ if (-not $pathOnUser) {
 Write-Ok "ultron shim installed at $shimPath"
 
 # ---------------------------------------------------------------------------
-# 9b. Desktop and Start Menu shortcuts
+# 9b. Build the frontend when npm is available
+# ---------------------------------------------------------------------------
+# npm writes deprecation and peer-dependency notes to stderr, and in Windows
+# PowerShell 5.1 `2>&1` turns the first of those into a NativeCommandError the
+# way `ollama list` does in step 7 (issue #522). Under the script-wide
+# $ErrorActionPreference='Stop' that is terminating: the pipeline is torn down
+# before $LASTEXITCODE is set and, with no catch, everything after it is
+# skipped - the shortcuts included. 'Continue' is scoped to the call so the
+# note still prints (npm output stays visible) while the exit code is the only
+# thing that decides success. PowerShell 7 only produces these records when
+# $PSNativeCommandUseErrorActionPreference is on, so this costs it nothing.
+# The caller must not test $LASTEXITCODE itself: it is stale on PS7.
+function Invoke-NpmStep {
+    param([string[]] $Arguments)
+    $prevPref = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        & npm @Arguments 2>&1 | Out-Host
+        return ($LASTEXITCODE -eq 0)
+    } catch {
+        Write-Warn2 "  Could not run 'npm $($Arguments -join ' ')': $($_.Exception.Message)"
+        return $false
+    } finally {
+        $ErrorActionPreference = $prevPref
+    }
+}
+
+# The HUD runs from frontend/ through Vite (and the built copy lives in
+# src/ultron/server/static, which is not tracked in git). Without npm the
+# install still succeeds: the user just can't open the HUD until they build.
+$frontendDir = Join-Path $srcDir 'frontend'
+$frontendBuilt = $false
+if (Test-Path (Join-Path $frontendDir 'package.json')) {
+    $npmCmd = Get-Command npm -ErrorAction SilentlyContinue
+    if (-not $npmCmd) {
+        Write-Warn2 "npm not found - skipping frontend build. Install Node.js then run: cd `"$frontendDir`"; npm install; npm run build"
+    } else {
+        Write-Info "Building the OpenUltron frontend (npm install + npm run build)..."
+        Push-Location $frontendDir
+        try {
+            $lock = Join-Path $frontendDir 'package-lock.json'
+            $installArgs = if (Test-Path $lock) { @('ci') } else { @('install') }
+            if (Invoke-NpmStep -Arguments $installArgs) {
+                if (Invoke-NpmStep -Arguments @('run', 'build')) { $frontendBuilt = $true }
+            }
+            if (-not $frontendBuilt) {
+                Write-Warn2 "Frontend build failed - the HUD may not load. Run 'npm run build' in `"$frontendDir`" and check the output."
+            } else {
+                Write-Ok "Frontend built into src\ultron\server\static"
+            }
+        } finally {
+            Pop-Location
+        }
+    }
+} else {
+    Write-Warn2 "frontend/package.json not found - skipping frontend build."
+}
+
+# ---------------------------------------------------------------------------
+# 9c. Desktop and Start Menu shortcuts
 # ---------------------------------------------------------------------------
 
 # The launcher itself writes them (`ultron.launcher --shortcut`) through
@@ -624,6 +683,25 @@ if ($shouldInstallService) {
 # ---------------------------------------------------------------------------
 # 8. Final message
 # ---------------------------------------------------------------------------
+
+if ($frontendBuilt) {
+    Write-Info "Running 'ultron doctor' for a final check..."
+    Push-Location $srcDir
+    # $uvExe, not bare `uv` (the resolved path is what the rest of this script
+    # uses), and stderr is merged the way Invoke-NpmStep does it: 'Continue'
+    # keeps native stderr from becoming a terminating error on PS7, and the
+    # previous preference is restored afterwards.
+    $prevPref = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        & $uvExe run --project $srcDir ultron doctor 2>&1 | Out-Host
+    } catch {
+        Write-Warn2 "Could not run 'ultron doctor': $($_.Exception.Message)"
+    } finally {
+        $ErrorActionPreference = $prevPref
+        Pop-Location
+    }
+}
 
 Write-Host ""
 Write-Host "  +----------------------------------+" -ForegroundColor Green
