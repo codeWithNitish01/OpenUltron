@@ -15,6 +15,7 @@ from __future__ import annotations
 import getpass
 import json
 import os
+import re
 import shutil
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -174,6 +175,15 @@ def is_password_setting(name: str) -> bool:
 # -- checks -------------------------------------------------------------------------
 
 
+def key_refused(r: httpx.Response) -> bool:
+    """Did the provider refuse the key? Google says so with a 400, which can also
+    mean a bad request, so there its words decide (#355)."""
+    if r.status_code == 400:
+        words = r"valid API key|API key (not valid|expired)"
+        return re.search(words, r.text, re.I) is not None
+    return r.status_code in (401, 403)
+
+
 def check_key(base: str, key: str, model: str = "") -> bool | None:
     """True: the provider accepts the key. False: it refuses it. None: can't tell
     (offline, or the provider has no models list)."""
@@ -185,11 +195,11 @@ def check_key(base: str, key: str, model: str = "") -> bool | None:
             # request is refused for a bad key, and costs nothing for a good one.
             url = f"{base}/chat/completions"
             chat = httpx.post(url, headers=auth, json={"model": model}, timeout=8)
-            if chat.status_code in (401, 403):
+            if key_refused(chat):
                 return False
     except httpx.HTTPError:
         return None
-    if r.status_code in (401, 403):
+    if key_refused(r):
         return False
     return True if r.is_success else None
 
