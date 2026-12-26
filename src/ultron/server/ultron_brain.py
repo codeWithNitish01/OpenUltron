@@ -1439,6 +1439,12 @@ _FILLER = re.compile(
 )
 _N = r"(\d{1,3})\s*(%|percent)?"
 _RESTART = {"at": 0.0}  # the desktop app restarts (and reloads code) when this moves
+_UPDATE = {"at": 0.0}  # the desktop app installs a new version when this moves
+# When the desktop app last polled for events. Only the app can install an update:
+# it stops the server, replaces the files and starts it again, so an update asked
+# for while the app is closed would be accepted and then never happen.
+_APP_SEEN = {"at": 0.0}
+_APP_STALE_S = 20.0
 
 
 def _restart() -> str:
@@ -2841,6 +2847,39 @@ def ultron_pilot(request: Request, on: bool) -> dict[str, Any]:
     return {"say": _pilot(on), "on": pilot_mode.STATE["on"]}
 
 
+@ultron_router.post("/v1/ultron/update")
+def ultron_update(request: Request) -> dict[str, Any]:
+    """The HUD's Update button asks the desktop app to install the newest version.
+
+    The install runs in the app's environment, and the app is also what stops the
+    server, replaces the files and starts it again. So this only sets a flag the
+    app's event poll picks up, and the button's answer is about whether that poll
+    is alive: without the app nothing would be installed, and a button that
+    reports success either way is worse than one that says it cannot.
+    """
+    _check(request)
+    from ultron import owner_lock
+
+    if not owner_lock.allowed("restart"):
+        return {
+            "ok": False,
+            "say": "Owner lock is on: only this window's owner can update Ultron.",
+        }
+    if time.time() - _APP_SEEN["at"] > _APP_STALE_S:
+        return {
+            "ok": False,
+            "say": "The Ultron app isn't running on this PC, so nothing would install "
+            "the update. Start Ultron from the tray or the Start menu, then press "
+            "Update again.",
+        }
+    _UPDATE["at"] = time.time()
+    return {
+        "ok": True,
+        "say": "Installing the newest version of Ultron. It restarts itself, "
+        "usually within a minute.",
+    }
+
+
 @ultron_router.post("/v1/ultron/sentinel")
 def ultron_sentinel(request: Request, on: bool = True) -> dict[str, Any]:
     """Settings switch between the orb and the humanoid Sentinel look."""
@@ -3400,6 +3439,8 @@ def ultron_events(
 
     from ultron.server import assistant_tools
 
+    if client == "desktop":
+        _APP_SEEN["at"] = _time.time()
     if client == "hud" and listening:
         assistant_tools._HUD_LISTENING["at"] = _time.time()
     # A HUD tab that isn't listening leaves events for the desktop app to speak.
@@ -3412,6 +3453,7 @@ def ultron_events(
         "hud_listening": hud_listening(),
         "look": sentinel_mode.look(),
         "restart_at": _RESTART["at"],
+        "update_at": _UPDATE["at"],
         "voice_setup_at": _VOICE_SETUP["at"],
         "vision_at": _VISION["at"],
         "vision_on": _VISION["on"],

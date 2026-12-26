@@ -33,6 +33,7 @@ import sys
 import threading
 import time
 import webbrowser
+from collections.abc import Callable
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -141,6 +142,55 @@ def _port_open(port: int) -> bool:
 
 
 _CHILDREN: list[subprocess.Popen] = []
+
+# The updater installs into the environment this app was started from, so it runs
+# on the same interpreter. `-m ultron.cli` is the entry point the launcher and the
+# server already use, and it needs no `ultron` script on PATH, which a source
+# checkout does not have.
+UPDATE_CMD = [sys.executable, "-m", "ultron.cli", "self-update", "--yes"]
+UPDATE_LOG = HOME_DIR / "update.log"
+_UPDATE: list[subprocess.Popen] = []
+
+
+def update(after: Callable[[int], None] | None = None) -> str:
+    """Install the newest version in the background and say what is happening.
+
+    Returns the words for the user instead of raising, because a tray item runs on
+    the tray's own thread and a traceback there loses the menu. ``after`` is called
+    with the updater's exit code on a worker thread, so the caller can restart onto
+    the new files or report a failure without blocking the tray.
+
+    One update at a time: two copies would fight over the same files and over the
+    server port the updater stops and starts.
+    """
+    if _UPDATE and _UPDATE[0].poll() is None:
+        return "Ultron is already installing an update."
+    try:
+        # The updater's own output is the only account of a failure, so it goes to a
+        # file that can be read afterwards rather than to a pipe nobody drains. The
+        # child holds its own copy of the handle; this one closes right away.
+        with open(UPDATE_LOG, "ab") as out:
+            proc = subprocess.Popen(
+                UPDATE_CMD,  # nosemgrep
+                cwd=ROOT,
+                stdout=out,
+                stderr=out,
+                creationflags=NOWIN,
+            )
+    except OSError as e:
+        log.error("Could not start the updater: %s", e)
+        return f"Ultron could not start the update: {e}"
+    _UPDATE[:] = [proc]
+    log.info("Updating Ultron in %s", ROOT)
+
+    def wait() -> None:
+        code = proc.wait()
+        log.info("The updater exited with code %s (log: %s)", code, UPDATE_LOG)
+        if after is not None:
+            after(code)
+
+    threading.Thread(target=wait, daemon=True, name="ultron-update").start()
+    return "Installing the new version of Ultron. It restarts itself afterwards."
 
 
 def _is_ultron(port: int) -> bool:
@@ -1447,6 +1497,9 @@ class UltronApp:
         vision = False
         # one client: httpx.get sets up TLS each time, which cost 12% of a core while idle
         client = httpx.Client()
+        # The last update the HUD asked for. Kept here so the answer is acted on
+        # once, and never for a request that was already waiting when we started.
+        asked = 0.0
         while True:
             try:
                 d = client.get(
@@ -1461,6 +1514,10 @@ class UltronApp:
                 self.pilot_info = {
                     k: d.get(f"pilot_{k}") or 0 for k in ("step", "since", "took")
                 }
+                asked_for = d.get("update_at", 0) or 0
+                if asked_for > max(self.started, asked):  # Update, from the HUD
+                    asked = asked_for
+                    self._update()
                 if d.get("restart_at", 0) > self.started:  # "Ultron, restart yourself"
                     self._restart()
                 if self.mode_checked < time.time() - 30:
@@ -1566,6 +1623,7 @@ class UltronApp:
                 lambda *_: self._set_pilot(not self.pilot),
                 checked=lambda _i: bool(self.pilot),
             ),
+            Item("Update Ultron", lambda *_: self._update()),
             pystray.Menu.SEPARATOR,
             Item(
                 "Support Ultron",
@@ -1592,6 +1650,22 @@ class UltronApp:
         with open(HOME_DIR / "desktop-services.log", "ab") as out:
             problem = ensure_ollama(url, True, out)
         self.notify(problem or f"Starting Ollama at {url}.")
+
+    def _update(self) -> None:
+        """Update from the tray: a notification says what is happening, either way."""
+        self.notify(update(self._updated))
+
+    def _updated(self, code: int) -> None:
+        """Restart onto the new files, or say that the update failed.
+
+        Restarting is the whole point: the app and the server it started are still
+        running the code that the update just replaced, and only a new process reads
+        the new files. The watchdog starts that new copy when this one exits.
+        """
+        if code:
+            self.notify(f"The update failed. {UPDATE_LOG.name} says why.")
+            return
+        self._restart()
 
     def toggle_widget(self) -> None:
         self.s["widget"] = not self.s.get("widget", True)
