@@ -66,6 +66,11 @@ once.
   `.terminal` files, and any file with the executable bit set, ask for a yes
   first, like `.exe` does.
 - The HUD skipped speaking sentences written only in Hindi (Devanagari) script.
+- `ultron self-update` stops a running server first and starts it again on the
+  same address afterwards, so the app never keeps serving modules that are no
+  longer on disk. It refuses to update over uncommitted changes unless you pass
+  `--force`, runs `npm ci` in `frontend/` when the update moved the HUD's
+  lockfile, and says what to run when npm is not installed.
 
 ## [1.1.0] - 2026-12-14 · Neural orb
 
