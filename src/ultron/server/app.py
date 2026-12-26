@@ -487,6 +487,8 @@ def create_app(
     from ultron.server.ultron_brain import ultron_router
 
     app.include_router(ultron_router)
+    from ultron.server.web_auth_routes import router as web_auth_router
+    app.include_router(web_auth_router)
     ultron_voice.warm()  # first spoken reply otherwise waits on scipy's import
     app_tracker.start()  # Windows app-usage sampler (app names only, local DB)
     assistant_tools.start()  # reminders + daily morning brief

@@ -44,7 +44,7 @@ class TestAuthMiddleware:
     def test_rejects_missing_auth_header(self, client):
         resp = client.get("/v1/models")
         assert resp.status_code == 401
-        assert "missing" in resp.json()["detail"].lower()
+        assert resp.json()["detail"] == "Authentication required"
 
     def test_rejects_wrong_key(self, client):
         resp = client.get(
@@ -52,7 +52,7 @@ class TestAuthMiddleware:
             headers={"Authorization": "Bearer wrong"},
         )
         assert resp.status_code == 401
-        assert "invalid" in resp.json()["detail"].lower()
+        assert resp.json()["detail"] == "Authentication required"
 
     def test_accepts_valid_key(self, client):
         resp = client.get(

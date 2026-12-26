@@ -32,6 +32,10 @@ class AuthMiddleware(BaseHTTPMiddleware):
 
     Webhook routes and health checks are exempt — they use
     per-channel signature verification instead.
+
+    When ULTRON_WEB_MODE is enabled, a valid server-side web session cookie is
+    also accepted as an alternative to Bearer authentication. Bearer auth remains
+    supported for existing API clients.
     """
 
     def __init__(self, app, api_key: str = "") -> None:  # noqa: ANN001
@@ -46,20 +50,57 @@ class AuthMiddleware(BaseHTTPMiddleware):
         # preflight is identified by both headers required by the CORS protocol.
         if self._is_cors_preflight(request):
             return await call_next(request)
-        if self._api_key and self._requires_auth(request.url.path):
-            auth = request.headers.get("Authorization", "")
-            if not auth:
-                return JSONResponse(
-                    {"detail": "Missing Authorization header"},
-                    status_code=401,
-                )
-            scheme, _, token = auth.partition(" ")
-            # Constant-time comparison to avoid leaking the key via timing.
-            if scheme.lower() != "bearer" or not _api_keys_match(token, self._api_key):
-                return JSONResponse(
-                    {"detail": "Invalid API key"},
-                    status_code=401,
-                )
+        from ultron.server.web_auth import has_valid_session, is_state_changing, origin_allowed, web_mode_enabled
+
+        path = request.url.path
+        web_mode = web_mode_enabled()
+
+        # Web-mode CSRF: exact-origin validation for state-changing requests.
+        # Bearer-authenticated API clients may omit Origin; cookie-authenticated
+        # browser requests must present an allowed Origin.
+        if web_mode and is_state_changing(request.method):
+            has_bearer = False
+            if self._api_key:
+                auth = request.headers.get("Authorization", "")
+                scheme, _, token = auth.partition(" ")
+                has_bearer = scheme.lower() == "bearer" and _api_keys_match(token, self._api_key)
+            session_auth = has_valid_session(request)
+            origin = request.headers.get("origin")
+            # Cookie-authenticated state-changing requests must have an exact allowed Origin.
+            if session_auth and (origin is None or not origin_allowed(request)):
+                return JSONResponse({"detail": "Forbidden"}, status_code=403)
+            # Login/session bootstrap endpoints: require exact Origin when present/missing for browser safety.
+            if (not has_bearer) and path.startswith("/api/auth/") and (origin is None or not origin_allowed(request)):
+                return JSONResponse({"detail": "Forbidden"}, status_code=403)
+
+        if self._requires_auth(path):
+            # Auth endpoints manage their own auth/rate limiting/404 behavior.
+            if path in ("/api/auth/login", "/api/auth/session", "/api/auth/logout"):
+                return await call_next(request)
+
+            if self._api_key:
+                auth = request.headers.get("Authorization", "")
+                scheme, _, token = auth.partition(" ")
+                bearer_ok = scheme.lower() == "bearer" and _api_keys_match(token, self._api_key)
+                session_ok = web_mode and has_valid_session(request)
+                phone_ok = False
+                try:
+                    from ultron import phone_link
+                    phone_ok = phone_link.verify(request.headers.get(phone_link.HEADER))
+                except Exception:
+                    phone_ok = False
+                if not bearer_ok and not session_ok and not phone_ok:
+                    return JSONResponse(
+                        {"detail": "Authentication required"},
+                        status_code=401,
+                    )
+            elif web_mode:
+                # No API key configured means web login cannot be verified; deny.
+                if not has_valid_session(request):
+                    return JSONResponse(
+                        {"detail": "Authentication required"},
+                        status_code=401,
+                    )
         return await call_next(request)
 
     @staticmethod
@@ -167,13 +208,40 @@ def authenticate_websocket(
     clients, which cannot set that header, offer ``ultron.auth.v1`` plus a
     marked, unpadded base64url encoding of the UTF-8 key. The encoding only
     makes the credential valid subprotocol syntax; it does not make it secret.
+
+    When ULTRON_WEB_MODE is enabled, a valid server-side session cookie is also
+    accepted for browser WebSocket clients (with exact-origin validation).
     """
     credential_protocol, selected_protocol = _offered_websocket_auth(websocket)
+
+    from ultron.server.web_auth import web_mode_enabled, websocket_has_valid_session, websocket_origin_allowed
+
+    web_mode = web_mode_enabled()
+    origin = websocket.headers.get("origin")
+    session_cookie_present = web_mode and bool(websocket.cookies.get("ultron_session"))
+    session_valid = (
+        web_mode
+        and websocket_has_valid_session(websocket)
+        and origin is not None
+        and websocket_origin_allowed(websocket)
+    )
+    # If a browser presents a session cookie, require an allowed Origin.
+    if session_cookie_present and (origin is None or not websocket_origin_allowed(websocket)):
+        session_valid = False
+
+    phone_ok = False
+    try:
+        from ultron import phone_link
+        phone_ok = phone_link.verify(websocket.headers.get(phone_link.HEADER))
+    except Exception:
+        phone_ok = False
 
     # Match AuthMiddleware's local, keyless behavior. If a stale client still
     # offers a well-formed auth protocol, negotiate it so the browser does not
     # fail an otherwise allowed handshake.
     if not expected_key:
+        if session_valid:
+            return True, selected_protocol
         return True, selected_protocol
 
     auth = websocket.headers.get("authorization", "")
@@ -186,7 +254,7 @@ def authenticate_websocket(
     protocol_valid = bool(credential_protocol and expected_protocol) and (
         _api_keys_match(credential_protocol, expected_protocol)
     )
-    return header_valid or protocol_valid, selected_protocol
+    return header_valid or protocol_valid or session_valid or phone_ok, selected_protocol
 
 
 def websocket_authorized(websocket, expected_key: str) -> bool:  # noqa: ANN001
