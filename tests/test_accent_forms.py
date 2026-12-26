@@ -75,7 +75,7 @@ def test_password_fields_are_refused_either_way(desktop, field):
 
 
 def test_extra_spaces_do_not_hide_a_no():
-    refused = "Only forget things when the user asks."
+    refused = assistant_tools.REFUSED["forget"]
     for said in ("no olvide mi cita", "no  olvide mi cita", "no\tolvide mi cita"):
         assert assistant_tools.run("forget", {"fact": "cita"}, said) == refused
 

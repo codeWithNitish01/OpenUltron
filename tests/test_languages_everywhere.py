@@ -126,11 +126,13 @@ def test_sentences_end_in_every_script(text, first):
 def test_forgetting_and_reminders_need_the_users_own_words():
     from ultron.server import assistant_tools as at
 
-    assert at.run("forget", {"fact": "my car"}, "what's the time") == (
-        "Only forget things when the user asks."
+    assert (
+        at.run("forget", {"fact": "my car"}, "what's the time")
+        == (at.REFUSED["forget"])
     )
-    assert at.run("set_reminder", {"text": "call mum"}, "nice weather") == (
-        "Only set reminders the user asked for."
+    assert (
+        at.run("set_reminder", {"text": "call mum"}, "nice weather")
+        == (at.REFUSED["remind"])
     )
 
 
@@ -176,3 +178,41 @@ def test_the_orb_speaks_replies_in_any_script(monkeypatch):
     monkeypatch.setattr(d.Brain, "system_prompt", classmethod(lambda _c: ""))
     brain.ask("hello")
     assert [t for _g, t in spoken] == ["你好。", "世界！", "Hi"]
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "mujhe 9:40 pe yaad dilana",
+        "9:40 pe bata dena",
+        "mujhe 7 baje jaga dena",
+        "मुझे 9:40 पर याद दिलाना",
+        "9:40 पर बता देना",
+        "मुझे 7 बजे जगा देना",
+        "9 बजे अलार्म लगा दो",
+        "याद दिला दो",
+        "tell me at 9:40",
+        "let me know at 9:40",
+        "remind me at 9",
+        "set an alarm",
+    ],
+)
+def test_a_reminder_asked_for_in_hindi_or_english_is_set(said):  # issue 352
+    from ultron.server import assistant_tools as at
+
+    assert at._said(said, "remind")
+
+
+@pytest.mark.parametrize(
+    "said", ["what's the time", "¿sonó la alarma?", "yaad hai?", "bata do kya hua"]
+)
+def test_no_reminder_without_asking(said):
+    from ultron.server import assistant_tools as at
+
+    assert not at._said(said, "remind")
+
+
+def test_a_refusal_says_nothing_was_done():
+    from ultron.server import assistant_tools as at
+
+    assert all(text.startswith("NOT ") for text in at.REFUSED.values())

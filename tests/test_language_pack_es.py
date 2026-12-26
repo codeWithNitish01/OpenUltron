@@ -132,7 +132,7 @@ def test_forget(said):
 )
 def test_a_negated_forget_never_forgets(said):
     assert assistant_tools.run("forget", {"fact": "dirección"}, said) == (
-        "Only forget things when the user asks."
+        assistant_tools.REFUSED["forget"]
     )
 
 
@@ -166,7 +166,7 @@ def test_remind(said):
 )
 def test_a_negated_or_cancelled_reminder_sets_none(said):
     assert assistant_tools.run("set_reminder", {"text": "x"}, said) == (
-        "Only set reminders the user asked for."
+        assistant_tools.REFUSED["remind"]
     )
 
 
