@@ -3228,15 +3228,11 @@ def _local_only(request: Request) -> None:
 
 def _tailnet_address() -> str | None:
     """https://<this PC>.<tailnet>.ts.net when Tailscale is running, else None."""
-    import shutil
-    import subprocess
+    from ultron import phone_link
 
-    exe = shutil.which("tailscale") or r"C:\Program Files\Tailscale\tailscale.exe"
     try:
-        out = subprocess.run(
-            [exe, "status", "--json"], capture_output=True, text=True, timeout=5
-        )
-        name = json.loads(out.stdout)["Self"]["DNSName"].rstrip(".")
+        status = json.loads(phone_link.tailscale("status", "--json"))
+        name = status["Self"]["DNSName"].rstrip(".")
         return f"https://{name}" if name else None
     except Exception:
         return None
@@ -3257,7 +3253,10 @@ def ultron_phone_pair(request: Request) -> dict[str, Any]:
     _local_only(request)
     from ultron import phone_link
 
-    return {"paired": True, "key": phone_link.pair(), "address": _tailnet_address()}
+    key, address = phone_link.pair(), _tailnet_address()
+    port = request.scope["server"][1]  # the one Ultron really runs on
+    link = phone_link.serve(port) if address else {"state": "manual"}
+    return {"paired": True, "key": key, "address": address, "port": port, "link": link}
 
 
 @ultron_router.get("/v1/ultron/phone/keys")

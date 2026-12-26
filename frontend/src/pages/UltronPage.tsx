@@ -382,7 +382,7 @@ export function UltronPage() {
   // Phone app: 'synced' = the PC answers (its brain, voice, history); else 'standalone'.
   const [link, setLinkState] = useState<'pc' | 'synced' | 'standalone'>(onPhone() ? 'standalone' : 'pc');
   const [phoneLink, setPhoneLink] = useState<PhoneLink>(loadLink);
-  const [pairing, setPairing] = useState<{ key: string; address: string | null } | null>(null);
+  const [pairing, setPairing] = useState<{ key: string; address: string | null; port: number; link: { state: 'ready' | 'allow' | 'taken' | 'manual'; url?: string } } | null>(null);
   // Sponsorware: a supporter key opens new features a few weeks before everyone gets them.
   const [supporter, setSupporter] = useSupporter();
   const [supKey, setSupKey] = useState('');
@@ -2599,7 +2599,7 @@ export function UltronPage() {
                 onClick={() =>
                   void fetch('/v1/ultron/phone', { method: 'POST', headers: authHeaders() })
                     .then((r) => r.json())
-                    .then((d) => setPairing({ key: d.key, address: d.address }))
+                    .then(setPairing)
                 }
               >
                 Pair my phone
@@ -2610,8 +2610,15 @@ export function UltronPage() {
                   PC address: {pairing.address ?? 'install Tailscale, sign in, then press Pair again'}
                   <br />
                   Pairing key: <code>{pairing.key}</code>
-                  <br />
-                  Once, in a terminal on this PC: <code>tailscale serve --bg 8001</code>
+                  {pairing.address && (
+                    <>
+                      <br />
+                      {pairing.link.state === 'ready' && `This PC is ready for your phone (port ${pairing.port}).`}
+                      {pairing.link.state === 'allow' && <>Tailscale needs your OK once: <a href={pairing.link.url} target="_blank" rel="noreferrer">open its page</a>, allow it, then press Pair again.</>}
+                      {pairing.link.state === 'taken' && 'Another app already uses this PC’s Tailscale address, so Ultron left it alone. Your phone can’t connect until that app gives it up.'}
+                      {pairing.link.state === 'manual' && <>Once, in a terminal on this PC: <code>tailscale serve --bg {pairing.port}</code></>}
+                    </>
+                  )}
                 </p>
               )}
               <button
