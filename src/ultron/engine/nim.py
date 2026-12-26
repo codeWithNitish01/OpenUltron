@@ -19,6 +19,7 @@ from ultron.engine._base import (
     estimate_prompt_tokens,
     messages_to_dicts,
 )
+from ultron.engine._http import shared_ssl_context
 from ultron.engine._stubs import StreamChunk
 
 logger = logging.getLogger(__name__)
@@ -69,6 +70,7 @@ class NIMEngine(InferenceEngine):
             base_url=self._host,
             timeout=timeout,
             headers=headers,
+            verify=shared_ssl_context(),
         )
 
     def _get_headers(self) -> Dict[str, str]:
