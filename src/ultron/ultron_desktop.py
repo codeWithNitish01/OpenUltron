@@ -71,6 +71,7 @@ _DEFAULTS = {
     "wake_threshold": 0.5,
     "follow_up_s": 8,
     "pause_s": 1.1,
+    "tray_icon": True,
 }
 _HALLUCINATION = re.compile(
     r"^\W*(thank you|thanks for watching|you|bye|\.+|okay)\W*$", re.I
@@ -1184,6 +1185,7 @@ class Widget:
         import tkinter as tk
 
         self.app = app
+        self.tk = tk
         self.root = tk.Tk()
         self.root.withdraw()
         dpi = (
@@ -1256,17 +1258,51 @@ class Widget:
         threading.Thread(target=render, daemon=True, name="ultron-orb").start()
         if IS_WIN:  # Pilot (and its pill) is Windows-only for now
             self._pill_init(tk, sw)
-        self.menu = tk.Menu(self.win, tearoff=0)
-        self.menu.add_command(label="Open Ultron", command=open_hud)
-        self.menu.add_command(label="Hide this widget", command=app.toggle_widget)
+        self.menu = self._menu()
         for ev, fn in (
             ("<ButtonPress-1>", self._down),
             ("<B1-Motion>", self._drag),
             ("<ButtonRelease-1>", self._up),
-            ("<Button-3>", lambda e: self.menu.tk_popup(e.x_root, e.y_root)),
+            ("<Button-3>", lambda e: self._popup(e)),
         ):
             self.canvas.bind(ev, fn)
         self._frame()
+
+    def _popup(self, event) -> None:  # noqa: ANN001
+        # Rebuilt each time: the tray can be on or off by now.
+        self.menu = self._menu()
+        self.menu.tk_popup(event.x_root, event.y_root)
+
+    def _toggle_tray(self) -> None:
+        """The orb menu's "Show tray icon"; a refusal puts the tick back."""
+        wanted = bool(self.tray_var.get())
+        if not self.app.set_tray_icon(wanted):
+            self.tray_var.set(not wanted)
+
+    def _menu(self):  # noqa: ANN201
+        """The orb's right-click menu.
+
+        With `tray_icon` off the tray menu is gone, so Quit has to live here, or
+        the user needs Task Manager. With this widget hidden the tray is the only
+        handle, so each item is disabled while it would take the last one away.
+        """
+        app = self.app
+        menu = self.tk.Menu(self.win, tearoff=0)
+        menu.add_command(label="Open Ultron", command=open_hud)
+        menu.add_command(
+            label="Hide this widget",
+            command=app.toggle_widget,
+            state="normal" if app.can_hide_widget() else "disabled",
+        )
+        self.tray_var = self.tk.BooleanVar(value=bool(app.s.get("tray_icon", True)))
+        menu.add_checkbutton(
+            label="Show tray icon",
+            variable=self.tray_var,
+            command=lambda: self._toggle_tray(),
+        )
+        menu.add_separator()
+        menu.add_command(label="Quit Ultron", command=app.quit)
+        return menu
 
     def _pill_init(self, tk, sw: int) -> None:  # noqa: ANN001
         """Pilot mode's pill (drawn by pilot_pill): top centre, see-through to clicks."""
@@ -1428,21 +1464,31 @@ class UltronApp:
         return img
 
     def set_state(self, state: str) -> None:
-        if state == self.state or self.icon is None:
+        """Record the state, colour the tray icon and tell the window.
+
+        Only the icon's own two lines depend on the icon. With `tray_icon` off (or
+        a tray that failed to start) the orb and the Ultron window still have to
+        follow, so the state and the report happen regardless.
+        """
+        if state == self.state:
             return
         self.state = state
         report_state(state)
-        self.icon.icon = self._image(self.COLORS[state])
+        icon = getattr(self, "icon", None)
+        if icon is None:
+            return
+        icon.icon = self._image(self.COLORS[state])
         self._retitle()
 
     def _retitle(self) -> None:
         """The tooltip says both what it is doing and where the answers come from: the
         second half is what tells a user with a dead key that the PC is answering."""
-        if self.icon is None:
+        icon = getattr(self, "icon", None)
+        if icon is None:
             return
         tip = self.TIPS.get(self.state or "starting", "Ultron")
         word = self.MODES.get(self.mode)
-        self.icon.title = f"{tip} · {word}" if word else tip
+        icon.title = f"{tip} · {word}" if word else tip
 
     def _read_mode(self) -> None:
         try:
@@ -1511,13 +1557,83 @@ class UltronApp:
             log.warning("Couldn't switch Pilot mode", exc_info=True)
 
     def _toggle(self, key: str):
-        def fn(_icon, _item):
-            self.s[key] = not self.s[key]
+        # pystray calls the action with (icon, item); tkinter menu commands call it
+        # with nothing, so both work.
+        def fn(_icon=None, _item=None):
+            if key == "tray_icon":
+                self.set_tray_icon(not self.s.get("tray_icon", True))
+                return
+            self.s[key] = not self.s.get(key, _DEFAULTS.get(key, False))
             save_settings(self.s)
             if key == "listening" and not self.s[key]:
                 self.mouth.stop()
 
         return fn
+
+    def can_hide_widget(self) -> bool:
+        """Whether the widget may be hidden: the tray icon has to be there to bring it back."""
+        return getattr(self, "icon", None) is not None
+
+    def can_hide_tray(self) -> bool:
+        """Whether the tray icon may be turned off: the widget has to be showing."""
+        return bool(self.s.get("widget", True))
+
+    def set_tray_icon(self, on: bool) -> bool:
+        """Show or hide the tray icon; refused when it is the only way back."""
+        on = bool(on)
+        if not on and not self.can_hide_tray():
+            log.warning("Kept the tray icon: the floating widget is hidden")
+            self.notify(
+                "The floating widget is hidden, so the tray icon has to stay. "
+                "Show the widget first."
+            )
+            return False
+        self.s["tray_icon"] = on
+        save_settings(self.s)
+        self._apply_tray_icon()
+        return True
+
+    def _apply_tray_icon(self) -> None:
+        """Hide the tray icon when `tray_icon` is turned off, or start it when on."""
+        if self.s.get("tray_icon", True):
+            self._start_tray()
+            return
+        icon, self.icon = self.icon, None
+        if icon is not None:
+            try:
+                icon.stop()
+            except Exception:
+                log.exception("Tray icon failed to stop")
+
+    def _start_tray(self) -> None:
+        """Start the tray icon in the background: idempotent, never raises."""
+        if getattr(self, "icon", None) is not None:
+            return
+        if not self.s.get("tray_icon", True):
+            log.warning("Tray icon disabled in settings (tray_icon=false)")
+            return
+        icon = None
+        try:
+            import pystray
+
+            icon = pystray.Icon(
+                "ultron",
+                self._image(self.COLORS["starting"]),
+                "Ultron: starting up",
+                self.menu(),
+            )
+            # The tray runs in the background; the widget owns the main thread.
+            icon.run_detached()
+        except Exception:
+            log.exception("Tray icon failed to start")
+            if icon is not None:
+                try:
+                    icon.stop()
+                except Exception:
+                    pass
+            return
+        self.icon = icon
+        log.info("Tray icon started")
 
     def _set_mic(self, name: str):
         def fn(_icon, _item):
@@ -1546,6 +1662,11 @@ class UltronApp:
                 "Floating widget",
                 lambda *_: self.toggle_widget(),
                 checked=lambda _i: self.s.get("widget", True),
+            ),
+            Item(
+                "Tray icon",
+                self._toggle("tray_icon"),
+                checked=lambda _i: bool(self.s.get("tray_icon", True)),
             ),
             Item(
                 'Listening ("Ultron")',
@@ -1606,14 +1727,28 @@ class UltronApp:
         self.notify(problem or f"Starting Ollama at {url}.")
 
     def toggle_widget(self) -> None:
-        self.s["widget"] = not self.s.get("widget", True)
+        show = not self.s.get("widget", True)
+        if not show and not self.can_hide_widget():
+            log.warning("Kept the floating widget: the tray icon is off")
+            self.notify(
+                "The tray icon is off, so the widget has to stay. "
+                "Show the tray icon first."
+            )
+            return
+        self.s["widget"] = show
         save_settings(self.s)
 
-    def quit(self, icon, _item) -> None:
+    def quit(self, icon=None, _item=None) -> None:
+        """Quit from the tray menu (icon, item) or the orb's menu (no arguments)."""
         self.mouth.stop()
         stop_services()
         self.done = True
-        icon.stop()
+        icon = icon if icon is not None else getattr(self, "icon", None)
+        if icon is not None:
+            try:
+                icon.stop()
+            except Exception:
+                log.debug("Tray icon failed to stop on quit", exc_info=True)
 
     def notify(self, text: str) -> None:
         """A Windows notification from the tray icon (best effort)."""
@@ -1648,19 +1783,19 @@ class UltronApp:
         self.mouth.say("Ultron online.")
 
     def run(self) -> None:
-        import pystray
-
         # Linux: open Tk before the tray starts. Tk holds the GIL while it connects to X,
         # and pystray grabs the whole X server for a moment: together they deadlock.
         widget = None if IS_WIN else Widget(self)
-        self.icon = pystray.Icon(
-            "ultron",
-            self._image(self.COLORS["starting"]),
-            "Ultron: starting up",
-            self.menu(),
-        )
+        self._start_tray()
+        if self.icon is None and not self.s.get("widget", True):
+            # Both the tray and the widget are gone: nothing would be left to click,
+            # not even Quit. The widget is one setting; turn it back on.
+            log.warning(
+                "No tray icon; showing the floating widget so Ultron stays reachable"
+            )
+            self.s["widget"] = True
+            save_settings(self.s)
         threading.Thread(target=self._boot, daemon=True, name="ultron-boot").start()
-        self.icon.run_detached()  # tray runs in the background; the widget needs the main thread
         (widget or Widget(self)).run()
         if self.done:
             # Daemon threads still hold native PortAudio/ctranslate2/COM state; Py_FinalizeEx
