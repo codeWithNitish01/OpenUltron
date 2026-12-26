@@ -44,6 +44,8 @@ jobs:
         uses: actions/setup-node@v7
         with:
           node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: frontend/package-lock.json
 
       - name: Use the reviewed npm toolchain
         run: npm install --global npm@11.19.0
@@ -141,6 +143,8 @@ jobs:
         uses: actions/setup-node@v7
         with:
           node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: frontend/package-lock.json
 
       - name: Use the reviewed npm toolchain
         run: npm install --global npm@11.19.0
@@ -394,6 +398,8 @@ jobs:
         uses: actions/setup-node@v7
         with:
           node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: frontend/package-lock.json
 
       - name: Use the reviewed npm toolchain
         run: npm install --global npm@11.19.0
