@@ -2832,6 +2832,33 @@ def ultron_tool_switch(req: _ToolSwitch, request: Request) -> dict[str, bool]:
     return {"on": req.on}
 
 
+@ultron_router.get("/v1/ultron/advanced")
+def ultron_advanced(request: Request) -> dict[str, Any]:
+    """Where Ultron keeps its state: the settings files and the runtime files on disk.
+
+    Never file contents: a name, a size and a date. Nothing here is secret, and
+    nothing here lets a caller read a file back. Local only: the paths name this
+    PC's home directory, and no phone needs them.
+
+    Models are on the Model & provider panel and tools on the Tools menu; this
+    answers "where does this live?" and nothing else.
+    """
+    _check(request)
+    _local_only(request)
+    from ultron.server import config_files
+
+    return {
+        "files": config_files.list_files(),
+        "config_dir": str(config_files.config_dir()),
+        "settings": {
+            "hud_storage": "localStorage key 'ultron.settings' (browser)",
+            "server_settings_file": str(config_files.config_dir() / "cloud-keys.env"),
+            "server_config_file": str(config_files.config_dir() / "config.toml"),
+            "desktop_settings_file": str(config_files.config_dir() / "desktop.json"),
+        },
+    }
+
+
 @ultron_router.post("/v1/ultron/pilot")
 def ultron_pilot(request: Request, on: bool) -> dict[str, Any]:
     """The HUD's Pilot button and the tray menu turn Pilot mode on or off."""
