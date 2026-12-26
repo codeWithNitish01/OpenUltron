@@ -421,6 +421,8 @@ Then open **http://localhost:5173/ultron**.
 | "Pilot mode needs desktop control" | Pilot runs on Windows only, and needs `ULTRON_DISABLE_DESKTOP_CONTROL` unset. |
 
 Logs: `~/.openjarvis/desktop.log` (orb) and `~/.openjarvis/server.log` (server).
+`ultron logs` lists them with their sizes and times; `ultron logs --zip` writes a
+bundle of them with keys and tokens replaced by `[REDACTED:...]`, for a bug report.
 
 </details>
 
