@@ -754,3 +754,81 @@
   background: var(--color-accent);
   text-decoration: none;
 }
+
+/* -- HUD Doctor panel (DoctorPanel.tsx) ---------------------------------------- */
+/* Each check is a status icon, the check name and its message. The status colour
+   goes on the icon and the message, so ok/warn/fail differ at a glance and not
+   only in the summary line above. */
+.doctor-panel {
+  padding: 12px 14px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md, 8px);
+  background: var(--color-surface);
+}
+.doctor-checks {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 8px 0;
+  padding: 0;
+  list-style: none;
+}
+.doctor-checks li {
+  display: grid;
+  grid-template-columns: 1.1em 1fr;
+  column-gap: 8px;
+  row-gap: 2px;
+  align-items: baseline;
+  font-size: 0.875rem;
+  line-height: 1.4;
+}
+.doctor-check-icon {
+  grid-row: 1 / span 3;
+  text-align: center;
+  color: var(--color-text-tertiary);
+}
+.doctor-check-name {
+  font-weight: 600;
+  color: var(--color-text);
+}
+.doctor-check-message {
+  grid-column: 2;
+  color: var(--color-text-secondary);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+/* Details/Fix disclosures span the full width under the message. */
+.doctor-checks li > details {
+  grid-column: 1 / -1;
+}
+.doctor-ok .doctor-check-icon {
+  color: var(--color-success);
+}
+.doctor-warn .doctor-check-icon,
+.doctor-warn .doctor-check-message {
+  color: var(--color-warning);
+}
+.doctor-fail .doctor-check-icon,
+.doctor-fail .doctor-check-message {
+  color: var(--color-error);
+}
+/* The probe's answer is text from the model; a failure is a warning to act on.
+   Same box, different edge and colour, so they never read as one thing. */
+.doctor-answer,
+.doctor-error {
+  margin: 6px 0;
+  padding: 6px 8px;
+  font-size: 0.875rem;
+  border-radius: var(--radius-sm, 4px);
+  border-left: 3px solid var(--color-accent);
+  background: var(--color-bg-secondary);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.doctor-answer {
+  color: var(--color-text);
+}
+.doctor-error {
+  color: var(--color-error);
+  border-left-color: var(--color-error);
+}
