@@ -2722,6 +2722,7 @@ def _ultron_version() -> str:
 
 class _SpeakRequest(BaseModel):
     text: str = Field(max_length=1500)
+    voice: str | None = None
 
 
 @ultron_router.post("/v1/ultron/speak")
@@ -2731,7 +2732,8 @@ def ultron_speak(req: _SpeakRequest, request: Request) -> Response:
     from ultron import ultron_voice
 
     try:
-        audio, sr = ultron_voice.synth(req.text)
+        allowed = {"ko-KR-InJoonNeural", "ko-KR-HyunsuMultilingualNeural", "ko-KR-SunHiNeural"}
+        audio, sr = ultron_voice.synth(req.text, req.voice if req.voice in allowed else None)
     except Exception as exc:
         logger.warning("Ultron voice failed: %s", type(exc).__name__)
         raise HTTPException(status_code=503, detail="voice unavailable") from exc

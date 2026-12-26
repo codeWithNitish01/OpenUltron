@@ -81,10 +81,11 @@ const isMaleVoice = (id: string) => id[1] === 'm';
 export type Settings = {
   accent: Accent;
   ears: 'browser' | 'whisper'; // browser = Edge/Chrome cloud recognition, live + fast
-  lang: 'en-IN' | 'en-GB' | 'en-US' | 'hi-IN' | 'pt-BR';
+  lang: 'en-IN' | 'en-GB' | 'en-US' | 'hi-IN' | 'pt-BR' | 'ko-KR';
   engine: 'ultron' | 'browser' | 'kokoro';
   browserVoice: string; // '' = best British voice available
   kokoroVoice: string;
+  ultronVoice?: string;
   rate: number;
   model: 'ultron-free' | 'qwen3.5:2b';
   replyStyle: 'short' | 'detailed';
@@ -253,11 +254,11 @@ async function* streamTokens(url: string, body: object, signal: AbortSignal, hea
 }
 
 /** Ultron's voice from the local server (deep neural voice + metallic effect). */
-async function ultronSpeech(text: string, signal?: AbortSignal): Promise<Blob> {
+async function ultronSpeech(text: string, signal?: AbortSignal, voice?: string): Promise<Blob> {
   const r = await fetch(hub() + '/v1/ultron/speak', {
     method: 'POST',
     headers: authHeaders({ 'Content-Type': 'application/json' }),
-    body: JSON.stringify({ text: text.slice(0, 1500) }),
+    body: JSON.stringify({ text: text.slice(0, 1500), voice }),
     signal,
   });
   if (!r.ok) throw new Error(`voice ${r.status}`);
@@ -1112,7 +1113,7 @@ export function UltronPage() {
           engine === 'kokoro'
             ? synthesizeSpeech(clean, { voiceId: s.kokoroVoice, speed: s.rate, signal: abort.signal }).catch(() => null)
             : engine === 'ultron'
-              ? ultronSpeech(clean, abort.signal).catch(() => null)
+              ? ultronSpeech(clean, abort.signal, s.ultronVoice).catch(() => null)
               : null;
         playing = playing.then(async () => {
           if (runId !== runIdRef.current) return;
@@ -1333,7 +1334,7 @@ export function UltronPage() {
         if (runId !== runIdRef.current) return;
         if (s.engine !== 'browser') {
           const blob = await (s.engine === 'ultron'
-            ? ultronSpeech(part)
+            ? ultronSpeech(part, undefined, s.ultronVoice)
             : synthesizeSpeech(part, { voiceId: s.kokoroVoice, speed: s.rate })).catch(() => null);
           if (blob) await playKokoro(blob, runId);
           else await playBrowser(part, runId);
@@ -2467,6 +2468,7 @@ export function UltronPage() {
                   <option value="en-US">English (US)</option>
                   <option value="hi-IN">Hindi (Ultron replies in Hindi)</option>
                   <option value="pt-BR">Português (Brasil)</option>
+                  <option value="ko-KR">Korean</option>
                 </select>
               </Tip>
             </label>
@@ -2482,7 +2484,16 @@ export function UltronPage() {
               </Tip>
             </label>
 
-            {settings.engine === 'browser' ? (
+            {settings.engine === 'ultron' ? (
+              <label>
+                Voice
+                <select value={settings.ultronVoice} onChange={(e) => update({ ultronVoice: e.target.value })}>
+                  <option value="ko-KR-InJoonNeural">InJoon — Korean male</option>
+                  <option value="ko-KR-HyunsuMultilingualNeural">Hyunsu — Korean male</option>
+                  <option value="ko-KR-SunHiNeural">SunHi — Korean female</option>
+                </select>
+              </label>
+            ) : settings.engine === 'browser' ? (
               <label>
                 Voice
                 <select value={settings.browserVoice} onChange={(e) => update({ browserVoice: e.target.value })}>
