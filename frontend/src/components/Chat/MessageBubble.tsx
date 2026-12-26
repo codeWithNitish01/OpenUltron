@@ -12,8 +12,10 @@ import { ResearchTimeline } from './ResearchTimeline';
 import { rehypeCitations } from '../../lib/rehype-citations';
 import { XRayFooter } from './XRayFooter';
 import { SpeakMessageButton } from './SpeakMessageButton';
+import { MessageRating } from './MessageRating';
 import type { ChatMessage } from '../../types';
 import { stripThinkTags } from '../../lib/message-text';
+import { useAppStore } from '../../lib/store';
 
 interface Props {
   message: ChatMessage;
@@ -111,6 +113,7 @@ function CopyMessageButton({ content }: { content: string }) {
 
 export function MessageBubble({ message, isLive = false }: Props) {
   const isUser = message.role === 'user';
+  const setMessageRating = useAppStore((s) => s.setMessageRating);
 
   const cleanContent = useMemo(() => stripThinkTags(message.content), [message.content]);
 
@@ -201,6 +204,12 @@ export function MessageBubble({ message, isLive = false }: Props) {
         telemetry={message.telemetry}
         isResearch={message.isResearch}
       />
+      {!isUser && (
+        <MessageRating
+          rating={message.rating ?? null}
+          onChange={(r) => setMessageRating(message.id, r)}
+        />
+      )}
     </div>
   );
 }

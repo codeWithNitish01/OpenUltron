@@ -115,6 +115,17 @@ export interface LiveEnergyMetrics {
   duration_s: number;
 }
 
+export type RatingKind = 'up' | 'down';
+
+export type RatingTag = 'wrong' | 'slow' | 'too many attempts';
+
+export interface MessageRating {
+  kind: RatingKind;
+  accuracy: number | null; // 1-5, optional
+  tags: RatingTag[];
+  ratedAt: number | null;
+}
+
 export interface ChatMessage {
   id: string;
   role: 'user' | 'assistant';
@@ -127,6 +138,7 @@ export interface ChatMessage {
   usage?: TokenUsage;
   telemetry?: MessageTelemetry;
   audio?: { url: string };
+  rating?: MessageRating;
 }
 
 export interface Conversation {
@@ -198,4 +210,51 @@ export interface LogEntry {
   level: 'info' | 'warn' | 'error';
   category: 'server' | 'model' | 'chat' | 'tool';
   message: string;
+}
+
+// --- Usage / ratings types ---
+
+/** A single inference attempt inside a run (e.g. one model tried in a
+ * brute-force attempt chain). */
+export interface Attempt {
+  id: string;
+  run_id: string;
+  model: string;
+  provider: string;
+  tokens: number;
+  latency_ms: number;
+  outcome: 'success' | 'failure' | 'refused';
+  created_at: number;
+}
+
+/** Per-model rollups shown on the Usage page. `n` is the attempt count. */
+export interface ModelAggregate {
+  model: string;
+  provider: string;
+  n: number;
+  successes: number;
+  ratings_n: number;
+  avg_latency_ms: number;
+  avg_accuracy: number | null;
+}
+
+/** Task types the brute-force router may attempt. Consent is gated per type. */
+export type TaskTypeId = 'chat' | 'vision' | 'screen-control' | 'monitoring';
+
+export interface TaskTypeConsent {
+  id: TaskTypeId;
+  label: string;
+  /** Up to 3 candidate models that would be tried, in order. */
+  candidates: string[];
+  worstCaseTokens: number;
+  consented: boolean;
+  confirmedAt: number | null;
+}
+
+/** One prompt from history: what was asked, which models answered, and its rating. */
+export interface PromptHistoryEntry {
+  prompt: string;
+  models: string[];
+  rating: MessageRating | null;
+  updatedAt: number;
 }

@@ -4,6 +4,14 @@ import { describe, expect, it, vi } from 'vitest';
 vi.mock('./SpeakMessageButton', () => ({ SpeakMessageButton: () => null }));
 vi.mock('./XRayFooter', () => ({ XRayFooter: () => null }));
 
+const mocks = vi.hoisted(() => ({
+  setMessageRating: vi.fn(),
+}));
+vi.mock('../../lib/store', () => ({
+  useAppStore: (selector: (state: Record<string, unknown>) => unknown) =>
+    selector({ setMessageRating: mocks.setMessageRating }),
+}));
+
 import { MessageBubble } from './MessageBubble';
 import type { ChatMessage } from '../../types';
 
