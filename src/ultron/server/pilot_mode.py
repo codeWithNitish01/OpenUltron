@@ -318,7 +318,12 @@ def _post(  # noqa: ANN001
     with httpx.stream(
         "POST", url, json=body, headers=headers, timeout=httpx.Timeout(60, read=20)
     ) as r:
-        r.raise_for_status()  # before any text, so a fallback never repeats a line
+        try:
+            r.raise_for_status()  # before any text, so a fallback never repeats a line
+        except httpx.HTTPStatusError as bad:
+            if bad.response.status_code == 400:  # its words say if the key is wrong
+                bad.response.read()
+            raise
         for line in r.iter_lines():
             if waiting and time.time() - began > first:
                 raise TimeoutError(f"no text from {body['model']} in {first} s")

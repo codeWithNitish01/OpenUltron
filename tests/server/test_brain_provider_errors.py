@@ -48,6 +48,8 @@ def cloud(monkeypatch):
             reply = replies.pop(0)
             if isinstance(reply, Exception):
                 raise reply
+            if isinstance(reply, httpx.Response):
+                return reply
             return httpx.Response(reply) if isinstance(reply, int) else _delta(reply)
 
         def stream(method, url, timeout=None, **kw):
@@ -226,6 +228,13 @@ def test_without_a_brain_it_says_why(cloud, monkeypatch, replies, key, said):
     monkeypatch.setenv("ULTRON_PROVIDER", "custom")
     sent = cloud(list(replies), key=key)
     assert said in _ask() and len(sent) == len(replies)  # only a busy one is retried
+
+
+def test_a_wrong_google_key_is_called_a_wrong_key(cloud, monkeypatch):
+    """Google answers 400, not 401 (#355)."""
+    monkeypatch.setenv("ULTRON_PROVIDER", "gemini")
+    cloud([httpx.Response(400, text='{"message": "Please pass a valid API key"}')])
+    assert "gemini didn't accept the key" in _ask()
 
 
 OMNIROUTE_CHAT = f"{ultron_brain.OMNIROUTE}/v1/chat/completions"
