@@ -25,6 +25,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import threading
 import time
 import webbrowser
@@ -444,6 +445,15 @@ def calendar_events(day: str | None = "today", days: int = 1) -> list[dict[str, 
 def read_screen(question: str) -> str:
     from PIL import ImageGrab
 
+    if _MAC:
+        from ultron.server.desktop_mac import can_see_screen
+
+        if not can_see_screen():
+            return (
+                "macOS hasn't allowed me to see the screen yet. In System Settings, "
+                "Privacy & Security, Screen Recording, switch on the app that started "
+                "Ultron (usually Terminal), then restart Ultron."
+            )
     img = ImageGrab.grab()
     # ponytail: 896 px reads ~5 s warm on a GTX 1650 (1280 px: ~9 s); first use adds model load time.
     img.thumbnail((896, 896))
@@ -487,6 +497,67 @@ _VK = {
 }
 
 
+# The same keys on a Mac's keyboard (NX_KEYTYPE_*). It has no stop key: play/pause.
+_MAC_KEYS = {"play_pause": 16, "next": 17, "previous": 18, "stop": 16}
+
+
+def _osascript(script: str) -> str | None:
+    """What an AppleScript returned; None if macOS refused it."""
+    r = subprocess.run(
+        ["/usr/bin/osascript", "-e", script], capture_output=True, text=True, timeout=15
+    )
+    return r.stdout.strip() if r.returncode == 0 else None
+
+
+def _mac_media(action: str, level: int) -> str:
+    if action == "set_volume":
+        if _osascript(f"set volume output volume {level} without output muted") is None:
+            return "This sound output doesn't allow volume control."
+        return f"Volume set to about {level}%."
+    if action in ("volume_up", "volume_down"):
+        step = 10 if action == "volume_up" else -10
+        now = _osascript("output volume of (get volume settings)") or ""
+        if not now.isdigit():  # "missing value": e.g. an HDMI screen
+            return "This sound output doesn't allow volume control."
+        _osascript(f"set volume output volume {max(0, min(100, int(now) + step))}")
+        return f"Volume {'up' if step > 0 else 'down'} 10%."
+    if action == "mute":
+        _osascript(
+            "set volume output muted not (output muted of (get volume settings))"
+        )
+        return "Done: mute."
+    if action in _MAC_KEYS:
+        from ultron.server import desktop_mac
+
+        if why := desktop_mac.blocked():
+            return why
+        desktop_mac.media_key(_MAC_KEYS[action])
+        return f"Done: {action.replace('_', ' ')}."
+    return f"Unknown media action {action}."
+
+
+def _mac_brightness(level: int) -> str:
+    """macOS has no public way to set it: press the brightness keys, 16 steps."""
+    from ultron.server import desktop_mac
+
+    if why := desktop_mac.blocked():
+        return why
+    desktop_mac.media_key(3, 16)  # NX_KEYTYPE_BRIGHTNESS_DOWN, to 0
+    desktop_mac.media_key(2, round(level / 100 * 16))
+    return f"Brightness set to about {level}%."
+
+
+def _mac_lock() -> str:
+    """The Lock Screen of the Apple menu; if that is missing, sleep the display."""
+    try:
+        login = "/System/Library/PrivateFrameworks/login.framework/login"
+        ctypes.CDLL(login).SACLockScreenImmediate()
+    except (OSError, AttributeError):
+        subprocess.run(["/usr/bin/pmset", "displaysleepnow"], check=False)
+        return "Display off. It locks if your Mac asks for a password after sleep."
+    return "Mac locked."
+
+
 def _tap(vk: int, times: int = 1) -> None:
     for _ in range(times):
         ctypes.windll.user32.keybd_event(vk, 0, 0, 0)
@@ -495,7 +566,9 @@ def _tap(vk: int, times: int = 1) -> None:
 
 # -- files ---------------------------------------------------------------------------
 _HOME = Path.home()
-_FOLDERS = ["Desktop", "Documents", "Downloads", "Pictures", "Videos", "Music"]
+_MAC = sys.platform == "darwin"
+_FOLDERS = ["Desktop", "Documents", "Downloads", "Pictures"]
+_FOLDERS += ["Movies" if _MAC else "Videos", "Music"]
 _SKIP_DIRS = {
     "node_modules",
     ".git",
@@ -594,6 +667,14 @@ def _show(p: Path) -> str:
 
 
 def _clipboard() -> str:
+    if _MAC:
+        r = subprocess.run(
+            ["/usr/bin/pbpaste"],
+            capture_output=True,
+            timeout=10,
+            env={**os.environ, "LC_CTYPE": "UTF-8"},
+        )
+        return r.stdout.decode("utf-8", "replace").strip()
     r = subprocess.run(
         [
             "powershell",
@@ -756,8 +837,10 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
 
     if name == "media_control":
         action = str(args.get("action", "")).lower().replace(" ", "_").replace("-", "_")
+        level = max(0, min(int(args.get("level") or 0), 100))
+        if _MAC:
+            return _mac_media(action, level)
         if action == "set_volume":
-            level = max(0, min(int(args.get("level") or 0), 100))
             _tap(_VK["volume_down"], 50)  # to 0, then up in 2% steps
             _tap(_VK["volume_up"], round(level / 2))
             return f"Volume set to about {level}%."
@@ -771,6 +854,8 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
 
     if name == "set_brightness":
         level = max(0, min(int(args.get("level") or 0), 100))
+        if _MAC:
+            return _mac_brightness(level)
         r = subprocess.run(
             [
                 "powershell",
@@ -852,6 +937,8 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
         return _untrusted("the clipboard", text or "(the clipboard has no text)")
 
     if name == "lock_pc":
+        if _MAC:
+            return _mac_lock()
         ctypes.windll.user32.LockWorkStation()
         return "PC locked."
 
@@ -885,6 +972,18 @@ def execute(action: str, args: dict[str, Any]) -> str:
             return f"{dest.name} already exists in {args['to']}; I didn't overwrite it."
         shutil.move(str(src), str(dest))
         return f"Moved {src.name} to {args['to']}."
+    if action == "power" and _MAC:
+        if args["action"] == "sleep":
+            subprocess.Popen(["/usr/bin/pmset", "sleepnow"])
+            return "Going to sleep."
+        # Asks every app to quit, so unsaved work can still stop it.
+        verb = "restart" if args["action"] == "restart" else "shut down"
+        if _osascript(f'tell application "System Events" to {verb}') is None:
+            return (
+                f"macOS didn't let me {verb}. In System Settings, Privacy & Security, "
+                "Automation, allow System Events for the app that started Ultron."
+            )
+        return f"Okay, {verb} now."
     if action == "power":
         cmd = {
             "sleep": ["rundll32.exe", "powrprof.dll,SetSuspendState", "0,1,0"],

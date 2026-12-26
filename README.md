@@ -217,7 +217,7 @@ Full write-up: [SECURITY-ASSESSMENT.md](SECURITY-ASSESSMENT.md). Found a vulnera
 
 | | |
 |---|---|
-| OS | Windows 10/11 for Pilot and most PC control (opening apps by name also works on macOS and Linux). The desktop orb runs on Windows and Linux. The server, CLI and HUD also run on macOS. |
+| OS | Windows 10/11 or macOS for Pilot and PC control ([Mac setup and permissions](docs/getting-started/macos.md)); opening apps by name also works on Linux. The desktop orb runs on Windows, macOS and Linux. The server, CLI and HUD run on all three. |
 | Python | 3.11 – 3.13 |
 | [uv](https://docs.astral.sh/uv/getting-started/installation/) | Python package manager |
 | [Node.js](https://nodejs.org) 22.22+ | HUD frontend + OmniRoute |
@@ -434,7 +434,7 @@ Logs: `~/.openjarvis/desktop.log` (orb) and `~/.openjarvis/server.log` (server).
 
 **Is it safe to leave on?** With Voice ID on, it answers only voices it recognises as yours. It stops when you press Esc twice or touch the mouse, and switches Pilot off after 5 quiet minutes. It still clicks real buttons, so watch it the first few times.
 
-**Does Pilot work on macOS or Linux?** Not yet. It uses Windows UI Automation. A port is the most wanted contribution.
+**Does Pilot work on macOS or Linux?** On macOS, yes, once you allow Accessibility and Screen Recording ([how](docs/getting-started/macos.md)). It is newer there than on Windows. Not on Linux yet: a port is the most wanted contribution.
 
 <a id="is-it-really-free"></a>
 **Is it really free?** Yes. NVIDIA and OpenRouter both offer free, rate-limited tiers, and Ollama is free and fully local. You never need a credit card to run Ultron. Pilot uses the same free key as the assistant, so there's no extra account.
@@ -458,7 +458,7 @@ uv sync --extra dev
 uv run pytest tests/ -q
 ```
 
-See [CONTRIBUTING.md](CONTRIBUTING.md). Most wanted: **testing the Android app on real phones** ([checklist](https://github.com/codeWithNitish01/OpenUltron/issues/150#issuecomment-7962760645)), **Pilot on macOS/Linux**, more instant commands, new wake-word variants, translations, new voices.
+See [CONTRIBUTING.md](CONTRIBUTING.md). Most wanted: **testing the Android app on real phones** ([checklist](https://github.com/codeWithNitish01/OpenUltron/issues/150#issuecomment-7962760645)), **Pilot on Linux**, more instant commands, new wake-word variants, translations, new voices.
 
 ## Roadmap
 
@@ -468,7 +468,8 @@ See [CONTRIBUTING.md](CONTRIBUTING.md). Most wanted: **testing the Android app o
 - [ ] Contacts and calendar on Android
 - [ ] Ultron for Android out of testing
 - [ ] One-click Windows installer
-- [ ] Pilot on macOS and Linux
+- [x] Pilot on macOS
+- [ ] Pilot on Linux
 - [x] Linux desktop orb
 - [ ] macOS desktop orb
 - [ ] Custom wake words from the settings drawer

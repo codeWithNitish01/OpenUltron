@@ -18,11 +18,13 @@ import logging
 import os
 import queue
 import re
+import sys
 import threading
 import time
 from typing import Any
 
 logger = logging.getLogger(__name__)
+_MAC = sys.platform == "darwin"
 
 # step: actions done this run; since/took: when it started and how long it took
 STATE: dict[str, Any] = {
@@ -76,6 +78,12 @@ done "2 plus 3 is 5."
 Never close, delete or change anything the request didn't ask for.
 Never type passwords, PINs or card numbers. If you can't do it, say why, then done."""
 
+if _MAC:
+    PROMPT = PROMPT.replace("Windows PC", "Mac").replace(
+        "e.g. enter, ctrl+t, alt+tab, pagedown",
+        "e.g. enter, cmd+t, cmd+tab, pagedown (a Mac: cmd, not ctrl)",
+    )
+
 _CMD = re.compile(
     r"^(?P<cmd>open|click|point|type|press|scroll|wait|say|done)\b\s*(?P<rest>.*)$",
     re.I | re.S,
@@ -122,7 +130,7 @@ def parse(line: str) -> tuple[str, dict[str, Any]] | None:
     return None
 
 
-# -- stop switches (Windows) ---------------------------------------------------------
+# -- stop switches ----------------------------------------------------------------
 
 
 class _Stop:
@@ -136,14 +144,13 @@ class _Stop:
         threading.Thread(target=self._watch, daemon=True, name="pilot-esc").start()
 
     def _watch(self) -> None:
-        user32 = ctypes.windll.user32
         presses: list[float] = []
         was_down = False
-        user32.GetAsyncKeyState(0x1B)  # forget a press from before this run
+        _esc_state()  # forget a press from before this run
         looked = time.time()
         while not self._done.is_set():
             # 0x8000: held now. 1: pressed since the last look (late on a busy PC).
-            state, now = user32.GetAsyncKeyState(0x1B), time.time()
+            state, now = _esc_state(), time.time()
             held, away = bool(state & 0x8000), now - looked
             # After a long gap a key still down may be a second press. Else it is one
             # long press: Windows repeats a held key.
@@ -170,7 +177,20 @@ class _Stop:
         self._done.set()
 
 
+def _esc_state() -> int:
+    """Esc as Windows reports it: 0x8000 held now, 1 pressed since the last look."""
+    if _MAC:
+        from ultron.server.desktop_mac import esc_down
+
+        return 0x8000 if esc_down() else 0  # a tap since the last look counts as held
+    return ctypes.windll.user32.GetAsyncKeyState(0x1B)
+
+
 def _cursor_pos() -> tuple[int, int]:
+    if _MAC:
+        from ultron.server.desktop_mac import _pointer
+
+        return _pointer()
     pt = (ctypes.c_long * 2)()
     ctypes.windll.user32.GetCursorPos(pt)
     return pt[0], pt[1]

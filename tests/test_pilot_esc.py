@@ -18,6 +18,7 @@ def stopped_by(monkeypatch, looks: list[int]) -> str:
     """What the watcher says after seeing these key states, one per look."""
     states = iter(looks)
     user32 = NS(GetAsyncKeyState=lambda _key: next(states, 0))
+    monkeypatch.setattr(pm, "_MAC", False)  # these key states are Windows'
     monkeypatch.setattr(pm, "ctypes", NS(windll=NS(user32=user32)))
     stop = pm._Stop()
     time.sleep(0.025 * len(looks) + 0.4)
@@ -58,6 +59,7 @@ def test_both_presses_while_ultron_was_too_busy_to_look(monkeypatch):
         time.sleep(wait)
         return state
 
+    monkeypatch.setattr(pm, "_MAC", False)
     monkeypatch.setattr(pm, "ctypes", NS(windll=NS(user32=NS(GetAsyncKeyState=look))))
     stop = pm._Stop()
     time.sleep(0.7)

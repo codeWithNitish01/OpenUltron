@@ -35,6 +35,19 @@ def test_nothing_installed_keeps_the_default(tmp_path, monkeypatch):
     assert bc._browser_binary() == {"channel": "msedge"}
 
 
+def test_mac_uses_an_installed_browser_or_playwrights_own(tmp_path, monkeypatch):
+    monkeypatch.setattr(bc.sys, "platform", "darwin")
+    monkeypatch.setattr(bc.Path, "home", lambda: tmp_path)
+    monkeypatch.setattr(
+        bc.Path, "exists", lambda p: p.is_relative_to(tmp_path) and p.is_file()
+    )
+    assert bc._browser_binary() == {}
+    exe = tmp_path / "Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+    exe.parent.mkdir(parents=True)
+    exe.touch()
+    assert bc._browser_binary() == {"channel": "chrome"}
+
+
 @pytest.mark.parametrize(
     ("installed", "used"),
     [
