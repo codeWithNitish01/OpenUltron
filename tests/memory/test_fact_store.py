@@ -527,3 +527,89 @@ def test_load_configured_facts_skips_disabled_memory():
     config = SimpleNamespace(memory=SimpleNamespace(enabled=False))
 
     assert load_configured_facts(config) == []
+
+
+def test_add_appends_instead_of_rewriting(tmp_path):
+    """An add writes exactly one new line and leaves the existing bytes alone."""
+    path = tmp_path / "facts.jsonl"
+    store = LocalFactStore(path)
+    store.add("first")
+
+    before = path.read_bytes()
+    store.add("second")
+    after = path.read_bytes()
+
+    assert after.startswith(before)  # nothing was rewritten
+    assert after != before
+    assert len(after.splitlines()) == 2
+
+    # A duplicate is a no-op: the file is not touched at all.
+    assert store.add("FIRST") is False
+    assert path.read_bytes() == after
+
+
+def test_compact_preserves_live_facts_and_drops_dead(tmp_path):
+    path = tmp_path / "facts.jsonl"
+    path.write_text(
+        '{"text": "alpha", "trust": "auto"}\n'
+        "not json at all\n"
+        '{"text": "ALPHA", "trust": "untrusted"}\n'  # duplicate: last wins
+        '{"text": "beta"}\n'
+        "\n",
+        encoding="utf-8",
+    )
+
+    store = LocalFactStore(path)
+    assert [(f.text, f.trust) for f in store.list()] == [
+        ("ALPHA", "untrusted"),
+        ("beta", ""),
+    ]
+
+    assert store.compact() == 2  # malformed line + superseded duplicate
+    lines = [line for line in path.read_text(encoding="utf-8").splitlines() if line]
+    assert len(lines) == 2
+    # Compaction preserves the live facts (and their newest trust value).
+    assert [(f.text, f.trust) for f in LocalFactStore(path).list()] == [
+        ("ALPHA", "untrusted"),
+        ("beta", ""),
+    ]
+
+
+def test_compact_after_trust_update_keeps_newest_trust(tmp_path):
+    path = tmp_path / "facts.jsonl"
+    store = LocalFactStore(path)
+    store.add("review me", trust=TRUST_UNTRUSTED)
+    assert store.set_trust(0, TRUST_TRUSTED) is True
+    # set_trust is append-only too: two lines, one live fact.
+    assert len(path.read_text(encoding="utf-8").splitlines()) == 2
+
+    store.compact()
+    assert len(path.read_text(encoding="utf-8").splitlines()) == 1
+    assert LocalFactStore(path).list()[0].trust == TRUST_TRUSTED
+
+
+def test_multiprocess_appends_keep_every_line(tmp_path):
+    """Concurrent append-only writers must not lose or duplicate lines."""
+    path = tmp_path / "multiprocess-append.jsonl"
+    context = multiprocessing.get_context("spawn")
+    start = context.Event()
+    n_workers = 3
+    n_per_worker = 8
+    processes = [
+        context.Process(
+            target=_add_facts_in_process,
+            args=(str(path), worker_id, n_per_worker, start),
+        )
+        for worker_id in range(n_workers)
+    ]
+
+    for process in processes:
+        process.start()
+    start.set()
+    for process in processes:
+        process.join(timeout=20)
+        assert process.exitcode == 0
+
+    raw_lines = path.read_text(encoding="utf-8").splitlines()
+    assert len(raw_lines) == n_workers * n_per_worker
+    assert LocalFactStore(path).count() == n_workers * n_per_worker

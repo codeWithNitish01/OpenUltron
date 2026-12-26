@@ -33,6 +33,11 @@ _WINDOWS_LOCK_RETRY_SECONDS = 0.01
 _WINDOWS_LOCK_RETRY_ERRNOS = {errno.EACCES, errno.EAGAIN, errno.EDEADLK}
 _WINDOWS_LOCK_RETRY_WINERRORS = {33}  # ERROR_LOCK_VIOLATION
 
+# Appends never rewrite the file; it is compacted (rewritten from the live
+# facts) only once this many dead lines -- malformed rows, duplicates and
+# superseded trust updates -- have accumulated, or on an explicit request.
+_COMPACT_DEAD_LINES = 64
+
 
 def _lock_windows_blocking(
     file_obj: Any,
@@ -218,9 +223,12 @@ class LocalFactStore(FactStore):
     """Append-only JSONL fact store on the local filesystem.
 
     Facts are kept human-readable (one JSON object per line) so they can be
-    inspected or edited by hand.  Writes are atomic (temp file + rename) and
-    guarded by a lock, so concurrent ``add`` calls from the extraction worker
-    and ``list``/``clear`` from the CLI never corrupt the file.
+    inspected or edited by hand.  ``add`` appends a single fsynced line under
+    a cross-process lock instead of rewriting the file; the file is compacted
+    (atomic temp file + rename) only when dead lines accumulate past a
+    threshold, when the fact cap evicts entries, or on request.  ``list`` and
+    ``count`` read under the same lock, so concurrent writers never corrupt
+    the file and readers never observe a half-written line.
     """
 
     def __init__(
@@ -243,41 +251,77 @@ class LocalFactStore(FactStore):
 
     # -- persistence --------------------------------------------------------
 
-    def _load(self) -> List[Fact]:
+    @staticmethod
+    def _line(fact: Fact) -> str:
+        return json.dumps(asdict(fact), ensure_ascii=False) + "\n"
+
+    def _scan(self) -> tuple[List[Fact], int, int]:
+        """Read the file once: (live facts, line count, dead line count).
+
+        The last line for a given (case-insensitive) text wins -- an
+        append-only trust update supersedes the older row -- while the
+        fact keeps the position of its first occurrence so indexes stay
+        stable. Malformed and empty lines are dead, never fatal.
+        """
         if not self._path.exists():
-            return []
-        facts: List[Fact] = []
+            return [], 0, 0
         try:
             text = self._path.read_text(encoding="utf-8")
         except OSError:
-            return []
+            return [], 0, 0
+        by_text: dict[str, Fact] = {}
+        lines = 0
         for line in text.splitlines():
             line = line.strip()
             if not line:
                 continue
+            lines += 1
             try:
                 obj = json.loads(line)
             except (json.JSONDecodeError, ValueError):
                 continue  # skip malformed lines rather than crashing
+            if not isinstance(obj, dict):
+                continue
             fact_text = str(obj.get("text", "")).strip()
             if not fact_text:
                 continue
-            facts.append(
-                Fact(
-                    text=fact_text,
-                    source=str(obj.get("source", "")),
-                    created_at=float(obj.get("created_at", 0.0) or 0.0),
-                    trust=str(obj.get("trust", "")),
-                )
+            # Re-assigning an existing key keeps its original position.
+            by_text[fact_text.lower()] = Fact(
+                text=fact_text,
+                source=str(obj.get("source", "")),
+                created_at=float(obj.get("created_at", 0.0) or 0.0),
+                trust=str(obj.get("trust", "")),
             )
-        return facts
+        facts = list(by_text.values())
+        return facts, lines, lines - len(facts)
+
+    def _load(self) -> List[Fact]:
+        return self._scan()[0]
+
+    def _append_line(self, fact: Fact) -> None:
+        """Append one fsynced JSONL line. Caller holds the file lock."""
+        self._path.parent.mkdir(parents=True, exist_ok=True)
+        needs_newline = False
+        try:
+            if self._path.stat().st_size:
+                with self._path.open("rb") as tail:
+                    tail.seek(-1, os.SEEK_END)
+                    # A crash mid-append can leave a partial last line; start
+                    # a fresh line instead of gluing the next fact onto it.
+                    needs_newline = tail.read(1) != b"\n"
+        except OSError:
+            needs_newline = False
+        with self._path.open("a", encoding="utf-8") as handle:
+            if needs_newline:
+                handle.write("\n")
+            handle.write(self._line(fact))
+            handle.flush()
+            os.fsync(handle.fileno())
 
     def _flush(self) -> None:
         """Atomically rewrite the JSONL file from the in-memory list."""
         self._path.parent.mkdir(parents=True, exist_ok=True)
-        payload = "".join(
-            json.dumps(asdict(f), ensure_ascii=False) + "\n" for f in self._facts
-        )
+        payload = "".join(self._line(f) for f in self._facts)
         # A fixed temp filename lets two concurrent writers interleave into
         # the same temp file before either os.replace() runs (#755); a
         # unique name per flush avoids that collision entirely.
@@ -289,6 +333,8 @@ class LocalFactStore(FactStore):
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as tmp_f:
                 tmp_f.write(payload)
+                tmp_f.flush()
+                os.fsync(tmp_f.fileno())
             os.replace(tmp_name, self._path)
         except BaseException:
             try:
@@ -296,6 +342,21 @@ class LocalFactStore(FactStore):
             except OSError:
                 pass
             raise
+
+    def compact(self) -> int:
+        """Drop dead and duplicate lines by rewriting the file.
+
+        Returns the number of lines removed. Runs automatically once enough
+        dead lines accumulate; this is the explicit-request path.
+        """
+        with self._lock, _cross_process_lock(self._lock_path()):
+            facts, _lines, dead = self._scan()
+            if len(facts) > self._max_facts:
+                facts = facts[-self._max_facts :]
+            self._facts = facts
+            if dead or len(facts) != _lines:
+                self._flush()
+            return dead
 
     def _lock_path(self) -> Path:
         return self._path.with_suffix(self._path.suffix + ".lock")
@@ -325,7 +386,7 @@ class LocalFactStore(FactStore):
             return False
         trust = (trust or "").strip().lower()
         with self._lock, _cross_process_lock(self._lock_path()):
-            self._sync_from_disk_locked()
+            self._facts, _lines, dead = self._scan()
             lowered = text.lower()
             duplicate = next(
                 (fact for fact in self._facts if fact.text.lower() == lowered),
@@ -337,19 +398,27 @@ class LocalFactStore(FactStore):
                 # direction; promotion requires explicit human review.
                 if trust not in _RECALLABLE_TIERS and duplicate.trusted_for_recall:
                     duplicate.trust = trust or TRUST_UNTRUSTED
-                    self._flush()
+                    self._append_line(duplicate)  # last line wins on load
+                    self._maybe_compact(dead + 1)
                 return False  # dedupe
-            self._facts.append(
-                Fact(text=text, source=source, created_at=time.time(), trust=trust)
-            )
+            fact = Fact(text=text, source=source, created_at=time.time(), trust=trust)
+            self._facts.append(fact)
+            self._append_line(fact)
             # Enforce the cap by evicting the oldest entries. max_facts is
             # always positive (validated in __init__), so this slice can't
             # hit Python's `list[-0:]` footgun, which returns the whole
             # list instead of emptying it.
             if len(self._facts) > self._max_facts:
                 self._facts = self._facts[-self._max_facts :]
-            self._flush()
+                self._flush()  # eviction is itself a compaction
+            else:
+                self._maybe_compact(dead)
         return True
+
+    def _maybe_compact(self, dead: int) -> None:
+        """Rewrite only once dead lines have piled up. Caller holds the lock."""
+        if dead >= _COMPACT_DEAD_LINES:
+            self._flush()
 
     def add_with_trust(self, text: str, source: str = "", trust: str = "") -> bool:
         return self.add(text, source=source, trust=trust)
@@ -359,24 +428,26 @@ class LocalFactStore(FactStore):
         if trust not in {TRUST_AUTO, TRUST_TRUSTED, TRUST_UNTRUSTED}:
             raise ValueError(f"Unknown fact trust tier: {trust!r}")
         with self._lock, _cross_process_lock(self._lock_path()):
-            self._sync_from_disk_locked()
+            self._facts, _lines, dead = self._scan()
             if not 0 <= index < len(self._facts):
                 return False
             self._facts[index].trust = trust
-            self._flush()
+            self._append_line(self._facts[index])  # append-only trust update
+            self._maybe_compact(dead + 1)
         return True
 
     def promote_reviewed(self, index: int, expected_text: str) -> bool:
         """Atomically promote exactly the fact a user reviewed."""
         with self._lock, _cross_process_lock(self._lock_path()):
-            self._sync_from_disk_locked()
+            self._facts, _lines, dead = self._scan()
             if not 0 <= index < len(self._facts):
                 return False
             fact = self._facts[index]
             if fact.text != expected_text or fact.trusted_for_recall:
                 return False
             fact.trust = TRUST_TRUSTED
-            self._flush()
+            self._append_line(fact)
+            self._maybe_compact(dead + 1)
         return True
 
     def list(self) -> List[Fact]:
