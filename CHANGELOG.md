@@ -66,6 +66,8 @@ once.
   `.terminal` files, and any file with the executable bit set, ask for a yes
   first, like `.exe` does.
 - The HUD skipped speaking sentences written only in Hindi (Devanagari) script.
+- Screen reading only saw the main monitor. Name another one ("what's on my second
+  monitor?") and Ultron now looks at that one.
 
 ## [1.1.0] - 2026-12-14 · Neural orb
 
