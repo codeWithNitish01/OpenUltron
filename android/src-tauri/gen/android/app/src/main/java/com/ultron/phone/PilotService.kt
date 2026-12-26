@@ -493,7 +493,7 @@ class PilotService : AccessibilityService() {
             return if (performGlobalAction(GLOBAL_ACTION_BACK)) null else "Going back didn't work"
         }
         val (item, screen, problem) = seek(a)
-        if (item == null) return problem
+        if (item == null) return problem.ifEmpty { null } // no problem: you're on that tab already
         if (a.cmd == "type") {
             SystemClock.sleep(1_500) // a search page that just opened misses text that comes all at once
             check()
@@ -506,6 +506,13 @@ class PilotService : AccessibilityService() {
 
     private fun spots(screen: Screen) = screen.items.map { Spot(it.pkg, it.label, codeName(it.node), it.node.isEditable, it.title, it.near) }
 
+    /** The tab you're on. Many apps don't let you tap that one, so it isn't among the screen's buttons. */
+    private fun chosen(n: AccessibilityNodeInfo?, pkg: String): List<Spot> {
+        if (n == null || !n.isVisibleToUser || n.isClickable || n.packageName?.toString() != pkg) return emptyList()
+        if (n.isSelected && own(n).isNotEmpty()) return listOf(Spot(pkg, own(n), codeName(n), false))
+        return (0 until n.childCount).flatMap { chosen(n.getChild(it), pkg) }
+    }
+
     /** Waits for the step's control (longer while the app is loading), then scrolls down to look for it. */
     private fun seek(a: Act): Triple<Item?, Screen, String> {
         var screen: Screen
@@ -514,8 +521,9 @@ class PilotService : AccessibilityService() {
         var scrolls = 0
         while (true) {
             screen = readOnce()
-            val (at, problem) = Lessons.find(spots(screen), a)
-            if (at != null) return Triple(screen.items[at], screen, "")
+            val now = spots(screen)
+            val (at, problem) = Lessons.find(if (a.cmd == "click" && a.on == null) now + chosen(rootInActiveWindow, a.pkg) else now, a)
+            if (at != null) return Triple(screen.items.getOrNull(at), screen, "")
             why = problem
             val waited = SystemClock.uptimeMillis() - start
             if (waited < 6_000 || (waited < 20_000 && loading(rootInActiveWindow))) { SystemClock.sleep(300); continue }
