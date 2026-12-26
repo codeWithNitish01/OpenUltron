@@ -1399,6 +1399,7 @@ class UltronApp:
         self.hud_listening = False
         self.pilot = ""  # Pilot mode's status while it is on ("" = off)
         self.pilot_info = {"step": 0, "since": 0.0, "took": 0.0}
+        self.update: dict = {}  # the last release check; the tray menu reads it
         self.conversing = False
         self.state = ""
         self.mode = ""  # "local" / "hybrid" / "cloud" / "none", from the server
@@ -1515,6 +1516,35 @@ class UltronApp:
 
         return fn
 
+    def _ask_update(self, speak: bool = False) -> None:
+        """Learn whether a newer release exists. Never installs anything.
+
+        An update for an app holding OS access is the user's decision, so this
+        only ever reports; ``ultron self-update`` is what changes the machine.
+        """
+        from ultron.cli import _version_check
+
+        try:
+            self.update = _version_check.update_state()
+        except Exception:
+            log.debug("Update check failed", exc_info=True)
+            return
+        if speak:
+            self._say_update()
+
+    def _say_update(self) -> None:
+        version = str(self.update.get("latest") or "")
+        if self.update.get("available") and version:
+            command = str(self.update.get("command") or "ultron self-update")
+            self.notify(f"Ultron {version} is out. Run {command} in a terminal.")
+        else:
+            self.notify("Ultron is up to date.")
+
+    def _check_updates(self) -> None:
+        threading.Thread(
+            target=self._ask_update, kwargs={"speak": True}, daemon=True
+        ).start()
+
     def menu(self):
         import pystray
         from pystray import MenuItem as Item
@@ -1566,6 +1596,12 @@ class UltronApp:
                 lambda *_: self._set_pilot(not self.pilot),
                 checked=lambda _i: bool(self.pilot),
             ),
+            Item(
+                "Ultron update available",
+                lambda *_: self._say_update(),
+                visible=lambda _i: bool(self.update.get("available")),
+            ),
+            Item("Check for updates", lambda *_: self._check_updates()),
             pystray.Menu.SEPARATOR,
             Item(
                 "Support Ultron",
@@ -1633,6 +1669,9 @@ class UltronApp:
         self.set_state("idle")
         threading.Thread(target=self._events, daemon=True, name="ultron-events").start()
         threading.Thread(target=self.ears.run, daemon=True, name="ultron-ears").start()
+        threading.Thread(
+            target=self._ask_update, daemon=True, name="ultron-update"
+        ).start()
         self.mouth.say("Ultron online.")
 
     def run(self) -> None:

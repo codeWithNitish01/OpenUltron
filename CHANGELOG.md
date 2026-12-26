@@ -59,6 +59,14 @@ once.
 
 ### Fixed
 
+- "A newer version is available" now means a newer release of **this** project.
+  The check polled PyPI's `openjarvis`, which is upstream, so a fork user was
+  pointed at a wheel of different code and `ultron self-update` pulled a checkout
+  that was already current. It reads this repository's GitHub releases instead
+  (desktop `ultron-v1.2.0`-style tags only), and the answer now also appears in
+  the tray and in the HUD's System card as a link, with the command to run. It
+  reports; it never installs, and it stays quiet on source builds that have no
+  release version to compare.
 - On macOS, "open Chrome" (and any other app) failed with `module 'os' has no
   attribute 'startfile'`. Installed apps are now opened with `open`, and any
   installed app can be opened by name without a model call.
