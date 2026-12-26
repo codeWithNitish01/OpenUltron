@@ -303,6 +303,8 @@ void main() {
     yiq.yz = vec2(yiq.y * uHue.x - yiq.z * uHue.y, yiq.y * uHue.y + yiq.z * uHue.x);
     c = clamp(toRgb * yiq, 0.0, 1.0);
   }
+  // the haze never reaches zero on its own: without this the canvas shows as a faint square
+  c *= 1.0 - smoothstep(0.36, 0.5, length(p - uC) / uRes.x);
   float a = max(c.r, max(c.g, c.b));
   o = vec4(c, a);     // premultiplied: glow lies over the HUD
 }`;
