@@ -50,11 +50,15 @@ class WatchArgs {
     lateinit var onCalled: Channel
 }
 
+private const val STILL = 45_000L // ms
+private const val LONGEST = 12 * 60_000L // teaching a task may take ten minutes
+
 /**
  * "Hey Ultron" for the HUD; WakeService does the listening. state: what the switch in
  * Settings shows. get / delete: its voice model, downloaded once and checked. turn: on or
  * off. front: Android's page that lets Ultron open by itself. watch: tells the HUD it was
- * called. busy: the HUD listens or talks, so WakeService lets go of the microphone.
+ * called, and when you leave Ultron. busy: the HUD listens, talks or does a task, so
+ * WakeService lets go of the microphone.
  */
 @TauriPlugin(
     permissions = [
@@ -70,6 +74,7 @@ class WakePlugin(private val activity: Activity) : Plugin(activity) {
     @Volatile private var hears = "waiting" // what WakeService said last
     private var hud: Channel? = null
     private var called = false // before the HUD was there to be told
+    private var busyUntil = 0L
     private val news = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) { hears = intent.getStringExtra("state") ?: hears }
     }
@@ -83,6 +88,10 @@ class WakePlugin(private val activity: Activity) : Plugin(activity) {
     /** Android lets it use the microphone only when it starts from the open app. */
     override fun onResume(activity: AppCompatActivity) { front = activity; start() }
     override fun onNewIntent(intent: Intent) = answer(intent)
+    /** Left for another app, or the screen went off. A question from Android on top of Ultron only pauses it. */
+    override fun onStop(activity: AppCompatActivity) {
+        if (!activity.isChangingConfigurations) hud?.send(JSObject().apply { put("left", true) })
+    }
 
     private fun running() = (activity.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).let { m ->
         @Suppress("DEPRECATION") // still right for an app's own services
@@ -124,6 +133,7 @@ class WakePlugin(private val activity: Activity) : Plugin(activity) {
     @Synchronized
     fun watch(invoke: Invoke) {
         hud = invoke.parseArgs(WatchArgs::class.java).onCalled
+        main.removeCallbacks(still) // a new page isn't busy yet
         invoke.resolve()
         if (called) tell()
         called = false
@@ -132,9 +142,25 @@ class WakePlugin(private val activity: Activity) : Plugin(activity) {
     @Command
     fun busy(invoke: Invoke) {
         val busy = invoke.parseArgs(BusyArgs::class.java).busy
-        if (WakeService.wanted(activity) && running()) send(WakeService.BUSY, busy)
+        main.removeCallbacks(still)
+        busyUntil = SystemClock.elapsedRealtime() + LONGEST
+        if (busy) main.postDelayed(still, STILL)
+        sayBusy(busy)
         invoke.resolve()
     }
+
+    /**
+     * Again and again, because WakeService forgets it after two minutes. Not from the HUD: a page in the
+     * background may be frozen. Then it can't say either that it is done, so this ends by itself.
+     */
+    private val still = object : Runnable {
+        override fun run() {
+            if (SystemClock.elapsedRealtime() > busyUntil) return
+            sayBusy(true)
+            main.postDelayed(this, STILL)
+        }
+    }
+    private fun sayBusy(busy: Boolean) { if (WakeService.wanted(activity) && running()) send(WakeService.BUSY, busy) }
 
     // -------------------------------------------------------------- settings
     @Command
@@ -249,6 +275,7 @@ class WakePlugin(private val activity: Activity) : Plugin(activity) {
     }
 
     override fun onDestroy() {
+        main.removeCallbacks(still)
         runCatching { activity.unregisterReceiver(news) }
         super.onDestroy()
     }
