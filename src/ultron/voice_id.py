@@ -15,6 +15,7 @@ from __future__ import annotations
 import logging
 import os
 from functools import lru_cache
+from pathlib import Path
 
 import numpy as np
 
@@ -74,30 +75,34 @@ SHA256 = "7bb2f06e9df17cdf1ef14ee8a15ab08ed28e8d0ef5054ee135741560df2ec068"
 
 
 def ensure_model() -> bool:
+    return fetch(MODEL, URL, SHA256)
+
+
+def fetch(model: Path, url: str, sha256: str) -> bool:
     """Ensure the cached model matches its pinned checksum, downloading if needed."""
     import hashlib
 
     import httpx
 
     try:
-        if MODEL.exists():
-            if hashlib.sha256(MODEL.read_bytes()).hexdigest() == SHA256:
+        if model.exists():
+            if hashlib.sha256(model.read_bytes()).hexdigest() == sha256:
                 return True
             log.warning(
                 "Cached voice model didn't match its checksum; downloading again"
             )
-            MODEL.unlink()
+            model.unlink()
 
-        DIR.mkdir(parents=True, exist_ok=True)
-        tmp = MODEL.with_suffix(".part")
-        r = httpx.get(URL, follow_redirects=True, timeout=120)
+        model.parent.mkdir(parents=True, exist_ok=True)
+        tmp = model.with_suffix(".part")
+        r = httpx.get(url, follow_redirects=True, timeout=120)
         r.raise_for_status()
         tmp.write_bytes(r.content)
-        if hashlib.sha256(tmp.read_bytes()).hexdigest() != SHA256:
+        if hashlib.sha256(tmp.read_bytes()).hexdigest() != sha256:
             tmp.unlink()
             log.warning("Voice model download didn't match its checksum")
             return False
-        tmp.replace(MODEL)
+        tmp.replace(model)
         return True
     except Exception as exc:
         log.warning("Voice model download failed: %s", exc)
