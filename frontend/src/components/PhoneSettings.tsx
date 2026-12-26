@@ -8,6 +8,7 @@ import type { Settings } from '../pages/UltronPage';
 import { OtherAi, PhoneLinkSettings } from './PhoneLink';
 import { GemmaStep, KeyStep, SETUP_CSS, useGemma } from './PhoneSetup';
 import { UpdateRow, type UpdateState } from './PhoneUpdate';
+import { PhoneWake } from './PhoneWake';
 
 /**
  * Settings on the phone, laid out like Android's own: a short menu with the current value under
@@ -192,6 +193,7 @@ export function PhoneSettings(p: Props) {
             <Card>
               <Switch name="Say “Ultron” to start" now="Follow-ups within 30 seconds don’t need it" on={s.wakeWord} onFlip={(on) => update({ wakeWord: on })} />
             </Card>
+            <PhoneWake />
           </>
         )}
 

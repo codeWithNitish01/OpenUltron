@@ -1,3 +1,4 @@
+import java.security.MessageDigest
 import java.util.Properties
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
@@ -69,6 +70,31 @@ rust {
     rootDirRel = "../../../"
 }
 
+// "Hey Ultron": sherpa-onnx isn't on Maven, so it comes from its own release page, checked below.
+repositories {
+    exclusiveContent {
+        forRepository {
+            ivy("https://github.com/k2-fsa/sherpa-onnx/releases/download") {
+                patternLayout { artifact("v[revision]/[artifact]-[revision].[ext]") }
+                metadataSources { artifact() }
+            }
+        }
+        filter { includeGroup("k2-fsa") }
+    }
+}
+val sherpa = "k2-fsa:sherpa-onnx-static-link-onnxruntime:2.0.2@aar"
+val sherpaFile = configurations.detachedConfiguration(dependencies.create(sherpa))
+val checkSherpa = tasks.register("checkSherpa") {
+    description = "Stops the build unless sherpa-onnx is the file it published"
+    val aar: FileCollection = sherpaFile
+    inputs.files(aar)
+    doLast {
+        val sha = MessageDigest.getInstance("SHA-256").digest(aar.singleFile.readBytes()).joinToString("") { "%02x".format(it) }
+        check(sha == "cb73564809268c8b96bf98f1a32b0b3b611e01d028d22f10beb57ef55418c0cb") { "sherpa-onnx is not the published file: $sha" }
+    }
+}
+tasks.named("preBuild") { dependsOn(checkSherpa) }
+
 dependencies {
     implementation("androidx.webkit:webkit:1.14.0")
     implementation("androidx.appcompat:appcompat:1.7.1")
@@ -78,6 +104,7 @@ dependencies {
     implementation("com.google.zxing:core:3.5.3") // reads the PC's link code
     // Gemma on the phone. 0.17+ needs a newer Kotlin than this project has.
     implementation("com.google.ai.edge.litertlm:litertlm-android:0.21.0")
+    implementation(sherpa) // hears "Hey Ultron" (WakeService.kt)
     testImplementation("junit:junit:4.13.2")
     androidTestImplementation("androidx.test.ext:junit:1.1.4")
     androidTestImplementation("androidx.test.espresso:espresso-core:3.5.0")

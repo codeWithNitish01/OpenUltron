@@ -42,6 +42,12 @@ and weather, news, web search and memory without the PC.
 1.0.6 adds updates from inside the app, a Settings menu with a page per topic, a
 default look of your choice, answers in the language you speak, and a quicker Pilot.
 
+**"Hey Ultron" on Android** (10 or newer). Say the name and Ultron opens and listens,
+also when the app is closed or the screen is off. Off by default: Settings →
+Voice and language → **"Hey Ultron"** downloads a 5.3 MB voice model after you agree. The
+phone recognizes the name itself, nothing is recorded or sent, and a notification shows
+while it listens.
+
 **Routines on the phone.** "When I say movie time, volume 40 and open Netflix", then
 just "movie time". Also "when I get home, …", which waits for "I'm home". Made of
 instant commands, so they need no AI key, internet or new permission.

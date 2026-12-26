@@ -1,5 +1,6 @@
 package com.ultron.phone
 
+import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
 import android.view.View
@@ -18,5 +19,11 @@ class MainActivity : TauriActivity() {
       view.setPadding(0, 0, 0, insets.getInsets(WindowInsetsCompat.Type.ime()).bottom)
       insets
     }
+  }
+
+  /** After Android ended Ultron, this comes before the plugins are there: WakePlugin looks at the intent then. */
+  override fun onNewIntent(intent: Intent) {
+    setIntent(intent)
+    super.onNewIntent(intent)
   }
 }
