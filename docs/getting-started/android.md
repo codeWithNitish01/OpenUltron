@@ -1,14 +1,36 @@
-# Set up Ultron on Android
+---
+title: Android setup guide
+description: Install Ultron on your phone, connect a free AI, switch on Pilot and link your PC
+---
 
-You need a phone with Android 7 or newer and a few minutes. You don't need a PC, and there is a free way to run everything.
+# Android setup guide
+
+Everything you need to run Ultron on your phone. You don't need a PC, and there is a free way to do all of it.
+
+![Ultron on Android: the humanoid, the camera reading a menu, the orb, the AI keys page and linking a PC](https://raw.githubusercontent.com/codeWithNitish01/OpenUltron/main/assets/android-screens.webp)
+
+**Set up:** [1. Install](#1-install-the-app) · [2. Choose an AI](#2-choose-how-ultron-thinks) · [3. First words](#3-say-something) · [4. Pilot](#4-switch-on-pilot) · [5. Link your PC](#5-link-your-pc)
+
+**Use it:** [Commands](#what-you-can-say) · [Camera](#use-the-camera) · [Routines](#make-a-routine) · [Teach a task](#teach-ultron-a-task) · [Voice and look](#change-the-voice-and-look)
+
+**Help:** [Privacy](#what-leaves-your-phone) · [Update](#update-or-remove-ultron) · [Fix a problem](#fix-a-problem)
+
+Setting up a computer instead? See the [PC setup guide](voice-assistant.md).
+
+## What you need
+
+- A phone with Android 7 or newer. Pilot needs Android 11 or newer.
+- About 5 minutes for the app and a free AI key.
+- Internet, unless you choose the AI that runs on the phone.
 
 Ultron for Android is a test version and isn't in the Play Store yet.
 
 ## 1. Install the app
 
 1. On your phone, open the [releases page](https://github.com/codeWithNitish01/OpenUltron/releases) and find the newest **Android** release.
-2. Under **Assets**, tap the file that ends in `arm64.apk`. It's about 37 MB.
+2. Under **Assets**, tap the file that ends in `arm64.apk`. It's about 38 MB.
 3. Open the downloaded file. Android asks whether your browser may install apps: allow it, go back and tap **Install**.
+4. Open **Ultron**.
 
 Download Ultron only from that page.
 
@@ -19,33 +41,50 @@ On the first start, Ultron asks "How should I think?". Pick one. You can add the
 | Choice | Good for | What you need |
 |---|---|---|
 | **AI key** | Most people | A free account at OpenRouter, NVIDIA or Google |
-| **On this phone** | Privacy, no internet | A 2.5 GB download on Wi-Fi, and best 6 GB of memory or more |
-| **Link my PC** | You already use Ultron on your PC | Ultron and Tailscale on your PC: [how to link](https://github.com/codeWithNitish01/OpenUltron/blob/main/android/README.md#link-your-pc-once) |
+| **On this phone** | Privacy, and no internet | A 2.5 GB download on Wi-Fi. Best with 6 GB of memory or more |
+| **Link my PC** | You already use Ultron on your PC | Both devices in Tailscale: see [step 5](#5-link-your-pc) |
 
 ### Get a free AI key
 
-1. Tap **AI key**, then **OpenRouter**, **NVIDIA** or **Google**.
-2. Tap the **Open** button and sign in on the page that opens.
+1. Tap **AI key**, then the name of a free service.
+2. Tap **Open** and sign in on the page that opens.
 3. Create a key, give it any name and copy it.
 4. Go back to Ultron and tap **Paste my key**. Ultron tries the key before it saves it.
 
-Add a second free key if you can: Ultron uses it when the first AI is busy. Never show your key in a video or post it anywhere.
+| Service | Its button for a new key | Good to know |
+|---|---|---|
+| OpenRouter | **Create Key** | No card needed |
+| NVIDIA | **Generate API Key** | May ask for your phone number |
+| Google | **Create API key** | No card needed, good with photos. On the free plan, Google may use what you send to improve its products |
 
-Claude and OpenAI cost money. Ultron uses them only after you switch them on.
+Add a second free key if you can: Ultron uses it when the first AI is busy.
+
+Claude and OpenAI work too, but they cost money. Ultron uses them only after you switch them on and accept the cost warning.
+
+**Making a video?** Hide your keys and the PC linking code. Anyone who sees a key can use it.
+
+### Use the AI on your phone
+
+1. Tap **On this phone**, then **Download (2.5 GB, on Wi‑Fi)**. You can leave Ultron while it downloads.
+2. When it's ready, Ultron uses Google Gemma when there is no internet or no key. To use it every time, tick **Always use Gemma first**.
+
+It's private, but slower and less smart than an AI key, and it uses more battery.
 
 ## 3. Say something
 
-Tap the orb, allow the microphone and try one of these:
+Tap the orb, allow the microphone and say:
 
-- "Will it rain tomorrow?"
 - "Set a timer for 10 minutes."
 - "Turn on the flashlight."
+- "Will it rain tomorrow?"
 
-You can also type. The camera button is on the left.
+You can also type at the bottom. Tap the orb again to interrupt an answer.
 
-## 4. Switch on Pilot (optional)
+To start with your voice instead of a tap, switch on **Settings > Voice and language > Say "Ultron" to start**. It works while Ultron is open.
 
-Pilot taps and types in other apps for you. It needs Android 11 or newer.
+## 4. Switch on Pilot
+
+Pilot taps, types and scrolls in other apps for you. It's optional.
 
 1. Tap the crosshair, then **Open Android settings**.
 2. Open **Ultron Pilot** and switch it on. On some phones it's under "Installed apps" or "Downloaded apps".
@@ -54,20 +93,117 @@ Pilot taps and types in other apps for you. It needs Android 11 or newer.
 
 **Is the switch grey, or does Android say "Restricted setting"?** Open your phone's Settings > Apps > Ultron, tap the three dots at the top right and choose **Allow restricted settings**. Then try step 2 again.
 
-Pilot asks before it sends, buys or deletes something, and **STOP** ends it at once. It can still tap the wrong thing, so watch it work.
+Good to know:
 
-## Update
+- Pilot asks before it sends, buys, deletes or installs something.
+- It never types passwords and stays out of banking and payment apps.
+- **STOP** ends it at once. It also switches itself off after 5 quiet minutes and when the phone locks.
+- It can tap the wrong thing, so watch it work.
 
-Open **Settings > About and help** in Ultron and tap **Check for updates**. Your settings and keys stay.
+## 5. Link your PC
 
-## If something doesn't work
+This is optional. When your phone is linked, it uses your PC's AI, tools and voice, with one shared chat. When the PC is off, the phone carries on by itself.
+
+1. Set up Ultron on the PC first: [PC setup guide](voice-assistant.md).
+2. Install [Tailscale](https://tailscale.com/download) on the PC and the phone, and sign in with the same account on both. Only your own devices can then reach your PC.
+3. With Ultron running on the PC, open this address in the PC's browser: `http://127.0.0.1:8000/v1/speech/health`. If you see the word `available`, your port is **8000**. If not, another program uses that port: try 8001, then 8002, in the same address.
+4. On the PC, open a terminal and run this once, with your port:
+
+    ```
+    tailscale serve --bg 8000
+    ```
+
+    If Tailscale shows a link and asks you to switch this on, open it and allow it.
+
+5. In Ultron on the PC, open **Settings > Phone** and press **Pair my phone**. A QR code appears.
+6. On the phone, open **Settings > Your PC > Linked to my PC**, tap **Scan the QR code** and say yes.
+
+The phone also gets your PC's AI keys, so keep the code to yourself. If you lose the phone, press **Unpair all phones** on the PC and replace your AI keys.
+
+## What you can say
+
+These work at once, even without an AI key:
+
+| You want to | Say |
+|---|---|
+| Open an app | "Open WhatsApp" |
+| Set an alarm or a timer | "Set an alarm for 7:30 am" |
+| Get a reminder | "Remind me to call Mom at 5 pm" |
+| Control music and sound | "Pause", "Next song", "Volume 40" |
+| Use the phone | "Turn on the flashlight", "What's my battery?" |
+| Call someone | "Call" and the number. You press the call button yourself |
+
+With an AI, you can also ask:
+
+| You want to | Say |
+|---|---|
+| Look something up | "Weather in Pune", "What's in the news?", "Who won the match?" |
+| Remember something | "Remember that I park on level 3" |
+| Get it back, or delete it | "Where did I park?", "Forget where I park" |
+
+When your PC is linked, it gets the commands. Add "on my phone" to do them on the phone.
+
+## Use the camera
+
+Tap the camera button at the bottom left, point the phone at something and ask about it. You can also tap a suggestion such as **Translate** or **What is this?**.
+
+Not every AI can see pictures. If yours can't, add a free Google key.
+
+## Make a routine
+
+One phrase can do several things:
+
+1. Say "When I say movie time, volume 40, turn off the flashlight and open Netflix."
+2. Later, just say "Movie time."
+
+A routine can open one app, as its last step. Ask "What are my routines?" to hear them, or say "Delete the movie time routine."
+
+## Teach Ultron a task
+
+Show Ultron something once, and it repeats it without asking an AI. This uses Pilot, so do [step 4](#4-switch-on-pilot) first.
+
+1. Say "Let me teach you to turn on dark theme."
+2. Open the app and wait for "Go ahead".
+3. Do the task once, slowly. The bar shows every step it noticed.
+4. Press **Done**.
+5. From now on, say "Turn on dark theme."
+
+If Ultron misses a touch, press **Tap** on the bar and touch the button again. Use **Back** and **Enter** on the bar too. Say "What have I taught you?" to list your tasks.
+
+Ultron never learns passwords, codes or card numbers.
+
+## Change the voice and look
+
+- **Voice, speed and language:** Settings > Voice and language. You can speak English, Hindi or Brazilian Portuguese.
+- **Short or detailed answers, and what Ultron calls you:** Settings > Conversation.
+- **Orb or humanoid, and the colour:** Settings > Look and theme. You can also say "Humanoid mode" or "Orb mode".
+
+## What leaves your phone
+
+- What you ask goes only to the AI you chose. With Gemma it stays on the phone.
+- Web searches go to DuckDuckGo or Wikipedia, news to Google News, and your city to Open-Meteo.
+- Pilot sends the words on your screen to your AI. Card numbers and one-time codes are hidden first.
+- Speech is turned into text by your phone's own speech service.
+- Your keys are stored encrypted on the phone and go only to their own AI service.
+
+## Update or remove Ultron
+
+**Update:** open **Settings > About and help** in Ultron and tap **Check for updates**. Your settings and keys stay.
+
+**Remove:** uninstall it like any other app. Its keys, chats, routines and tasks on the phone are deleted too.
+
+## Fix a problem
 
 | Problem | Try this |
 |---|---|
-| "App not installed" | Check that you have the `arm64` file and enough free space. Very old phones can't run it. |
-| Ultron doesn't hear you | Allow the microphone: phone Settings > Apps > Ultron > Permissions. |
-| Your key isn't accepted | Create a new one and copy all of it. |
-| The AI is busy or you reached its limit | Wait a moment, or add a second free key. |
+| "App not installed" | Check that you have the `arm64` file and enough free space. Some old phones can't run it. |
+| Ultron doesn't hear you | Phone Settings > Apps > Ultron > Permissions: allow the microphone. |
+| Your key isn't accepted | Create a new key and copy all of it. |
+| The AI is busy, or you reached its limit | Wait a moment, or add a second free key. |
+| Gemma is slow or closes | Your phone may have too little memory. Use a free AI key instead. |
+| Pilot's switch is grey | Allow restricted settings: see [step 4](#4-switch-on-pilot). |
+| Pilot switched itself off | It does that after 5 quiet minutes and when the phone locks. Tap the crosshair again. |
+| "Your PC isn't answering" | Check that the PC is on, Ultron is running, and Tailscale is connected on both. Then check the port in [step 5](#5-link-your-pc). |
 | Something else | In Ultron: **Settings > About and help > Report a problem**. It opens a public GitHub page, so leave your keys out. |
 
-More about routines, teaching Ultron a task, and security: [Open Ultron for Android](https://github.com/codeWithNitish01/OpenUltron/blob/main/android/README.md).
+For technical details, see the [Android page for developers](https://github.com/codeWithNitish01/OpenUltron/blob/main/android/README.md).
