@@ -8,6 +8,7 @@ Tune with ULTRON_VOICE / ULTRON_PITCH / ULTRON_FX (0 = clean, 1 = default, 2 = h
 from __future__ import annotations
 
 import asyncio
+import functools
 import io
 import os
 import re
@@ -62,6 +63,17 @@ def fx(audio: np.ndarray, sr: int, amount: float | None = None) -> np.ndarray:
     return (y / peak * 0.9).astype(np.float32)
 
 
+def trim(audio: np.ndarray, sr: int) -> np.ndarray:
+    """Cut the silence around a sentence down to a breath: Edge adds about a second,
+    which was heard as Ultron being slow, before and between its sentences."""
+    loud = np.flatnonzero(
+        np.abs(audio if audio.ndim == 1 else audio.mean(axis=1)) > 0.01
+    )
+    if not len(loud):
+        return audio
+    return audio[max(0, loud[0] - int(sr * 0.03)) : loud[-1] + int(sr * 0.2)]
+
+
 def warm() -> None:
     """Import the voice libraries in the background so the first reply isn't late.
 
@@ -78,7 +90,21 @@ def warm() -> None:
 
 
 def synth(text: str, voice: str | None = None) -> tuple[np.ndarray, int]:
-    """Text -> (mono float32 audio with the Ultron effect, sample rate). Needs internet (Edge TTS)."""
+    """Text -> (mono float32 audio with the Ultron effect, sample rate). Needs internet
+    (Edge TTS), about a second: short lines it says often ("Done.") are kept."""
+    if len(text) <= 60:
+        return _short(text, voice)
+    return _synth(text, voice)
+
+
+@functools.lru_cache(maxsize=64)
+def _short(text: str, voice: str | None) -> tuple[np.ndarray, int]:
+    audio, sr = _synth(text, voice)
+    audio.flags.writeable = False  # shared by every later caller
+    return audio, sr
+
+
+def _synth(text: str, voice: str | None) -> tuple[np.ndarray, int]:
     import edge_tts
     import soundfile as sf
 
@@ -95,7 +121,7 @@ def synth(text: str, voice: str | None = None) -> tuple[np.ndarray, int]:
         return buf
 
     data, sr = sf.read(io.BytesIO(asyncio.run(grab())), dtype="float32")
-    return fx(data, sr), sr
+    return fx(trim(data, sr), sr), sr
 
 
 def wav_bytes(
