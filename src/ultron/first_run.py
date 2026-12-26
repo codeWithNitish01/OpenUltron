@@ -24,6 +24,7 @@ from urllib.parse import urlparse
 import httpx
 
 from ultron.core.paths import get_config_dir
+from ultron.server.model_capabilities import is_embed_only_model
 
 Ask = Callable[[str], str]
 Say = Callable[[str], None]
@@ -199,6 +200,7 @@ class LocalModel:
     name: str
     size_gb: float
     vision: bool | None  # can it read images? None: this Ollama doesn't say
+    chat: bool | None = None  # can it answer at all? False: an embedding model
 
 
 def ollama_url(text: str | None = None) -> str:
@@ -239,10 +241,10 @@ def ollama_host(text: str | None = None) -> str:
     return ollama_url(raw)
 
 
-def ollama_list(url: str | None = None) -> list[LocalModel] | None:
-    """The models in an Ollama, or None when nothing answers there."""
+def models_at(base_url: str) -> list[LocalModel] | None:
+    """The models in the Ollama at a full address, or None when nothing answers."""
     try:
-        r = httpx.get(f"{ollama_url(url)}/api/tags", timeout=3)
+        r = httpx.get(f"{base_url.rstrip('/')}/api/tags", timeout=3)
         r.raise_for_status()
         found = []
         for m in r.json().get("models", []):
@@ -252,11 +254,19 @@ def ollama_list(url: str | None = None) -> list[LocalModel] | None:
                     m.get("name", ""),
                     round((m.get("size") or 0) / 1e9, 1),
                     None if caps is None else "vision" in caps,
+                    not is_embed_only_model(m.get("name", ""))
+                    if caps is None
+                    else "embedding" not in caps,
                 )
             )
         return found
     except (httpx.HTTPError, ValueError, AttributeError, TypeError):
         return None
+
+
+def ollama_list(url: str | None = None) -> list[LocalModel] | None:
+    """The models in an Ollama, or None when nothing answers there."""
+    return models_at(ollama_url(url))
 
 
 def ollama_models(url: str | None = None) -> list[str] | None:
@@ -268,6 +278,59 @@ def ollama_models(url: str | None = None) -> list[str] | None:
 def has_model(models: list[str], wanted: str) -> bool:
     wanted = wanted if ":" in wanted else f"{wanted}:latest"
     return wanted in models
+
+
+def _installed_as(models: list[str], wanted: str) -> str | None:
+    """The installed name for `wanted`, complete or not: 'gemma3' finds
+    'gemma3:latest', as Ollama itself would."""
+    wanted = wanted.strip()
+    if not wanted:
+        return None
+    for name in models:
+        if name == wanted or has_model([name], wanted):
+            return name
+    return None
+
+
+def pick_local_model(
+    models: list[LocalModel] | list[str],
+    wanted: str = "",
+    *,
+    vision: bool = False,
+) -> str:
+    """Which of these models answers: `wanted` if it is one of them, else the
+    first that can, else "". A model that cannot chat (an embedding model) is
+    never chosen: asked for a vision model, one that reads images comes first."""
+    rows = [
+        m
+        if isinstance(m, LocalModel)
+        else LocalModel(m, 0.0, None, not is_embed_only_model(m))
+        for m in models
+    ]
+    wanted = _installed_as([m.name for m in rows], wanted)
+    if vision:
+        reads = [m for m in rows if m.vision is True]
+        if wanted and any(m.name == wanted for m in reads):
+            return wanted
+        return next((m.name for m in reads), "")
+    if wanted and any(m.name == wanted and m.chat is not False for m in rows):
+        return wanted
+    return next((m.name for m in rows if m.chat is not False), "")
+
+
+def local_model(base_url: str, wanted: str = "", *, vision: bool = False) -> str:
+    """The local model to use at `base_url`: the installed one `wanted` names,
+    else one that can do the job, else `wanted` (so the error names a model to
+    download). "" when Ollama answers and nothing it has can do the job (nothing
+    it has can read an image). Asked every time, not at import: Ollama may start
+    later."""
+    models = models_at(base_url)
+    if models is None:
+        return wanted.strip() or DEFAULT_LOCAL_MODEL
+    picked = pick_local_model(models, wanted, vision=vision)
+    if picked or vision:
+        return picked
+    return wanted.strip() or DEFAULT_LOCAL_MODEL
 
 
 def pull(url: str, model: str, say: Say) -> bool:

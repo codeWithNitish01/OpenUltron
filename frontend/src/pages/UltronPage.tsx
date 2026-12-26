@@ -34,6 +34,7 @@ import { IN_APP, VisionMode, visionFrame } from '../components/VisionMode';
 import { OrbParams, demoFrame, resolveOrbState, splitStatusFrames, type BrainErrorDetail, type Effort, type OrbEvent, type OrbState } from '../lib/orbStates';
 import { ErrorReportPanel } from '../components/ErrorReportPanel';
 import type { ErrorReportInput } from '../lib/errorReport';
+import { buildBrainStreamBody } from '../lib/brainRequest';
 
 /**
  * Ultron voice mode — a holographic HUD around a reactive core.
@@ -86,7 +87,7 @@ export type Settings = {
   browserVoice: string; // '' = best British voice available
   kokoroVoice: string;
   rate: number;
-  model: 'ultron-free' | 'qwen3.5:2b';
+  model: 'ultron-free' | 'local';
   replyStyle: 'short' | 'detailed';
   callMe: string;
   creator: string; // used only on this PC, never sent to the cloud model
@@ -120,7 +121,9 @@ const DEFAULTS: Settings = {
   orb: 'neural',
 };
 
-const LOCAL_MODEL = 'qwen3.5:2b';
+// The server resolves the 'local' alias against the installed Ollama models
+// (OMNIROUTE_LOCAL_FALLBACK first), so no model id is hardcoded here.
+const LOCAL_OPTION = 'local';
 const ONSET_MS = 120;
 const MAX_UTTERANCE_MS = 20000;
 const IDLE_RECORDER_RESET_MS = 12000;
@@ -156,6 +159,8 @@ function loadSettings(): Settings {
     if (saved.orb !== 'neural' && saved.orb !== 'classic') delete saved.orb;
     // Phone, once: everyone starts with the neural orb, then chooses their own default in Settings.
     if (onPhone() && !saved.look) Object.assign(saved, { look: 'orb', orb: 'neural' });
+    // Older builds saved the hardcoded local model id; the local option is now 'local'.
+    if (saved.model && saved.model !== 'ultron-free') saved.model = LOCAL_OPTION;
     return { ...DEFAULTS, ...saved };
   } catch {
     return DEFAULTS;
@@ -1142,19 +1147,21 @@ export function UltronPage() {
         abortRef.current = null;
         return resume();
       }
-      const body = { model: s.model, messages, temperature: 0.6, max_tokens: s.replyStyle === 'short' ? 300 : 900 };
+      const localOnly = s.model === LOCAL_OPTION;
+      const localModel = LOCAL_OPTION;
+      const body = { model: localOnly ? localModel : s.model, messages, temperature: 0.6, max_tokens: s.replyStyle === 'short' ? 300 : 900 };
       const routes: Array<[string, object, HeadersInit]> = !isSynced()
         ? [] // the phone's own brains answer below
         : onPhone()
-          ? [[`${hub()}/v1/chat/completions`, { ...body, model: LOCAL_MODEL }, authHeaders()]] // /omni is the PC's dev proxy only
-          : s.model === LOCAL_MODEL
+          ? [[`${hub()}/v1/chat/completions`, { ...body, model: localModel }, authHeaders()]] // /omni is the PC's dev proxy only
+          : localOnly
           ? [['/v1/chat/completions', body, authHeaders()]]
           : [
               // reasoning_effort none: Nemotron otherwise "thinks" silently first
               // (~1.7s vs 0.6s to first word); every combo model accepts it.
               ['/omni/v1/chat/completions', { ...body, model: import.meta.env.VITE_ULTRON_CLOUD_MODEL || 'ultron-free', reasoning_effort: 'none' }, {}],
               // ponytail: local fallback only if the cloud fails before the first token.
-              ['/v1/chat/completions', { ...body, model: LOCAL_MODEL }, authHeaders()],
+              ['/v1/chat/completions', { ...body, model: localModel }, authHeaders()],
             ];
 
       const alone = isSynced()
@@ -1195,19 +1202,14 @@ export function UltronPage() {
       // The brain adds live data, Gmail, PC control, memory and reminders,
       // streamed so speech starts on the first sentence. If it fails before
       // answering, we fall back to plain streaming chat below.
-      if (s.model !== LOCAL_MODEL && isSynced()) {
+      if (isSynced()) {
         try {
           const r = await fetch(hub() + '/v1/ultron/reply/stream', {
             method: 'POST',
             headers: authHeaders({ 'Content-Type': 'application/json' }),
-            // events: status frames (effort, tool use) for the orb, mixed into the text
-            body: JSON.stringify({
-              conversation_id: 'voice',
-              spoken, // heard, not typed: answering a pending action needs a voice match
-              messages,
-              events: true,
-              image: image || undefined,
-            }),
+            // events: status frames (effort, tool use) for the orb, mixed into the text;
+            // local_only keeps the brain's tools on this PC's own model.
+            body: JSON.stringify(buildBrainStreamBody({ messages, spoken, image, localOnly })),
             signal: abort.signal,
           });
           if (!r.ok || !r.body) throw new Error(`brain ${r.status}`);
@@ -2443,7 +2445,7 @@ export function UltronPage() {
               <Tip text="Cloud first asks the free cloud router first and falls back to the local Ollama model. Local only never sends your prompt off this PC (slower).">
                 <select value={settings.model} onChange={(e) => update({ model: e.target.value as Settings['model'] })}>
                   <option value="ultron-free">Cloud first (fast, free, auto-fallback)</option>
-                  <option value="qwen3.5:2b">Local only (private, slower)</option>
+                  <option value="local">Local only (private, slower)</option>
                 </select>
               </Tip>
             </label>

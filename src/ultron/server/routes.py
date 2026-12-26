@@ -15,6 +15,7 @@ from fastapi.responses import StreamingResponse
 
 from ultron.core.paths import get_config_dir
 from ultron.core.types import Message, Role, ToolCall
+from ultron.first_run import LocalModel, pick_local_model
 from ultron.server.model_capabilities import is_embed_only_model
 from ultron.server.models import (
     ChatCompletionChunk,
@@ -161,6 +162,16 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
     engine = request.app.state.engine
     agent = getattr(request.app.state, "agent", None)
     model = request_body.model
+    # The UI's "Local only" sends model="local": it names an installed local
+    # model. Any other id is left alone, so a wrong name stays the error it is.
+    if model == "local":
+        local_id = await asyncio.to_thread(_resolve_local_model, engine)
+        if local_id:
+            logging.getLogger("ultron.server").info(
+                "Resolved model %r to local model %r", model, local_id
+            )
+            model = local_id
+            request_body.model = local_id
     use_server_agent = (
         agent is not None
         and not request_body.tools
@@ -425,6 +436,68 @@ def _remember_exchange(
         _response_content(response),
         bus=bus,
         source=source,
+    )
+
+
+def _ollama_engines(engine: Any) -> list[Any]:
+    """The Ollama engines behind *engine*: a MultiEngine's local entries, or the
+    engine itself; never a cloud one."""
+    from ultron.engine.multi import MultiEngine
+    from ultron.security.guardrails import GuardrailsEngine
+    from ultron.telemetry.instrumented_engine import InstrumentedEngine
+
+    current = engine
+    while current is not None:
+        if isinstance(current, InstrumentedEngine):
+            current = current._inner
+            continue
+        if isinstance(current, GuardrailsEngine):
+            current = current._engine
+            continue
+        if isinstance(current, MultiEngine):
+            return [
+                eng
+                for key, eng in current._engines
+                if key != "cloud"
+                and not getattr(eng, "is_cloud", False)
+                and (key == "ollama" or getattr(eng, "engine_id", "") == "ollama")
+            ]
+        break
+    if getattr(current, "engine_id", "") == "ollama":
+        return [current]
+    return []
+
+
+def _installed_ollama_models(engine: Any) -> list[LocalModel]:
+    """The models installed in the local Ollama, with what each can do. Read from
+    Ollama itself, so an embedding model is not offered as a chat model."""
+    from ultron.first_run import models_at  # noqa: PLC0415
+
+    found: list[LocalModel] = []
+    for eng in _ollama_engines(engine):
+        host = getattr(eng, "_host", "")
+        rows = models_at(host) if host else None
+        if rows is None:
+            try:
+                rows = [
+                    LocalModel(name, 0.0, None, not is_embed_only_model(name))
+                    for name in eng.list_models()
+                ]
+            except Exception:
+                continue
+        found.extend(rows)
+    return found
+
+
+def _resolve_local_model(engine: Any) -> str:
+    """The model that answers "Local only": OMNIROUTE_LOCAL_FALLBACK when it is
+    installed, else a local one that can chat (never an embedding model). "" when
+    no local model answers at all."""
+    import os
+
+    return pick_local_model(
+        _installed_ollama_models(engine),
+        os.environ.get("OMNIROUTE_LOCAL_FALLBACK", ""),
     )
 
 

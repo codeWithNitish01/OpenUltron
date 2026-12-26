@@ -12,12 +12,17 @@ import pytest
 
 from ultron.server import ultron_brain as b
 
+LOCAL = "qwen3:4b"
+
 
 @pytest.fixture(autouse=True)
 def _reset_brain_state(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setitem(b._BRAIN, "model", "")
     monkeypatch.setitem(b._BRAIN, "ms", 0)
     monkeypatch.delitem(b._BRAIN, "t", raising=False)
+    # The model is asked of Ollama on use; these tests never start one.
+    monkeypatch.setattr(b, "_local_model", lambda: LOCAL)
+    monkeypatch.setattr(b, "_local_only_tools", lambda own_browser=True: [])
 
 
 def test_omniroute_cooldown_is_reset_between_tests() -> None:
@@ -38,7 +43,7 @@ def _exhaust(gen) -> tuple[list[str], dict[str, Any]]:
             return chunks, stop.value
 
 
-def test_local_payload_disables_thinking_sets_cpu_bounds_and_strips_tools(
+def test_local_payload_disables_thinking_sets_cpu_bounds_and_passes_tools(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.delenv("ULTRON_NUM_CTX", raising=False)
@@ -54,15 +59,22 @@ def test_local_payload_disables_thinking_sets_cpu_bounds_and_strips_tools(
         {"role": "tool", "content": '{"ok": true}'},
         {"role": "user", "content": "hi"},
     ]
-    payload = b._local_payload(messages, stream=True)
+    tools = [{"type": "function", "function": {"name": "status", "parameters": {}}}]
+    payload = b._local_payload(messages, stream=True, tools=tools)
 
-    assert payload["model"] == b.LOCAL_MODEL
+    assert payload["model"] == LOCAL
     assert payload["stream"] is True
     assert payload["think"] is False
     assert payload["options"] == {"num_ctx": 8192, "num_predict": 300}
+    assert payload["tools"] == tools
     assert payload["messages"] == [
         {"role": "system", "content": "Be concise."},
-        {"role": "assistant", "content": "Checking status."},
+        {
+            "role": "assistant",
+            "content": "Checking status.",
+            "tool_calls": [{"function": {"name": "status", "arguments": {}}}],
+        },
+        {"role": "tool", "content": '{"ok": true}', "tool_name": "status"},
         {"role": "user", "content": "hi"},
     ]
 
@@ -102,7 +114,7 @@ def test_local_uses_ollama_api_chat_and_normalizes_message(
     assert seen[0][1]["stream"] is False
     assert seen[0][1]["think"] is False
     assert out == {"role": "assistant", "content": "Fast local reply."}
-    assert b._BRAIN["model"] == b.LOCAL_MODEL
+    assert b._BRAIN["model"] == LOCAL
 
 
 def test_chat_stream_streams_local_tokens_when_omniroute_unreachable(
@@ -149,7 +161,7 @@ def test_chat_stream_streams_local_tokens_when_omniroute_unreachable(
     assert seen[1][1]["think"] is False
     assert chunks == ["Hello ", "world!"]
     assert reply == {"role": "assistant", "content": "Hello world!"}
-    assert b._BRAIN["model"] == b.LOCAL_MODEL
+    assert b._BRAIN["model"] == LOCAL
 
 
 def test_local_stream_updates_brain_when_stream_ends_without_text(
@@ -179,7 +191,7 @@ def test_local_stream_updates_brain_when_stream_ends_without_text(
 
     assert chunks == []
     assert reply == {"role": "assistant", "content": ""}
-    assert b._BRAIN["model"] == b.LOCAL_MODEL
+    assert b._BRAIN["model"] == LOCAL
     assert isinstance(b._BRAIN["ms"], int)
 
 

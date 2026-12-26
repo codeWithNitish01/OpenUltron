@@ -19,6 +19,7 @@ from ultron.engine import (
     discover_models,
     get_engine,
 )
+from ultron.first_run import pick_local_model
 from ultron.intelligence import (
     merge_discovered_models,
     register_builtin_models,
@@ -165,8 +166,8 @@ def _resolve_server_model(
     CLI ``--model`` remains authoritative. For config-driven startup, prefer the
     configured server/default model only when the active engine can actually
     serve it; otherwise use ``intelligence.fallback_model`` or the first
-    reachable model. This prevents MLX-preferred configs from hiding a healthy
-    Ollama fallback behind an empty/incorrect model map.
+    reachable model that can chat. A saved model without a tag (``gemma3``)
+    still finds ``gemma3:latest``, and an embedding model is never chosen.
     """
     if requested_model:
         return requested_model
@@ -184,7 +185,9 @@ def _resolve_server_model(
         if candidate and (not available or candidate in available):
             return candidate
 
-    return available[0] if available else ""
+    if not available:
+        return ""
+    return pick_local_model(available, candidates[0] if candidates else "")
 
 
 def _load_cloud_env() -> None:
