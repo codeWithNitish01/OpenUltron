@@ -38,6 +38,8 @@ def cloud(monkeypatch):
             if request.url.path.endswith("/api/chat"):
                 if isinstance(local, int):
                     return httpx.Response(local)
+                if isinstance(local, Exception):
+                    raise local
                 if local is None:
                     raise httpx.ConnectError("no local model")
                 line = json.dumps({"message": {"content": local}, "done": True})
@@ -136,6 +138,49 @@ def test_a_busy_provider_is_asked_again_when_nothing_else_answers(
     sent = cloud([failure, failure, {"content": "Hello."}], local=local)
     assert _ask() == "Hello." and len(sent) == 3
     assert cloud.slept == [1, 2]
+
+
+def test_a_local_model_that_runs_out_of_time_counts_as_no_answer(cloud):
+    slow = httpx.ReadTimeout("timed out")
+    sent = cloud([503, {"content": "Hi."}], local=slow)  # busy: asked again
+    assert "Hi." in _ask() and len(sent) == 2
+    cloud([429], local=slow)
+    assert "usage limit" in _ask()
+    cloud([httpx.ReadTimeout("timed out")], local=slow)
+    assert "can't reach my AI brain" in _ask()
+
+
+def test_the_local_model_says_it_was_too_slow(monkeypatch):
+    def slow(*a, **kw):
+        raise httpx.ReadTimeout("timed out")
+
+    monkeypatch.setattr(ultron_brain.httpx, "post", slow)
+    monkeypatch.setattr(ultron_brain.httpx, "stream", slow)
+    with pytest.raises(ultron_brain._NoBrain, match="took too long"):
+        ultron_brain._local([])
+    with pytest.raises(ultron_brain._NoBrain, match="took too long"):
+        list(ultron_brain._local_stream([]))
+
+
+def test_a_local_answer_cut_off_halfway_is_not_started_again(monkeypatch):
+    class _Half(httpx.SyncByteStream):
+        def __iter__(self):
+            yield json.dumps({"message": {"content": "Half"}}).encode() + b"\n"
+            raise httpx.ReadTimeout("timed out")
+
+    client = httpx.Client(
+        transport=httpx.MockTransport(lambda r: httpx.Response(200, stream=_Half()))
+    )
+    monkeypatch.setattr(
+        ultron_brain.httpx,
+        "stream",
+        lambda m, u, timeout=None, **kw: client.stream(m, u, **kw),
+    )
+    said = []
+    with pytest.raises(httpx.ReadTimeout):
+        for text in ultron_brain._local_stream([]):
+            said.append(text)
+    assert said == ["Half"]
 
 
 def test_a_working_local_model_answers_without_waiting(cloud):
