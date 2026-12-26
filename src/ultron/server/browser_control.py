@@ -39,13 +39,32 @@ LINUX_BROWSERS = (
     "brave-browser",
     "brave",
 )
+# Playwright's name for a regular Firefox, not its own patched build.
+_FIREFOX = "moz-firefox"
+# Playwright starts Firefox set up for tests. This one visits untrusted pages, so
+# put back Firefox's own warnings and the delay before a prompt can be clicked.
+_FIREFOX_PREFS = {
+    "browser.safebrowsing.blockedURIs.enabled": True,
+    "browser.safebrowsing.downloads.enabled": True,
+    "browser.safebrowsing.malware.enabled": True,
+    "browser.safebrowsing.phishing.enabled": True,
+    "security.fileuri.strict_origin_policy": True,
+    "security.notification_enable_delay": 1000,
+}
 
 
 def _browser_binary() -> dict[str, str]:
-    """Edge if installed, else another browser with its engine. Ultron keeps its own profile."""
+    """Edge if installed, else another browser with its engine, else Firefox on Linux.
+
+    Ultron keeps its own profile.
+    """
     if sys.platform.startswith("linux"):
         exe = next(filter(None, map(shutil.which, LINUX_BROWSERS)), None)
-        return {"executable_path": exe} if exe else {"channel": "msedge"}
+        if exe:
+            return {"executable_path": exe}
+        if exe := shutil.which("firefox") or shutil.which("firefox-esr"):
+            return {"channel": _FIREFOX, "executable_path": exe}
+        return {"channel": "msedge"}
     roots = [
         root
         for key in ("ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA")
@@ -193,20 +212,32 @@ class _Worker:
                     pass
             if not hasattr(self, "_pw"):
                 self._pw = sync_playwright().start()
-            PROFILE_DIR.mkdir(parents=True, exist_ok=True)
-            self._ctx = self._pw.chromium.launch_persistent_context(
-                str(PROFILE_DIR),
-                **_browser_binary(),
-                headless=False,
-                no_viewport=True,
-                # Keep Edge's sandbox ON (Playwright disables it by default):
-                # this browser visits untrusted pages.
-                chromium_sandbox=True,
-                # No "Restore pages" bubble after an unclean exit: it's a separate
-                # window that can steal keys meant for the page.
-                args=["--start-maximized", "--hide-crash-restore-bubble"]
-                + (["--auto-open-devtools-for-tabs"] if devtools else []),
-            )
+            browser = _browser_binary()
+            if browser.get("channel") == _FIREFOX:
+                self._ctx = self._pw.firefox.launch_persistent_context(
+                    # Not Edge's folder: the two can't read each other's profile.
+                    str(PROFILE_DIR.with_name("ultron-firefox-profile")),
+                    **browser,
+                    headless=False,
+                    no_viewport=True,
+                    firefox_user_prefs=_FIREFOX_PREFS,
+                    args=["--devtools"] if devtools else [],
+                )
+            else:
+                PROFILE_DIR.mkdir(parents=True, exist_ok=True)
+                self._ctx = self._pw.chromium.launch_persistent_context(
+                    str(PROFILE_DIR),
+                    **browser,
+                    headless=False,
+                    no_viewport=True,
+                    # Keep Edge's sandbox ON (Playwright disables it by default):
+                    # this browser visits untrusted pages.
+                    chromium_sandbox=True,
+                    # No "Restore pages" bubble after an unclean exit: it's a separate
+                    # window that can steal keys meant for the page.
+                    args=["--start-maximized", "--hide-crash-restore-bubble"]
+                    + (["--auto-open-devtools-for-tabs"] if devtools else []),
+                )
             self._devtools = devtools
             # One clean tab: drop tabs restored from the last session so Ultron
             # never acts on a tab the user can't see.
@@ -362,6 +393,8 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
 
         def read(w: _Worker) -> dict[str, Any]:
             page = w._page()
+            # A tab a click just opened may still be loading.
+            page.wait_for_load_state("domcontentloaded", timeout=15000)
             text = (
                 page.inner_text("body", timeout=10000)
                 if page.url != "about:blank"
