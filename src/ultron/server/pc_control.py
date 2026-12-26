@@ -1,4 +1,4 @@
-"""Ultron PC control (Windows): open/close apps, system status, temp cleanup,
+"""Ultron PC control (Windows and macOS): open/close apps, system status, temp cleanup,
 startup apps.
 
 Safety model (OWASP LLM06 "excessive agency"): read-only and low-risk actions
@@ -176,6 +176,14 @@ _PROTECTED = {
     "llama-server",
     "ultron",
     "msmpeng",
+    # macOS
+    "finder",
+    "dock",
+    "loginwindow",
+    "windowserver",
+    "systemuiserver",
+    "control center",
+    "openjarvis-desktop",
 }
 
 _ALIASES = {
@@ -229,6 +237,18 @@ def _app_dirs() -> list[Path]:
         Path("/Applications/Utilities"),
         Path.home() / "Applications",
     ]
+
+
+_FINDER = Path("/System/Library/CoreServices/Finder.app")
+
+
+def _mac_name(key: str) -> str:
+    """The Mac app for a Windows name ("file explorer" -> "finder")."""
+    try:
+        from ultron.server.desktop_mac import APP_NAMES
+    except ImportError:
+        return key
+    return APP_NAMES.get(key, key)
 
 
 def _desktop_dirs() -> list[Path]:
@@ -322,6 +342,8 @@ def _start_menu_shortcuts() -> dict[str, Path]:
         for root in _app_dirs():
             for app in root.glob("*.app"):
                 found.setdefault(app.stem.lower(), app)
+        if _FINDER.exists():  # kept apart from the other apps
+            found.setdefault("finder", _FINDER)
         return found
     if _LINUX:
         return _linux_apps()
@@ -336,6 +358,50 @@ def _start_menu_shortcuts() -> dict[str, Path]:
             for lnk in root.rglob("*.lnk"):
                 found.setdefault(lnk.stem.lower(), lnk)
     return found
+
+
+def _mac_apps(name: str) -> list[Any]:
+    """Running Mac apps called *name* (NSRunningApplication), never a system process."""
+    try:
+        from AppKit import NSRunningApplication
+
+        from ultron.server.desktop_mac import APP_NAMES
+    except ImportError:
+        return []
+    want = name.lower().strip().removesuffix(".app")
+    want = APP_NAMES.get(want, want)
+    found = []
+    for pid in psutil.pids():
+        app = NSRunningApplication.runningApplicationWithProcessIdentifier_(pid)
+        if app is None or app.activationPolicy() != 0:  # 0: an app with a Dock icon
+            continue
+        title = str(app.localizedName() or "").lower()
+        if title in _PROTECTED or pid == os.getpid():
+            continue
+        if title == want or (
+            len(want) >= 4 and re.search(rf"\b{re.escape(want)}\b", title)
+        ):
+            found.append(app)
+    exact = [a for a in found if str(a.localizedName()).lower() == want]
+    return exact or found
+
+
+def _close_mac_apps(name: str) -> str:
+    """Quit like Cmd+Q does: an app with unsaved work asks the user first."""
+    apps = _mac_apps(name)
+    for app in apps:
+        app.terminate()
+    end = time.monotonic() + 5
+    while time.monotonic() < end and any(
+        psutil.pid_exists(a.processIdentifier()) for a in apps
+    ):
+        time.sleep(0.2)
+    alive = [a for a in apps if psutil.pid_exists(a.processIdentifier())]
+    if alive:
+        return (
+            f"Asked {name} to close; it is still open, maybe with a question for you."
+        )
+    return f"Closed {name}."
 
 
 def _match_processes(name: str) -> list[psutil.Process]:
@@ -418,7 +484,35 @@ _RUN_KEYS = [
 _APPROVED = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"
 
 
+def _launch_agents() -> list[dict[str, Any]]:
+    """What starts at login on a Mac from LaunchAgents, the user's own and everyone's.
+    ponytail: apps added under Login Items are kept by macOS and can't be listed
+    without asking for more permissions."""
+    import plistlib
+
+    said = subprocess.run(
+        ["/bin/launchctl", "print-disabled", f"gui/{os.getuid()}"],
+        capture_output=True,
+        text=True,
+    ).stdout
+    off = set(re.findall(r'"([^"]+)" => (?:disabled|true)', said))
+    out = []
+    for scope, folder in (
+        ("user", Path.home() / "Library/LaunchAgents"),
+        ("everyone", Path("/Library/LaunchAgents")),
+    ):
+        for path in sorted(folder.glob("*.plist")):
+            try:
+                label = plistlib.loads(path.read_bytes()).get("Label") or path.stem
+            except (OSError, ValueError, plistlib.InvalidFileException):
+                continue
+            out.append({"name": label, "enabled": label not in off, "scope": scope})
+    return out
+
+
 def _startup_entries() -> list[dict[str, Any]]:
+    if _MAC:
+        return _launch_agents()
     import winreg
 
     out = []
@@ -475,6 +569,8 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
             open_path(_ALIASES[key])  # a fixed allow-list target
             return f"Opened {target}."
         lnks = _start_menu_shortcuts()
+        if _MAC and key not in lnks:
+            key = _mac_name(key)
         hit = _linux_app(key, lnks) if _LINUX else lnks.get(key)
         if hit is None and not _LINUX:
             partial = [p for n, p in lnks.items() if key in n]
@@ -534,7 +630,8 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
         }
 
     if name == "system_status":
-        disk = shutil.disk_usage("C:\\")
+        disk = shutil.disk_usage(Path.home() if _MAC else "C:\\")
+        drive = "disk" if _MAC else "disk_c"
         mem = psutil.virtual_memory()
         # ponytail: rank by memory only; timing CPU per process took ~10 s on
         # this laptop. Overall CPU % is still reported.
@@ -550,13 +647,23 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
             "cpu_pct": psutil.cpu_percent(0.3),
             "ram_used_pct": mem.percent,
             "ram_free_gb": round(mem.available / 2**30, 1),
-            "disk_c_free_gb": round(disk.free / 2**30, 1),
-            "disk_c_used_pct": round(disk.used / disk.total * 100),
+            f"{drive}_free_gb": round(disk.free / 2**30, 1),
+            f"{drive}_used_pct": round(disk.used / disk.total * 100),
             "top_apps_by_memory": [{"app": n, "ram_mb": round(m)} for n, m in top],
         }
 
     if name == "close_app":
         target = str(args.get("name", "")).strip()
+        if _MAC:
+            apps = _mac_apps(target)
+            if not apps:
+                return f"{target} isn't running (or it's part of macOS, which I won't close)."
+            shown = str(apps[0].localizedName())
+            return {
+                "confirm": f"I'm about to quit {shown}. Say yes to close it, or cancel.",
+                "action": "close_app",
+                "args": {"name": shown},
+            }
         procs = _match_processes(target)
         if not procs:
             return f"{target} isn't running (or it's a protected system app I won't close)."
@@ -595,11 +702,13 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
         )
         if hit is None:
             return f"No startup app matches {target}."
+        if hit["scope"] == "everyone":
+            return f"{hit['name']} is set for all users; change it in System Settings > General > Login Items."
         if hit["scope"] == "HKLM":
             return f"{hit['name']} is set for all users; changing it needs administrator rights, so use Task Manager > Startup apps."
         verb = "enable" if enable else "disable"
         return {
-            "confirm": f"I'm about to {verb} {hit['name']} starting with Windows. Say yes to confirm, or cancel.",
+            "confirm": f"I'm about to {verb} {hit['name']} starting {'at login' if _MAC else 'with Windows'}. Say yes to confirm, or cancel.",
             "action": "set_startup",
             "args": {"name": hit["name"], "enabled": enable},
         }
@@ -612,6 +721,9 @@ def execute(action: str, args: dict[str, Any]) -> str:
     if action == "open_url":
         webbrowser.open(args["url"])
         return f"Opened {urlparse(args['url']).hostname}."
+
+    if action == "close_app" and _MAC:
+        return _close_mac_apps(args["name"])
 
     if action == "close_app":
         procs = _match_processes(args["name"])
@@ -639,6 +751,17 @@ def execute(action: str, args: dict[str, Any]) -> str:
                 except OSError:
                     pass  # in use or protected: skip
         return f"Done. Deleted {deleted} temp files and freed about {freed / 2**20:.0f} MB. Files in use were skipped."
+
+    if action == "set_startup" and _MAC:
+        r = subprocess.run(
+            ["/bin/launchctl", "enable" if args["enabled"] else "disable"]
+            + [f"gui/{os.getuid()}/{args['name']}"],
+            capture_output=True,
+            text=True,
+        )
+        if r.returncode:
+            return f"macOS didn't let me change {args['name']}."
+        return f"{args['name']} will {'now' if args['enabled'] else 'no longer'} start at login."
 
     if action == "set_startup":
         import winreg

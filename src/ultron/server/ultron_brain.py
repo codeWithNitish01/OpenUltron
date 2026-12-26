@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import email
 import imaplib
+import importlib.util
 import json
 import logging
 import os
@@ -665,10 +666,14 @@ def _env_disabled(name: str) -> bool:
     return os.environ.get(name, "").strip().lower() in ("1", "true", "yes", "on")
 
 
-def desktop_control_enabled() -> bool:  # Windows only (UI Automation)
-    return sys.platform == "win32" and not _env_disabled(
-        "ULTRON_DISABLE_DESKTOP_CONTROL"
-    )
+def desktop_control_enabled() -> bool:  # UI Automation, or a Mac's Accessibility
+    if _env_disabled("ULTRON_DISABLE_DESKTOP_CONTROL"):
+        return False
+    if sys.platform == "darwin":  # both come with the "browser" extra
+        return all(
+            importlib.util.find_spec(m) for m in ("ApplicationServices", "Quartz")
+        )
+    return sys.platform == "win32"
 
 
 def _bugbounty_enabled() -> bool:
@@ -1553,11 +1558,24 @@ def _forget_voice() -> str:
 
 def _pilot(on: bool) -> str:
     if on and not desktop_control_enabled():
-        return "Pilot mode needs desktop control, which is off or not on Windows here."
+        return (
+            "Pilot mode needs desktop control, which is off or not installed here. It "
+            "works on Windows and macOS."
+        )
+    if on and sys.platform == "darwin":
+        from ultron.server import desktop_mac
+
+        if why := desktop_mac.blocked():
+            return why
     from ultron.server import pilot_mode
 
     return pilot_mode.set_on(on)
 
+
+# A browser's Back and Forward
+_BACK, _FORWARD = (
+    ("cmd+[", "cmd+]") if sys.platform == "darwin" else ("alt+left", "alt+right")
+)
 
 _INSTANT: list[tuple[re.Pattern[str], Any]] = [
     (
@@ -1760,9 +1778,9 @@ _INSTANT: list[tuple[re.Pattern[str], Any]] = [
         lambda m: (
             "desktop_keys",
             {
-                "keys": "alt+left"
+                "keys": _BACK
                 if (m.group(1) or m.group(3)).lower() in ("back", "previous")
-                else "alt+right",
+                else _FORWARD,
                 "app": "Edge",
             },
         ),
@@ -1929,10 +1947,10 @@ _QUESTION = re.compile(
 )
 # "open chrome" launches the browser; it's not about the page inside it.
 _LAUNCH_BROWSER = re.compile(
-    r"(open|launch|start)( up)? (microsoft )?(edge|chrome)( browser)?", re.I
+    r"(open|launch|start)( up)? (microsoft )?(edge|chrome|safari)( browser)?", re.I
 )
 _OWN_PAGE = re.compile(
-    r"\b(edge|chrome)\b|\bmy (web ?)?browser\b|"
+    r"\b(edge|chrome|safari)\b|\bmy (web ?)?browser\b|"
     r"\b(this|that|the|current|open|same)\s+(\w+\s+)?page\b|\balready open\b",
     re.I,
 )
@@ -3510,8 +3528,8 @@ if __name__ == "__main__":  # quick self-check of the confirmation rules
         "page up": 'desktop_keys {"app": "Edge", "keys": "pageup"}',
         "Switch to the previous tab.": 'desktop_keys {"app": "Edge", "keys": "ctrl+shift+tab"}',
         "next tab": 'desktop_keys {"app": "Edge", "keys": "ctrl+tab"}',
-        "Go back": 'desktop_keys {"app": "Edge", "keys": "alt+left"}',
-        "next page": 'desktop_keys {"app": "Edge", "keys": "alt+right"}',
+        "Go back": f'desktop_keys {{"app": "Edge", "keys": "{_BACK}"}}',
+        "next page": f'desktop_keys {{"app": "Edge", "keys": "{_FORWARD}"}}',
         "brightness 70": 'set_brightness {"level": 70}',
         "lock my PC": "lock_pc {}",
         "open notepad": 'open_app {"name": "notepad"}',

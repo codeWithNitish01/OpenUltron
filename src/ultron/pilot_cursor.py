@@ -1,5 +1,6 @@
 """Pilot's floating AI cursor on screen (Windows): a small click-through, always-on-top
 layered window that follows desktop_control.CURSOR and draws it with cursor_render.
+On a Mac, pilot_cursor_mac draws it instead.
 
 It runs in the server process, where the clicks happen, in its own thread, so it reads
 the cursor state directly. Per-pixel alpha through UpdateLayeredWindow, so the glow and
@@ -13,6 +14,7 @@ import collections
 import ctypes
 import ctypes.wintypes as w
 import logging
+import sys
 import threading
 import time
 
@@ -76,6 +78,11 @@ def _visible() -> bool:
 
 def _run() -> None:
     try:
+        if sys.platform == "darwin":
+            from ultron.pilot_cursor_mac import feed
+
+            feed(_visible)
+            return
         _loop()
     except Exception:  # never take the server down for a drawing problem
         logger.warning("Pilot cursor stopped", exc_info=True)

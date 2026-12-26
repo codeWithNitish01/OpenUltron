@@ -29,10 +29,12 @@ _FONTS = {
     "mono": [
         "C:/Windows/Fonts/CascadiaMono.ttf",
         "C:/Windows/Fonts/consola.ttf",
+        "/System/Library/Fonts/Menlo.ttc",
         "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
     ],
     "bold": [
         "C:/Windows/Fonts/consolab.ttf",
+        "/System/Library/Fonts/Menlo.ttc",
         "C:/Windows/Fonts/CascadiaMono.ttf",
         "/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf",
     ],

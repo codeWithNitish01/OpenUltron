@@ -58,6 +58,17 @@ def _browser_binary() -> dict[str, str]:
 
     Ultron keeps its own profile.
     """
+    if sys.platform == "darwin":
+        for app, name in (
+            ("Microsoft Edge", "msedge"),
+            ("Google Chrome", "chrome"),
+            ("Brave Browser", ""),
+        ):
+            for folder in (Path("/Applications"), Path.home() / "Applications"):
+                exe = folder / f"{app}.app" / "Contents" / "MacOS" / app
+                if exe.exists():
+                    return {"channel": name} if name else {"executable_path": str(exe)}
+        return {}  # Playwright's own Chromium: `playwright install chromium`
     if sys.platform.startswith("linux"):
         exe = next(filter(None, map(shutil.which, LINUX_BROWSERS)), None)
         if exe:
@@ -527,7 +538,7 @@ def execute(action: str, args: dict[str, Any]) -> str:
         _last_f12 = time.monotonic()
         from ultron.server.ultron_brain import desktop_control_enabled
 
-        if desktop_control_enabled():
+        if desktop_control_enabled() and sys.platform != "darwin":
             # Real F12: bring the Ultron Edge to the front and press F12 at the OS
             # level (instant, keeps the page and its state).
             from ultron.server import desktop_control
@@ -538,8 +549,8 @@ def execute(action: str, args: dict[str, Any]) -> str:
                 desktop_control.press("f12")
                 _confirm_f12_prompt()
                 return "Pressed F12: developer tools toggled in the Ultron browser."
-        # Desktop control off (ULTRON_DISABLE_DESKTOP_CONTROL), or Windows refused
-        # focus: relaunch with DevTools on through Playwright, open tabs restored.
+        # Desktop control off (ULTRON_DISABLE_DESKTOP_CONTROL), a Mac (no F12 there), or
+        # Windows refused focus: relaunch with DevTools on through Playwright, open tabs restored.
         # No OS-level input on this path (issue #30).
 
         def dev(w: _Worker) -> str:
