@@ -9,6 +9,7 @@ from types import SimpleNamespace as NS
 
 import pytest
 
+from tests.clock_fakes import own_clock
 from ultron.server import screen_text
 
 pytestmark = pytest.mark.skipif(sys.platform != "win32", reason="Windows only")
@@ -186,7 +187,7 @@ def test_the_real_wheel_and_drag_let_go_of_the_button(monkeypatch):
             mouse_event=lambda *a: events.append(a),
         ),
     )
-    monkeypatch.setattr(d.time, "sleep", lambda s: None)
+    own_clock(monkeypatch, d, sleep=lambda s: None)
     d.scroll(1, 2, "down", 2)
     assert events.count((0x0800, 0, 0, -120, 0)) == 2
     events.clear()
@@ -209,7 +210,7 @@ def test_picture_covers_other_monitors_and_needs_the_window_in_front(monkeypatch
     monkeypatch.setattr(
         ImageGrab, "grab", lambda **k: asked.update(k) or NS(convert=lambda m: "img")
     )
-    monkeypatch.setattr(d.time, "sleep", lambda s: None)
+    own_clock(monkeypatch, d, sleep=lambda s: None)
     virtual = {76: -1920, 77: 0, 78: 4480, 79: 1440}
     monkeypatch.setattr(d, "_user32", NS(GetSystemMetrics=virtual.get))
     monkeypatch.setattr(d, "focus", lambda h: True)
