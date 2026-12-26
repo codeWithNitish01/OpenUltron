@@ -397,6 +397,16 @@ jobs:
         if: matrix.platform == 'windows-latest'
         uses: mozilla-actions/sccache-action@v0.0.11
 
+      # sccache-action only installs the binary and puts it on PATH. Cargo
+      # needs RUSTC_WRAPPER, and sccache needs SCCACHE_GHA_ENABLED to use the
+      # GitHub Actions cache backend (see the action README).
+      - name: Enable sccache for Rust (Windows)
+        if: matrix.platform == 'windows-latest'
+        shell: bash
+        run: |
+          echo "SCCACHE_GHA_ENABLED=true" >> "$GITHUB_ENV"
+          echo "RUSTC_WRAPPER=sccache" >> "$GITHUB_ENV"
+
       - name: Setup Node.js
         uses: actions/setup-node@v7
         with:
