@@ -11,6 +11,7 @@ browser to leak data to an attacker's URL.
 
 from __future__ import annotations
 
+import ctypes
 import os
 import re
 import shutil
@@ -142,6 +143,46 @@ TOOLS = [
                 },
                 "required": ["name", "enabled"],
             },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "outdated_winget_packages",
+            "description": "List installed winget packages that have an update available (read-only; runs winget upgrade --include-unknown, installs nothing).",
+            "parameters": {"type": "object", "properties": {}, "required": []},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "outdated_store_apps",
+            "description": "List Microsoft Store apps with updates available via winget --source msstore (read-only). Reports plainly if Store sign-in is required; never prompts or installs.",
+            "parameters": {"type": "object", "properties": {}, "required": []},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "pending_windows_updates",
+            "description": "List pending Windows updates via the Microsoft.Update.Session COM search (read-only; installs nothing).",
+            "parameters": {"type": "object", "properties": {}, "required": []},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "driver_problem_report",
+            "description": "Report devices with driver problems via pnputil /enum-devices /problem (read-only; drivers are never installed or updated from here).",
+            "parameters": {"type": "object", "properties": {}, "required": []},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "pc_maintenance_summary",
+            "description": "Run all read-only PC maintenance checks (winget packages, Store apps, Windows updates, problem devices) and return a short report.",
+            "parameters": {"type": "object", "properties": {}, "required": []},
         },
     },
 ]
@@ -403,6 +444,543 @@ def _startup_entries() -> list[dict[str, Any]]:
     return out
 
 
+# -- PC maintenance (read-only: every action is a query, never an install) ------
+
+# No console window for the hidden helper processes we spawn.
+_CREATE_NO_WINDOW = 0x08000000
+
+
+def _query(argv: list[str], timeout: float = 180) -> dict[str, Any]:
+    """Run one fixed, read-only command and return its text. Never raises.
+
+    argv is always a literal list built below -- no user text and no shell --
+    so a maintenance check can only ever query, never install anything.
+    """
+    out: dict[str, Any] = {"ok": False, "output": "", "returncode": None, "error": ""}
+    if shutil.which(argv[0]) is None:
+        out["error"] = f"{argv[0]} is not installed or not on PATH."
+        return out
+    try:
+        proc = subprocess.run(
+            argv,
+            capture_output=True,
+            text=True,
+            # winget prints box-drawing and spinner glyphs; never crash on them.
+            encoding="utf-8",
+            errors="replace",
+            timeout=timeout,
+            check=False,
+            creationflags=_CREATE_NO_WINDOW if sys.platform == "win32" else 0,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        out["error"] = f"{argv[0]} could not be run: {exc}"
+        return out
+    out["ok"] = True
+    out["returncode"] = proc.returncode
+    out["output"] = (proc.stdout or "") + (proc.stderr or "")
+    return out
+
+
+_WINGET_NOISE = (
+    "upgrades available",
+    "upgrade available",
+    "no installed package found",
+    "no applicable upgrade",
+    "no packages found",
+    "no package found",
+)
+_WINGET_COLUMNS = ("name", "id", "version", "available", "source")
+
+
+def _parse_winget_upgrade(output: str) -> list[dict[str, str]]:
+    """Rows of a winget upgrade table (Name/Id/Version/Available/Source).
+
+    winget pads columns with spaces and package names contain spaces, so the
+    column offsets are taken from the header line instead of splitting on
+    whitespace.
+    """
+    rows: list[dict[str, str]] = []
+    columns: dict[str, int] | None = None
+    for line in output.splitlines():
+        if not line.strip():
+            continue
+        if columns is None:
+            if all(
+                re.search(rf"\b{word}\b", line, re.I)
+                for word in ("Name", "Id", "Available")
+            ):
+                columns = {}
+                for match in re.finditer(r"\S+", line):
+                    key = match.group(0).lower()
+                    if key in _WINGET_COLUMNS:
+                        columns[key] = match.start()
+            continue
+        if set(line.strip()) <= {"-"}:
+            continue
+        if any(hint in line.lower() for hint in _WINGET_NOISE):
+            continue
+
+        def column(key: str) -> str:
+            start = columns.get(key)
+            if start is None:
+                return ""
+            later = [pos for pos in columns.values() if pos > start]
+            return line[start : min(later) if later else None].strip()
+
+        package_id = column("id")
+        available = column("available")
+        if (
+            not column("name")
+            or not package_id
+            or not available
+            or available.lower() == "unknown"
+            or not re.search(r"\d", available)
+        ):
+            continue  # footer, message or a row without a real update
+        rows.append(
+            {
+                "name": column("name") or package_id,
+                "id": package_id,
+                "version": column("version"),
+                "available": available,
+                "source": column("source"),
+            }
+        )
+    return rows
+
+
+_SIGNIN_HINTS = (
+    "sign in",
+    "sign-in",
+    "microsoft account",
+    "msa account",
+    "you must be logged in",
+)
+
+
+def _parse_store_upgrade(output: str) -> dict[str, Any]:
+    """Outdated Store apps from `winget upgrade --source msstore` output."""
+    lower = output.lower()
+    if any(hint in lower for hint in _SIGNIN_HINTS):
+        return {"needs_signin": True, "packages": []}
+    return {"needs_signin": False, "packages": _parse_winget_upgrade(output)}
+
+
+def _parse_pnputil_problem(output: str) -> list[dict[str, str]]:
+    """Problem devices from `pnputil /enum-devices /problem` output."""
+    devices: list[dict[str, str]] = []
+    block: list[str] = []
+    for line in [*output.splitlines(), ""]:
+        if line.strip():
+            block.append(line)
+            continue
+        fields: dict[str, str] = {}
+        for entry in block:
+            key, _, value = entry.partition(":")
+            fields[key.strip().lower()] = value.strip()
+        if fields.get("instance id") and fields.get("problem code"):
+            code = fields["problem code"]
+            match = re.search(r"CM_PROB_[A-Z0-9_]+", code)
+            devices.append(
+                {
+                    "description": fields.get("device description", ""),
+                    "instance_id": fields["instance id"],
+                    "problem_code": code.split()[0] if code else "unknown",
+                    "problem": match.group(0) if match else "",
+                    "status": fields.get("status", ""),
+                }
+            )
+        block = []
+    return devices
+
+
+# -- the checks (each one only ever queries) ------------------------------------
+
+
+def _winget_outdated() -> dict[str, Any]:
+    """Installed winget packages that have an update available."""
+    result = _query(["winget", "upgrade", "--include-unknown"])
+    if not result["ok"]:
+        return {"ok": False, "error": result["error"], "packages": [], "note": ""}
+    packages = _parse_winget_upgrade(result["output"])
+    note = ""
+    if not packages and "agreement" in result["output"].lower():
+        note = "winget is waiting for source agreements: run winget once in a terminal to accept them."
+    return {"ok": True, "error": "", "packages": packages, "note": note}
+
+
+def _store_outdated() -> dict[str, Any]:
+    """Microsoft Store apps with updates available."""
+    result = _query(["winget", "upgrade", "--source", "msstore"])
+    if not result["ok"]:
+        return {
+            "ok": False,
+            "error": result["error"],
+            "needs_signin": False,
+            "packages": [],
+            "note": "",
+        }
+    parsed = _parse_store_upgrade(result["output"])
+    note = ""
+    if not parsed["needs_signin"] and not parsed["packages"]:
+        lower = result["output"].lower()
+        if "agreement" in lower:
+            note = "winget is waiting for source agreements: run winget once in a terminal to accept them."
+    return {
+        "ok": True,
+        "error": "",
+        "needs_signin": parsed["needs_signin"],
+        "packages": parsed["packages"],
+        "note": note,
+    }
+
+
+def _problem_devices() -> dict[str, Any]:
+    """Devices whose driver reports a problem. Report-only: nothing is installed."""
+    result = _query(["pnputil", "/enum-devices", "/problem"])
+    if not result["ok"]:
+        return {"ok": False, "error": result["error"], "devices": []}
+    return {
+        "ok": True,
+        "error": "",
+        "devices": _parse_pnputil_problem(result["output"]),
+    }
+
+
+def _pending_windows_updates() -> dict[str, Any]:
+    """Pending Windows updates, from the local Windows Update database."""
+    if sys.platform != "win32":
+        return {
+            "ok": False,
+            "error": "the Windows Update search only runs on Windows.",
+            "count": 0,
+            "updates": [],
+        }
+    try:
+        updates = _com_pending_updates()
+    except OSError as exc:
+        return {"ok": False, "error": str(exc), "count": 0, "updates": []}
+    return {"ok": True, "error": "", "count": len(updates), "updates": updates[:10]}
+
+
+# Minimal late-bound COM (IDispatch) bridge for the Windows Update search.
+# comtypes is not a dependency of this project, so this uses ctypes only.
+_VT_I4, _VT_BSTR, _VT_DISPATCH, _VT_BOOL = 3, 8, 9, 11
+_DISPATCH_METHOD, _DISPATCH_PROPERTYGET, _DISPATCH_PROPERTYPUT = 1, 2, 4
+_DISPID_PROPERTYPUT = -3
+_COINIT_APARTMENTTHREADED = 0x2
+_CLSCTX_LOCAL_SERVER = 0x4
+_IID_IDISPATCH = "00020400-0000-0000-C000-000000000046"
+# A COM call is stdcall on Windows and plain cdecl elsewhere, where this module
+# still imports (the checks themselves only run on Windows).
+_WINFUNCTYPE = getattr(ctypes, "WINFUNCTYPE", ctypes.CFUNCTYPE)
+
+
+class _GUID(ctypes.Structure):
+    """A COM GUID, in the shape Windows reads it from memory."""
+
+    _fields_ = [
+        ("Data1", ctypes.c_uint32),
+        ("Data2", ctypes.c_uint16),
+        ("Data3", ctypes.c_uint16),
+        ("Data4", ctypes.c_ubyte * 8),
+    ]
+
+    @classmethod
+    def parse(cls, text: str) -> _GUID:
+        one, two, three, four, five = text.strip("{}").split("-")
+        tail = bytes.fromhex(four + five)
+        return cls(
+            int(one, 16), int(two, 16), int(three, 16), (ctypes.c_ubyte * 8)(*tail)
+        )
+
+
+class _VARIANTVALUE(ctypes.Union):
+    _fields_ = [
+        ("lVal", ctypes.c_long),
+        ("boolVal", ctypes.c_short),
+        ("bstrVal", ctypes.c_void_p),
+        ("pdispVal", ctypes.c_void_p),
+        ("llVal", ctypes.c_longlong),
+    ]
+
+
+class _VARIANT(ctypes.Structure):
+    """Just enough of a VARIANT for IDispatch: BSTR, int, bool and object results."""
+
+    _fields_ = [
+        ("vt", ctypes.c_ushort),
+        ("wReserved1", ctypes.c_ushort),
+        ("wReserved2", ctypes.c_ushort),
+        ("wReserved3", ctypes.c_ushort),
+        ("value", _VARIANTVALUE),
+    ]
+
+
+class _DISPPARAMS(ctypes.Structure):
+    _fields_ = [
+        ("rgvarg", ctypes.POINTER(_VARIANT)),
+        ("rgdispidNamedArgs", ctypes.POINTER(ctypes.c_long)),
+        ("cArgs", ctypes.c_uint),
+        ("cNamedArgs", ctypes.c_uint),
+    ]
+
+
+class _EXCEPINFO(ctypes.Structure):
+    _fields_ = [
+        ("wCode", ctypes.c_ushort),
+        ("wReserved", ctypes.c_ushort),
+        ("bstrSource", ctypes.c_void_p),
+        ("bstrDescription", ctypes.c_void_p),
+        ("bstrHelpFile", ctypes.c_void_p),
+        ("dwHelpContext", ctypes.c_uint32),
+        ("pvReserved", ctypes.c_void_p),
+        ("pfnDeferredFillIn", ctypes.c_void_p),
+        ("scode", ctypes.c_long),
+    ]
+
+
+_IID_NULL = _GUID()
+
+
+def _refused(hr: int, what: str) -> OSError:
+    return OSError(f"{what} failed: Windows said 0x{int(hr) & 0xFFFFFFFF:08X}")
+
+
+def _ole32():
+    dll = ctypes.WinDLL("ole32", use_last_error=True)
+    dll.CoInitializeEx.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
+    dll.CoInitializeEx.restype = ctypes.c_long
+    dll.CoUninitialize.argtypes = []
+    dll.CoUninitialize.restype = None
+    dll.CLSIDFromProgID.argtypes = [ctypes.c_wchar_p, ctypes.POINTER(_GUID)]
+    dll.CLSIDFromProgID.restype = ctypes.c_long
+    dll.CoCreateInstance.argtypes = [
+        ctypes.POINTER(_GUID),
+        ctypes.c_void_p,
+        ctypes.c_uint32,
+        ctypes.POINTER(_GUID),
+        ctypes.POINTER(ctypes.c_void_p),
+    ]
+    dll.CoCreateInstance.restype = ctypes.c_long
+    return dll
+
+
+def _oleaut32():
+    dll = ctypes.WinDLL("oleaut32")
+    dll.SysAllocString.argtypes = [ctypes.c_wchar_p]
+    dll.SysAllocString.restype = ctypes.c_void_p
+    dll.VariantClear.argtypes = [ctypes.POINTER(_VARIANT)]
+    dll.VariantClear.restype = ctypes.c_long
+    return dll
+
+
+def _slot(ptr: int, index: int, restype, *argtypes):
+    """The callable at `index` of the COM interface `ptr`'s vtable."""
+    table = ctypes.cast(ptr, ctypes.POINTER(ctypes.POINTER(ctypes.c_void_p)))[0]
+    if not table:
+        raise OSError("Windows returned no COM interface")
+    return _WINFUNCTYPE(restype, ctypes.c_void_p, *argtypes)(table[index])
+
+
+def _release(ptr: int) -> None:
+    if ptr:
+        _slot(ptr, 2, ctypes.c_ulong)(ptr)
+
+
+def _variant(value: Any) -> _VARIANT:
+    variant = _VARIANT()
+    if isinstance(value, bool):
+        variant.vt = _VT_BOOL
+        variant.value.boolVal = -1 if value else 0
+    elif isinstance(value, int):
+        variant.vt = _VT_I4
+        variant.value.lVal = value
+    else:
+        variant.vt = _VT_BSTR
+        variant.value.bstrVal = _oleaut32().SysAllocString(str(value))
+    return variant
+
+
+def _dispid(ptr: int, name: str) -> int:
+    dispid = ctypes.c_long()
+    names = (ctypes.c_wchar_p * 1)(name)
+    call = _slot(
+        ptr,
+        5,
+        ctypes.c_long,
+        ctypes.POINTER(_GUID),
+        ctypes.POINTER(ctypes.c_wchar_p),
+        ctypes.c_uint,
+        ctypes.c_uint,
+        ctypes.POINTER(ctypes.c_long),
+    )
+    hr = call(ptr, ctypes.byref(_IID_NULL), names, 1, 0, ctypes.byref(dispid))
+    if hr < 0:
+        raise _refused(hr, f"COM lookup of {name}")
+    return dispid.value
+
+
+def _invoke(ptr: int, name: str, *args: Any, flags: int = _DISPATCH_METHOD) -> _VARIANT:
+    """Call `name` on an IDispatch with string/int arguments; return the VARIANT."""
+    dispid = _dispid(ptr, name)
+    values = [_variant(arg) for arg in reversed(args)]
+    array = (_VARIANT * max(1, len(values)))(*values)
+    named = (ctypes.c_long * 1)(_DISPID_PROPERTYPUT)
+    params = _DISPPARAMS(
+        array if values else None,
+        named if flags & _DISPATCH_PROPERTYPUT else None,
+        len(values),
+        1 if flags & _DISPATCH_PROPERTYPUT else 0,
+    )
+    result = _VARIANT()
+    exception = _EXCEPINFO()
+    argument_error = ctypes.c_uint()
+    call = _slot(
+        ptr,
+        6,
+        ctypes.c_long,
+        ctypes.c_long,
+        ctypes.POINTER(_GUID),
+        ctypes.c_uint,
+        ctypes.c_ushort,
+        ctypes.POINTER(_DISPPARAMS),
+        ctypes.POINTER(_VARIANT),
+        ctypes.POINTER(_EXCEPINFO),
+        ctypes.POINTER(ctypes.c_uint),
+    )
+    hr = call(
+        ptr,
+        dispid,
+        ctypes.byref(_IID_NULL),
+        0,
+        flags,
+        ctypes.byref(params),
+        ctypes.byref(result),
+        ctypes.byref(exception),
+        ctypes.byref(argument_error),
+    )
+    for value in values:  # the BSTR arguments we allocated are ours to free
+        _oleaut32().VariantClear(ctypes.byref(value))
+    if hr < 0:
+        raise _refused(hr, f"COM {name}")
+    return result
+
+
+def _as_object(variant: _VARIANT) -> int:
+    if variant.vt != _VT_DISPATCH or not variant.value.pdispVal:
+        raise OSError(f"COM returned type {variant.vt}, not an object")
+    return variant.value.pdispVal  # ownership moves to the caller: Release it
+
+
+def _as_text(variant: _VARIANT) -> str:
+    if variant.vt != _VT_BSTR or not variant.value.bstrVal:
+        return ""
+    text = ctypes.wstring_at(variant.value.bstrVal)
+    _oleaut32().VariantClear(ctypes.byref(variant))
+    return text
+
+
+def _as_int(variant: _VARIANT) -> int:
+    return int(variant.value.lVal)
+
+
+def _com_pending_updates() -> list[dict[str, str]]:
+    """Titles of the pending software updates, from Microsoft.Update.Session."""
+    ole32 = _ole32()
+    hr = ole32.CoInitializeEx(None, _COINIT_APARTMENTTHREADED)
+    initialized = hr >= 0
+    session = searcher = found = collection = 0
+    try:
+        clsid = _GUID()
+        hr = ole32.CLSIDFromProgID("Microsoft.Update.Session", ctypes.byref(clsid))
+        if hr < 0:
+            raise _refused(hr, "CLSIDFromProgID(Microsoft.Update.Session)")
+        pointer = ctypes.c_void_p()
+        hr = ole32.CoCreateInstance(
+            ctypes.byref(clsid),
+            None,
+            _CLSCTX_LOCAL_SERVER,
+            ctypes.byref(_GUID.parse(_IID_IDISPATCH)),
+            ctypes.byref(pointer),
+        )
+        if hr < 0:
+            raise _refused(hr, "CoCreateInstance(Microsoft.Update.Session)")
+        session = pointer.value
+        searcher = _as_object(_invoke(session, "CreateUpdateSearcher"))
+        # Offline: read the local update database instead of contacting Windows Update.
+        _invoke(searcher, "Online", False, flags=_DISPATCH_PROPERTYPUT)
+        found = _as_object(
+            _invoke(searcher, "Search", "IsInstalled=0 and Type='Software'")
+        )
+        collection = _as_object(_invoke(found, "Updates", flags=_DISPATCH_PROPERTYGET))
+        count = _as_int(_invoke(collection, "Count", flags=_DISPATCH_PROPERTYGET))
+        updates: list[dict[str, str]] = []
+        for index in range(count):
+            item = _as_object(
+                _invoke(
+                    collection,
+                    "Item",
+                    index,
+                    flags=_DISPATCH_METHOD | _DISPATCH_PROPERTYGET,
+                )
+            )
+            try:
+                title = _as_text(_invoke(item, "Title", flags=_DISPATCH_PROPERTYGET))
+            finally:
+                _release(item)
+            if title:
+                updates.append({"title": title})
+        return updates
+    finally:
+        for interface in (collection, found, searcher, session):
+            _release(interface)
+        if initialized:
+            ole32.CoUninitialize()
+
+
+def _maintenance_summary() -> str:
+    """Short report of every read-only maintenance check."""
+    parts: list[str] = []
+
+    winget = _winget_outdated()
+    if not winget["ok"]:
+        parts.append(f"winget: {winget['error']}")
+    elif winget["packages"]:
+        parts.append(f"winget: {len(winget['packages'])} package(s) can be updated")
+    else:
+        parts.append("winget: all packages up to date")
+
+    store = _store_outdated()
+    if not store["ok"]:
+        parts.append(f"Store apps: {store['error']}")
+    elif store["needs_signin"]:
+        parts.append("Store apps: sign-in to the Microsoft Store is needed to check")
+    elif store["packages"]:
+        parts.append(f"Store apps: {len(store['packages'])} app(s) can be updated")
+    else:
+        parts.append("Store apps: up to date (or none installed)")
+
+    updates = _pending_windows_updates()
+    if not updates["ok"]:
+        parts.append(f"Windows updates: {updates['error']}")
+    elif updates["count"]:
+        parts.append(f"Windows updates: {updates['count']} pending")
+    else:
+        parts.append("Windows updates: none pending")
+
+    drivers = _problem_devices()
+    if not drivers["ok"]:
+        parts.append(f"Devices: {drivers['error']}")
+    elif drivers["devices"]:
+        parts.append(f"Devices: {len(drivers['devices'])} with a driver problem")
+    else:
+        parts.append("Devices: no driver problems reported")
+
+    parts.append("Nothing was installed or changed; driver issues are report-only.")
+    return "\n".join(parts)
+
+
 # -- tools (called by the brain) ------------------------------------------------
 
 
@@ -563,6 +1141,76 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
             "action": "set_startup",
             "args": {"name": hit["name"], "enabled": enable},
         }
+
+    if name == "outdated_winget_packages":
+        report = _winget_outdated()
+        if not report["ok"]:
+            return report["error"]
+        if not report["packages"]:
+            return report["note"] or "All winget packages are up to date."
+        lines = [
+            f"- {p['name']} ({p['id']}): {p['version'] or '?'} -> {p['available']}"
+            for p in report["packages"]
+        ]
+        text = f"{len(lines)} winget package(s) can be updated:\n" + "\n".join(lines)
+        return f"{text}\n{report['note']}" if report["note"] else text
+
+    if name == "outdated_store_apps":
+        report = _store_outdated()
+        if not report["ok"]:
+            return report["error"]
+        if report["needs_signin"]:
+            return (
+                "Microsoft Store sign-in is required to check Store app updates. "
+                "I never sign in for you: open the Store, sign in, then ask again."
+            )
+        if not report["packages"]:
+            return (
+                report["note"]
+                or "All Microsoft Store apps are up to date (or none are installed)."
+            )
+        lines = [
+            f"- {p['name']} ({p['id']}): {p['version'] or '?'} -> {p['available']}"
+            for p in report["packages"]
+        ]
+        text = f"{len(lines)} Store app(s) can be updated:\n" + "\n".join(lines)
+        return f"{text}\n{report['note']}" if report["note"] else text
+
+    if name == "pending_windows_updates":
+        report = _pending_windows_updates()
+        if not report["ok"]:
+            return f"Could not check Windows updates: {report['error']}"
+        if not report["count"]:
+            return "No pending Windows updates."
+        lines = [f"- {u['title']}" for u in report["updates"]]
+        extra = (
+            f"\n(+{report['count'] - len(lines)} more)"
+            if report["count"] > len(lines)
+            else ""
+        )
+        return (
+            f"{report['count']} pending Windows update(s):\n" + "\n".join(lines) + extra
+        )
+
+    if name == "driver_problem_report":
+        report = _problem_devices()
+        if not report["ok"]:
+            return report["error"]
+        if not report["devices"]:
+            return "No devices report a driver problem."
+        lines = [
+            f"- {d['description'] or d['instance_id']} (problem {d['problem_code']}"
+            f"{', ' + d['problem'] if d['problem'] else ''})"
+            for d in report["devices"]
+        ]
+        return (
+            f"{len(lines)} device(s) report a driver problem:\n"
+            + "\n".join(lines)
+            + "\nThis is report-only: I never install or update drivers."
+        )
+
+    if name == "pc_maintenance_summary":
+        return _maintenance_summary()
 
     return f"Unknown PC tool {name}"
 
