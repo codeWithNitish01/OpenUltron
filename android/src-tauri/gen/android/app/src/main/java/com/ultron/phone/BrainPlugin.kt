@@ -3,10 +3,13 @@ package com.ultron.phone
 import android.app.Activity
 import android.app.ActivityManager
 import android.app.DownloadManager
+import android.content.ContentValues
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
+import android.provider.MediaStore
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
@@ -37,6 +40,11 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 import kotlinx.coroutines.runBlocking
+
+@InvokeArg
+class QrArgs {
+    var png: String = "" // base64
+}
 
 @InvokeArg
 class CloudArgs {
@@ -314,6 +322,31 @@ class BrainPlugin(private val activity: Activity) : Plugin(activity) {
             invoke.resolve()
         } catch (_: Exception) {
             invoke.reject("No browser on this phone. Open $url on another device.")
+        }
+    }
+
+    /** The support QR code, into your gallery: UPI apps can read it there. Needs no permission from Android 10 on. */
+    @Command
+    fun saveqr(invoke: Invoke) {
+        val png = Base64.decode(invoke.parseArgs(QrArgs::class.java).png, Base64.DEFAULT)
+        if (Build.VERSION.SDK_INT < 29) return invoke.reject("This Android can't save it from here. Take a screenshot instead.")
+        work.execute {
+            val gallery = activity.contentResolver
+            val about = ContentValues().apply {
+                put(MediaStore.Images.Media.DISPLAY_NAME, "Ultron-UPI-QR.png")
+                put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+                put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Ultron")
+            }
+            var file: Uri? = null
+            try {
+                file = gallery.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, about)!!
+                gallery.openOutputStream(file)!!.use { it.write(png) }
+                invoke.resolve()
+            } catch (e: Exception) {
+                Log.w("Ultron", "Saving the QR code", e)
+                file?.let { gallery.delete(it, null, null) } // no empty picture in the gallery
+                invoke.reject("I couldn't save it. Take a screenshot instead.")
+            }
         }
     }
 

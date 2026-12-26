@@ -491,7 +491,7 @@ Ultron is free and always will be. If it saves you time, a ⭐ on GitHub helps o
 | From India · UPI | Outside India · USDT (ERC-20) |
 | :---: | :---: |
 | <img src="assets/donate-upi.png" alt="UPI QR code" width="180"> | <img src="assets/donate-usdt-erc20.png" alt="QR code for the USDT (ERC-20) donation address" width="180"> |
-| Scan with any UPI app · a chai or coffee ☕ | `0x0FCC9898c5b9a3AC2961a05bAcd983405F3Bc584` |
+| `openultron@ybl` · scan with any UPI app | `0x0FCC9898c5b9a3AC2961a05bAcd983405F3Bc584` |
 
 </div>
 

@@ -283,4 +283,9 @@ export async function warmGemma(link: PhoneLink): Promise<void> {
 export const gemmaGet = (): Promise<void> => invoke('plugin:ultronbrain|gemmaget');
 export const gemmaDelete = (): Promise<void> => invoke('plugin:ultronbrain|gemmadelete');
 export const openKeyPage = (page: Provider | 'star' | 'problem' | 'releases' | 'privacy' | 'credits'): Promise<void> => invoke('plugin:ultronbrain|open', { page });
+/** The UPI QR code, into the phone's gallery. */
+export async function saveQr(): Promise<void> {
+  const bytes = new Uint8Array(await (await fetch('/support/upi.png')).arrayBuffer());
+  await invoke('plugin:ultronbrain|saveqr', { png: btoa(String.fromCharCode(...bytes)) });
+}
 export const pasteKey = async (): Promise<string> => (await invoke<{ text?: string }>('plugin:ultronbrain|paste')).text ?? '';
