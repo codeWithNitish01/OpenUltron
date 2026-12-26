@@ -3,6 +3,7 @@
  * buffer: no recorder to stop, encode and decode again, and the half second before the
  * voice was noticed is still there, so the first word isn't clipped.
  */
+import { deviceTimeZone } from './timezone';
 
 /** The last seconds of raw mic audio. `pos` counts every sample ever written. */
 export type Ring = { buf: Float32Array; pos: number; rate: number; stop: () => void };
@@ -65,11 +66,38 @@ export function firstClause(text: string): string {
  *  set in Settings, which stays the limit for one that sounds unfinished. */
 export const finishedPauseMs = (pauseMs: number): number => Math.max(500, pauseMs * 0.4);
 
+/** Runs one job at a time. `run` starts at once when nothing is running, and otherwise
+ *  waits its turn; check `busy` first for a job that isn't worth queueing. */
+export function oneAtATime() {
+  let last: Promise<unknown> | null = null;
+  return {
+    busy: () => last !== null,
+    run<T>(job: () => Promise<T>): Promise<T> {
+      const result = last ? last.then(job, job) : job(); // a failed job doesn't stop the next
+      last = result;
+      const done = () => {
+        if (last === result) last = null;
+      };
+      result.then(done, done);
+      return result;
+    },
+  };
+}
+
+/** Is this computer likely in India, or its user a Hindi speaker? Many there run in US
+ *  English, so the main language alone doesn't tell. */
+export function hindiLikely(
+  languages: readonly string[] = navigator.languages,
+  timeZone: string = deviceTimeZone(),
+): boolean {
+  return /^Asia\/(Kolkata|Calcutta)$/.test(timeZone) || languages.some((l) => /^hi\b|-IN$/i.test(l));
+}
+
 /**
  * The language Whisper should expect; '' lets it work that out, which takes as long as
  * writing the sentence down. en-IN is also what everybody starts with, so it only means
- * "maybe Hindi" on a computer set up for India.
+ * "maybe Hindi" where that is likely.
  */
-export function sttLanguage(lang: string, system: string): string {
-  return lang === 'en-IN' && /^hi\b|-IN$/i.test(system) ? '' : lang.split('-')[0];
+export function sttLanguage(lang: string, maybeHindi: boolean): string {
+  return lang === 'en-IN' && maybeHindi ? '' : lang.split('-')[0];
 }

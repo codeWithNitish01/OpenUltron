@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { finishedPauseMs, firstClause, ringSlice, soundsFinished, sttLanguage, toWav16k, type Ring } from './utterance';
+import { describe, expect, it, vi } from 'vitest';
+import { finishedPauseMs, firstClause, hindiLikely, oneAtATime, ringSlice, soundsFinished, sttLanguage, toWav16k, type Ring } from './utterance';
 
 const ring = (size: number, written: number): Ring => {
   const r: Ring = { buf: new Float32Array(size), pos: written, rate: 16000, stop: () => undefined };
@@ -43,8 +43,40 @@ it('keeps the pause from Settings in charge', () => {
   expect(finishedPauseMs(3000)).toBe(1200);
 });
 
+it.each([
+  ['US English, Indian time zone', ['en-US', 'en'], 'Asia/Kolkata', true],
+  ['its older name', ['en-US'], 'Asia/Calcutta', true],
+  ['Hindi further down the list', ['en-US', 'hi'], 'America/New_York', true],
+  ['Indian English further down', ['en-US', 'en-IN'], 'Europe/London', true],
+  ['neither', ['en-US', 'es'], 'America/New_York', false],
+])('Hindi likely? %s', (_, languages, timeZone, expected) => expect(hindiLikely(languages, timeZone)).toBe(expected));
+
 it('lets Whisper guess the language only where Hindi is likely', () => {
-  expect(sttLanguage('en-IN', 'en-US')).toBe('en');
-  expect(sttLanguage('en-IN', 'en-IN')).toBe('');
-  expect(sttLanguage('pt-BR', 'en-US')).toBe('pt');
+  expect(sttLanguage('en-IN', true)).toBe('');
+  expect(sttLanguage('en-IN', false)).toBe('en');
+  expect(sttLanguage('pt-BR', true)).toBe('pt');
+});
+
+it('never runs two drafts at once', async () => {
+  const drafts = oneAtATime();
+  const started: string[] = [];
+  const finish: Record<string, (ok: boolean) => void> = {};
+  const draft = (name: string) => () => {
+    started.push(name);
+    return new Promise<string>((ok, no) => (finish[name] = (well) => (well ? ok(name) : no(new Error(name)))));
+  };
+  expect(drafts.busy()).toBe(false);
+  const first = drafts.run(draft('first'));
+  const second = drafts.run(draft('second'));
+  await Promise.resolve();
+  expect(started).toEqual(['first']);
+  expect(drafts.busy()).toBe(true);
+
+  finish.first(false); // a failed one doesn't block the next
+  await expect(first).rejects.toThrow('first');
+  await vi.waitFor(() => expect(started).toEqual(['first', 'second']));
+  expect(drafts.busy()).toBe(true);
+  finish.second(true);
+  expect(await second).toBe('second');
+  await vi.waitFor(() => expect(drafts.busy()).toBe(false));
 });

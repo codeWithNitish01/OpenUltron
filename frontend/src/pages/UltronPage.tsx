@@ -10,7 +10,7 @@ import { isBargeIn, isPastEcho, shouldBargeIn, STOP_WORDS } from '../lib/echo';
 import { afterReply, backoff, BANNER, isDown, type Refusal } from '../lib/refusal';
 import { checkNoAudio, checkOwnerPcm, ignoredNote, isIgnoredNote, type Verdict } from '../lib/voiceCheck';
 import { monthStats } from '../lib/supportStats';
-import { finishedPauseMs, firstClause, ringSlice, soundsFinished, sttLanguage, toWav16k, type Ring } from '../lib/utterance';
+import { finishedPauseMs, firstClause, hindiLikely, oneAtATime, ringSlice, soundsFinished, sttLanguage, toWav16k, type Ring } from '../lib/utterance';
 import { shouldAutoStartMic, transcriptStandbyHint } from '../lib/handsFree';
 import { useSupporter } from '../lib/early';
 import { checkKey, saveKey } from '../lib/license';
@@ -610,6 +610,7 @@ export function UltronPage() {
   const outAnalyserRef = useRef<AnalyserNode | null>(null);
   const earsOnRef = useRef(false); // the local ears are waiting for a sentence
   const draftRef = useRef<Draft | null>(null); // the sentence so far, written down during the pause
+  const draftsRef = useRef(oneAtATime()); // a dropped draft still runs to its end on the server
   const vadRef = useRef({ floor: 0.01, aboveSince: 0, belowSince: 0, speech: false, speechStart: 0, speechFrom: 0 });
 
   const abortRef = useRef<AbortController | null>(null);
@@ -738,12 +739,12 @@ export function UltronPage() {
     if (!ring) return null;
     const { speechFrom } = vadRef.current;
     const clip = ringSlice(ring, speechFrom);
-    const lang = sttLanguage(settingsRef.current.lang, navigator.language);
+    const lang = sttLanguage(settingsRef.current.lang, hindiLikely());
     const draft: Draft = {
       finished: false,
       // Only the owner's voice gets answered here too (a no-op until a voice is learned).
       heard: Promise.all([
-        transcribeAudio(toWav16k(clip, ring.rate), 'utterance.wav', lang),
+        draftsRef.current.run(() => transcribeAudio(toWav16k(clip, ring.rate), 'utterance.wav', lang)),
         isOwnerVoice(ring, speechFrom, ring.pos),
       ]).then(([{ text }, owner]) => {
         draft.finished = soundsFinished(text || '');
@@ -1723,7 +1724,7 @@ export function UltronPage() {
           // finished is answered right then; "remind me to..." gets the full pause.
           const { pauseMs } = settingsRef.current;
           const quiet = v.belowSince ? t - v.belowSince : 0;
-          if (quiet > DRAFT_MS && !draftRef.current) draftRef.current = transcribe();
+          if (quiet > DRAFT_MS && !draftRef.current && !draftsRef.current.busy()) draftRef.current = transcribe();
           const done = quiet > (draftRef.current?.finished ? finishedPauseMs(pauseMs) : pauseMs);
           if (done || t - v.speechStart > MAX_UTTERANCE_MS) void finishUtterance();
         }

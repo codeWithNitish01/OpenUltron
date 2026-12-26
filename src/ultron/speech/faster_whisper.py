@@ -7,7 +7,6 @@ import os
 import platform
 import sys
 import tempfile
-import threading
 from typing import List, Optional
 
 from ultron.core.registry import SpeechRegistry
@@ -58,18 +57,6 @@ class FasterWhisperBackend(SpeechBackend):
         self._compute_type = compute_type
         self._model: Optional[WhisperModel] = None
         self._last_error: Optional[str] = None
-        self._loading = threading.Lock()
-
-    def warm(self) -> None:
-        """Load the model in the background, so the first question doesn't wait."""
-
-        def load() -> None:
-            try:
-                self._ensure_model()
-            except Exception as exc:
-                logger.warning("Couldn't preload Whisper: %s", exc)
-
-        threading.Thread(target=load, name="whisper-warm", daemon=True).start()
 
     def _resolve_compute_type(self) -> str:
         """Pick a CTranslate2 compute type supported by the configured device."""
@@ -127,10 +114,6 @@ class FasterWhisperBackend(SpeechBackend):
         CTranslate2 reports a CUDA device yet loading/transcribing fails. Fall back
         to CPU (int8) instead of failing every transcription.
         """
-        with self._loading:  # a question during warm() waits instead of loading twice
-            return self._load()
-
-    def _load(self) -> WhisperModel:
         if self._model is None:
             if WhisperModel is None:
                 self._last_error = (
