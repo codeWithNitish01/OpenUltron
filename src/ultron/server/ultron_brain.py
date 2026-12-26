@@ -675,9 +675,21 @@ def _bugbounty_enabled() -> bool:
     return not _env_disabled("ULTRON_DISABLE_BUGBOUNTY")
 
 
+_GUARD_BROWSER_SKILLS = (
+    "For the user's REAL browser (signed in as them) you also have browser skills: "
+    "browser_skill_tabs, browser_skill_read, browser_skill_snapshot, browser_skill_act, "
+    "browser_skill_navigate and browser_skill_grep, powered by BrowserOS MCP "
+    "(or CDP). Use browser_skill_tabs first, then read a page before acting on it. "
+    "For Gmail you also have browser_skill_email_inbox (list unread with a summary, read-only), "
+    "browser_skill_email_read (read one email), browser_skill_email_mark (mark read/unread; always "
+    "asks the user first) and browser_skill_email_category (switch Primary/Promotions/Social/Updates). "
+)
+
+
 def _guard_prompt() -> str:
     return (
         _GUARD_INTRO
+        + (_GUARD_BROWSER_SKILLS if browser_skills_enabled() else "")
         + (_GUARD_DESKTOP if desktop_control_enabled() else "")
         + _GUARD_CORE_TOOLS
         + (_GUARD_BUGBOUNTY if _bugbounty_enabled() else "")
@@ -688,10 +700,24 @@ def _guard_prompt() -> str:
 # -- model -----------------------------------------------------------------------
 
 
+def browser_skills_enabled() -> bool:
+    """BrowserOS/CDP skills are opt-in.
+
+    They drive the browser the user is signed in to, and their ~12 tool
+    definitions ship with every request once enabled, so an install gets none
+    of it until it asks: ULTRON_ENABLE_BROWSER_SKILLS=1. Setting the old
+    ULTRON_DISABLE_BROWSER_SKILLS still forces them off, so existing pins win.
+    """
+    if _env_disabled("ULTRON_DISABLE_BROWSER_SKILLS"):
+        return False
+    return _env_disabled("ULTRON_ENABLE_BROWSER_SKILLS")
+
+
 def _modules() -> tuple[Any, ...]:
     from ultron.server import (
         assistant_tools,
         browser_control,
+        browser_skills,
         pc_control,
         self_dev,
         sentinel_mode,
@@ -704,6 +730,8 @@ def _modules() -> tuple[Any, ...]:
         sentinel_mode,
         self_dev,
     ]
+    if browser_skills_enabled():
+        modules.append(browser_skills)
     if desktop_control_enabled():
         from ultron.server import desktop_control
 
