@@ -14,6 +14,12 @@ from ultron.server import pilot_mode as pm
 HELD, TAPPED = 0x8000, 0x0001  # GetAsyncKeyState: down now, pressed since the last call
 
 
+@pytest.fixture(autouse=True)
+def _windows_keys(monkeypatch):
+    """These fake Windows' key state, so they read it on a Mac too."""
+    monkeypatch.setattr(pm, "_MAC", False)
+
+
 def stopped_by(monkeypatch, looks: list[int]) -> str:
     """What the watcher says after seeing these key states, one per look."""
     states = iter(looks)

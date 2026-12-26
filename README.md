@@ -217,7 +217,7 @@ Full write-up: [SECURITY-ASSESSMENT.md](SECURITY-ASSESSMENT.md). Found a vulnera
 
 | | |
 |---|---|
-| OS | Windows 10/11 for Pilot and most PC control (opening apps by name also works on macOS and Linux). The desktop orb runs on Windows and Linux. The server, CLI and HUD also run on macOS. |
+| OS | Windows 10/11 or macOS for Pilot. Windows 10/11 for most PC control (opening apps by name also works on macOS and Linux). The desktop orb, the server, CLI and HUD run on Windows, macOS and Linux. |
 | Python | 3.11 – 3.13 |
 | [uv](https://docs.astral.sh/uv/getting-started/installation/) | Python package manager |
 | [Node.js](https://nodejs.org) 22.22+ | HUD frontend + OmniRoute |
@@ -368,6 +368,16 @@ default_model = "ultron-free"
 
 or double-click **`Start Ultron.cmd`**. This starts OmniRoute and the Ultron server hidden, shows the tray icon and floating orb, and opens the HUD. Right-click the orb or tray icon for options (mute mic, private offline voice, quit).
 
+**macOS (desktop app with the orb):**
+
+```bash
+uv sync --extra desktop --extra voice --extra ultron-desktop --extra browser
+```
+
+Then double-click **`Start Ultron.command`**. The first time, macOS asks to let Terminal use the microphone: say yes, or Ultron can't hear you (you can change it later in System Settings > Privacy & Security > Microphone). The icon sits in the menu bar; right-click the orb for options. The HUD opens in Chrome, Edge, Brave or Chromium if one is installed, else in your default browser. Floating the HUD is Windows-only for now.
+
+**Pilot on a Mac** needs one more permission. The first time you say "pilot mode", macOS asks to let Terminal control your Mac: switch it on in System Settings > Privacy & Security > Accessibility, then say "pilot mode" again. Clicking something by its look (an icon without a name) also needs Screen Recording there. Shortcuts written for Windows are turned into Mac ones (Ctrl+T becomes Cmd+T).
+
 **Linux (desktop app with the orb):**
 
 ```bash
@@ -418,7 +428,7 @@ Then open **http://localhost:5173/ultron**.
 | Slow first local reply | Normal: the model loads into memory once (10–20 s), then stays warm. |
 | `ultron gui` won't start after an update | Close any open `ultron chat` window (it locks `ultron.exe`) and run `uv sync` again. |
 | Windows 11 Smart App Control blocks `ultron.exe` (`os error 4551`) | Ultron starts its server and HUD through `python.exe -m ultron.cli` to avoid spawning the unsigned `ultron.exe` launcher. If Windows still blocks a CLI command, run `.venv\Scripts\python.exe -m ultron.cli doctor` instead of `ultron doctor`. |
-| "Pilot mode needs desktop control" | Pilot runs on Windows only, and needs `ULTRON_DISABLE_DESKTOP_CONTROL` unset. |
+| "Pilot mode needs desktop control" | Pilot runs on Windows and macOS, and needs `ULTRON_DISABLE_DESKTOP_CONTROL` unset. |
 
 Logs: `~/.openjarvis/desktop.log` (orb) and `~/.openjarvis/server.log` (server).
 
@@ -434,7 +444,7 @@ Logs: `~/.openjarvis/desktop.log` (orb) and `~/.openjarvis/server.log` (server).
 
 **Is it safe to leave on?** With Voice ID on, it answers only voices it recognises as yours. It stops when you press Esc twice or touch the mouse, and switches Pilot off after 5 quiet minutes. It still clicks real buttons, so watch it the first few times.
 
-**Does Pilot work on macOS or Linux?** Not yet. It uses Windows UI Automation. A port is the most wanted contribution.
+**Does Pilot work on macOS or Linux?** On macOS yes, through the Accessibility system (new: please report what doesn't work). On Linux not yet; a port is the most wanted contribution.
 
 <a id="is-it-really-free"></a>
 **Is it really free?** Yes. NVIDIA and OpenRouter both offer free, rate-limited tiers, and Ollama is free and fully local. You never need a credit card to run Ultron. Pilot uses the same free key as the assistant, so there's no extra account.
@@ -458,7 +468,7 @@ uv sync --extra dev
 uv run pytest tests/ -q
 ```
 
-See [CONTRIBUTING.md](CONTRIBUTING.md). Most wanted: **testing the Android app on real phones** ([checklist](https://github.com/codeWithNitish01/OpenUltron/issues/150#issuecomment-7962760645)), **Pilot on macOS/Linux**, more instant commands, new wake-word variants, translations, new voices.
+See [CONTRIBUTING.md](CONTRIBUTING.md). Most wanted: **testing the Android app on real phones** ([checklist](https://github.com/codeWithNitish01/OpenUltron/issues/150#issuecomment-7962760645)), **Pilot on Linux**, more instant commands, new wake-word variants, translations, new voices.
 
 ## Roadmap
 
@@ -468,9 +478,10 @@ See [CONTRIBUTING.md](CONTRIBUTING.md). Most wanted: **testing the Android app o
 - [ ] Contacts and calendar on Android
 - [ ] Ultron for Android out of testing
 - [ ] One-click Windows installer
-- [ ] Pilot on macOS and Linux
+- [x] Pilot on macOS
+- [ ] Pilot on Linux
 - [x] Linux desktop orb
-- [ ] macOS desktop orb
+- [x] macOS desktop orb
 - [ ] Custom wake words from the settings drawer
 - [ ] More free providers in the default OmniRoute combo
 

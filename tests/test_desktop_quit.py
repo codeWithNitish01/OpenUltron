@@ -21,7 +21,7 @@ def _run_app(
         def __init__(self, *_args, **_kwargs) -> None:
             pass
 
-        def run_detached(self) -> None:
+        def run_detached(self, setup=None) -> None:  # macOS passes a setup
             pass
 
     class _FakeThread:

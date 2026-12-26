@@ -60,7 +60,7 @@ RISKY = [
     "ctrl+delete+shift",
     "alt+f4+",
     "ctrl + shift + w",
-    "l+win",
+    *(["l+win"] if sys.platform != "darwin" else ["q+ctrl+cmd"]),  # locks the screen
 ]
 SAFE = ["enter", "ctrl+c", "tab", "pagedown", "ctrl+shift+tab"]
 

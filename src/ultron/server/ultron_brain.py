@@ -665,10 +665,17 @@ def _env_disabled(name: str) -> bool:
     return os.environ.get(name, "").strip().lower() in ("1", "true", "yes", "on")
 
 
-def desktop_control_enabled() -> bool:  # Windows only (UI Automation)
-    return sys.platform == "win32" and not _env_disabled(
-        "ULTRON_DISABLE_DESKTOP_CONTROL"
-    )
+def desktop_control_enabled(ask: bool = False) -> bool:
+    """Windows, or a Mac whose user allowed Accessibility (*ask* shows macOS's prompt)."""
+    if _env_disabled("ULTRON_DISABLE_DESKTOP_CONTROL"):
+        return False
+    if sys.platform == "darwin":
+        try:
+            from ultron.server import mac_desktop
+        except ImportError:  # installed without the desktop extras
+            return False
+        return mac_desktop.trusted(prompt=ask)
+    return sys.platform == "win32"
 
 
 def _bugbounty_enabled() -> bool:
@@ -1552,8 +1559,16 @@ def _forget_voice() -> str:
 
 
 def _pilot(on: bool) -> str:
-    if on and not desktop_control_enabled():
-        return "Pilot mode needs desktop control, which is off or not on Windows here."
+    if on and not desktop_control_enabled(ask=True):
+        if sys.platform == "darwin" and not _env_disabled(
+            "ULTRON_DISABLE_DESKTOP_CONTROL"
+        ):
+            return (
+                "Pilot mode needs your OK first. In System Settings, open Privacy and "
+                "Security, then Accessibility, switch on the app you started Ultron from, "
+                "usually Terminal, and ask me again."
+            )
+        return "Pilot mode needs desktop control, which is off or not supported here."
     from ultron.server import pilot_mode
 
     return pilot_mode.set_on(on)

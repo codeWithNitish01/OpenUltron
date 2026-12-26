@@ -14,7 +14,7 @@ ultron_desktop = pytest.importorskip("ultron.ultron_desktop")
 
 @pytest.fixture(autouse=True)
 def _no_hud_browser(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Each test starts with no HUD browser of ours open (Linux tracks it)."""
+    """Each test starts with no HUD browser of ours open (macOS, Linux track it)."""
     monkeypatch.setattr(ultron_desktop, "_HUD_PROC", [])
 
 

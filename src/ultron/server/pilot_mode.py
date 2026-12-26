@@ -18,6 +18,7 @@ import logging
 import os
 import queue
 import re
+import sys
 import threading
 import time
 from typing import Any
@@ -76,6 +77,12 @@ done "2 plus 3 is 5."
 Never close, delete or change anything the request didn't ask for.
 Never type passwords, PINs or card numbers. If you can't do it, say why, then done."""
 
+_MAC = sys.platform == "darwin"
+if _MAC:
+    PROMPT = PROMPT.replace("Windows PC", "Mac").replace(
+        "enter, ctrl+t, alt+tab, pagedown", "enter, cmd+t, cmd+c, pagedown"
+    )
+
 _CMD = re.compile(
     r"^(?P<cmd>open|click|point|type|press|scroll|wait|say|done)\b\s*(?P<rest>.*)$",
     re.I | re.S,
@@ -122,7 +129,7 @@ def parse(line: str) -> tuple[str, dict[str, Any]] | None:
     return None
 
 
-# -- stop switches (Windows) ---------------------------------------------------------
+# -- stop switches -------------------------------------------------------------------
 
 
 class _Stop:
@@ -136,14 +143,13 @@ class _Stop:
         threading.Thread(target=self._watch, daemon=True, name="pilot-esc").start()
 
     def _watch(self) -> None:
-        user32 = ctypes.windll.user32
         presses: list[float] = []
         was_down = False
-        user32.GetAsyncKeyState(0x1B)  # forget a press from before this run
+        _esc_state()  # forget a press from before this run
         looked = time.time()
         while not self._done.is_set():
             # 0x8000: held now. 1: pressed since the last look (late on a busy PC).
-            state, now = user32.GetAsyncKeyState(0x1B), time.time()
+            state, now = _esc_state(), time.time()
             held, away = bool(state & 0x8000), now - looked
             # After a long gap a key still down may be a second press. Else it is one
             # long press: Windows repeats a held key.
@@ -170,7 +176,21 @@ class _Stop:
         self._done.set()
 
 
+def _esc_state() -> int:
+    """Esc as GetAsyncKeyState says it: 0x8000 held now, 1 pressed since the last look.
+    A Mac only says whether it is held."""
+    if _MAC:
+        from ultron.server.mac_desktop import esc_down
+
+        return 0x8000 if esc_down() else 0
+    return ctypes.windll.user32.GetAsyncKeyState(0x1B)
+
+
 def _cursor_pos() -> tuple[int, int]:
+    if _MAC:
+        from ultron.server.mac_desktop import _pointer
+
+        return _pointer()
     pt = (ctypes.c_long * 2)()
     ctypes.windll.user32.GetCursorPos(pt)
     return pt[0], pt[1]
@@ -578,7 +598,9 @@ def run(conv: str, said: str, run_tool=None):  # noqa: ANN001, PLR0912, PLR0915 
         # used to start before the try, so a failure there left _RUN held with no run
         # behind it and every later request answered "I'm already driving. Press Esc
         # twice" with no Esc to press (issue #250).
-        if hasattr(desktop_control, "CURSOR"):  # starts at the pointer
+        # ponytail: not on a Mac, where only a process's main thread may draw and the
+        # server's is busy; the real pointer flies.
+        if hasattr(desktop_control, "CURSOR") and not _MAC:  # starts at the pointer
             try:
                 from ultron import pilot_cursor
 

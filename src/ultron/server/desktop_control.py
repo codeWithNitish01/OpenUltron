@@ -1,4 +1,4 @@
-"""Ultron desktop control: real mouse clicks and key presses in any Windows app.
+"""Ultron desktop control: real mouse clicks and key presses in any desktop app.
 
 Ultron finds *where* to click with Windows UI Automation (the accessibility
 tree screen readers use: every button's name and on-screen rectangle), then
@@ -9,6 +9,9 @@ Safety (OWASP LLM06): clicking anything that sounds destructive or outbound
 (delete, send, buy, install, ...) and risky key combos (Alt+F4, Shift+Delete,
 ...) are only *prepared* ({"confirm": ...}) and run after the user's "yes".
 Password fields (flagged by Windows itself) are never typed into.
+
+On a Mac the same tools and rules run on mac_desktop's primitives (the Accessibility
+system), which replace the Windows ones at the end of the primitives below.
 """
 
 from __future__ import annotations
@@ -178,7 +181,7 @@ NAMES = {t["function"]["name"] for t in TOOLS}
 
 _RISKY = re.compile(
     r"\b(delete|remove|erase|format|uninstall|install|send|post|publish|submit|buy|pay|purchase|order|"
-    r"transfer|empty recycle|reset|sign out|log ?out|shut ?down|restart|turn off|allow|grant|accept|agree)\b"
+    r"transfer|empty (recycle|trash|bin)|move to (trash|bin)|reset|sign out|log ?out|shut ?down|restart|turn off|allow|grant|accept|agree)\b"
     r"|^close( tab| window)?$",  # the browser's own Close shuts every tab
     re.I,
 )
@@ -197,6 +200,22 @@ _RISKY_KEYS = {
 # boxes), so the "say yes before Send/Post" rule must cover the keys too, not only
 # clicks on a button named Send. Enter elsewhere (Calculator, a search box) stays free.
 _SUBMIT_KEYS = {"enter", "return", "ctrl+enter", "ctrl+return"}
+_MAC = sys.platform == "darwin"
+if _MAC:  # checked with Cmd read as Ctrl, so "cmd+w" and "ctrl+w" are one combo
+    _RISKY_KEYS.remove("win+l")  # locks Windows; here it is Cmd+L, the address bar
+    _RISKY_KEYS |= {
+        "ctrl+q",  # quit the app
+        "ctrl+shift+q",  # log out
+        "ctrl+shift+alt+q",
+        "ctrl+alt+esc",  # force quit
+        "ctrl+alt+escape",
+        "ctrl+delete",  # move to the trash, and empty it
+        "ctrl+backspace",
+        "ctrl+alt+backspace",
+        "ctrl+shift+backspace",
+        "ctrl+shift+alt+backspace",
+        "ctrl+shift+d",  # Mail: send
+    }
 _OUTBOUND = re.compile(
     r"\b(send|post|publish|submit|reply|tweet|comment|share|buy|pay|purchase|"
     r"place order|checkout|check out|transfer)\b",
@@ -207,20 +226,27 @@ _SEARCH_BOX = re.compile(r"search|address|find|filter|url|go to", re.I)
 
 # Spellings press() treats as the same key, so the approval check sees them too.
 _KEY_ALIASES = {"control": "ctrl", "del": "delete"}
+if _MAC:
+    _KEY_ALIASES |= dict.fromkeys(("cmd", "command", "win"), "ctrl")
+    _KEY_ALIASES |= dict.fromkeys(("option", "opt"), "alt")
 _MODIFIERS = ("ctrl", "shift", "alt", "win")
 
 
-def _risky_combo(combo: str) -> bool:
-    """Is this a key combo that needs the user's yes? The combo is normalized
-    first (aliases like 'control'/'del', modifier order, empty parts), because
-    press() accepts 'f4+alt', 'control+w' or 'shift+del' just like the canonical
-    spelling, and an exact string match let those skip the confirmation."""
+def _canonical(combo: str) -> str:
+    """One spelling per combo (aliases like 'control'/'del', modifier order, empty
+    parts), because press() accepts 'f4+alt', 'control+w' or 'shift+del' just like
+    the canonical spelling, and an exact string match let those skip the
+    confirmation."""
     keys = [
         _KEY_ALIASES.get(k.strip(), k.strip()) for k in combo.split("+") if k.strip()
     ]
-    mods = sorted((k for k in keys if k in _MODIFIERS), key=_MODIFIERS.index)
-    rest = [k for k in keys if k not in _MODIFIERS]
-    return "+".join(mods + rest) in _RISKY_KEYS
+    mods = [m for m in _MODIFIERS if m in keys]
+    return "+".join(mods + [k for k in keys if k not in _MODIFIERS])
+
+
+def _risky_combo(combo: str) -> bool:
+    """Is this a key combo that needs the user's yes?"""
+    return _canonical(combo) in _RISKY_KEYS
 
 
 _VK = {
@@ -251,15 +277,17 @@ _VK = {
 }
 _VK.update({f"f{i}": 0x6F + i for i in range(1, 13)})
 
-_user32 = ctypes.windll.user32
-_kernel32 = ctypes.windll.kernel32
+if not _MAC:
+    _user32 = ctypes.windll.user32
+    _kernel32 = ctypes.windll.kernel32
 
 # uiautomation keeps one COM client for the whole process, but tools run on many server
 # threads. By default COM ties the client to the thread that made it, and the server
 # crashed when that thread closed COM while another was reading (issue #304). comtypes
 # reads this flag: every thread shares one apartment, held open while Ultron runs.
-sys.coinit_flags = 0  # COINIT_MULTITHREADED
-ctypes.windll.ole32.CoIncrementMTAUsage(ctypes.byref(ctypes.c_void_p()))
+if not _MAC:  # COM is Windows only
+    sys.coinit_flags = 0  # COINIT_MULTITHREADED
+    ctypes.windll.ole32.CoIncrementMTAUsage(ctypes.byref(ctypes.c_void_p()))
 
 
 # -- real input --------------------------------------------------------------------
@@ -353,37 +381,49 @@ def aim(el: Any) -> None:
         )
 
 
+def _pointer() -> tuple[int, int]:
+    pt = (ctypes.c_long * 2)()
+    _user32.GetCursorPos(pt)
+    return pt[0], pt[1]
+
+
+def _move(x: int, y: int) -> None:
+    _user32.SetCursorPos(x, y)
+
+
+def _click(x: int, y: int, double: bool, right: bool) -> None:  # where the pointer is
+    down, up = (0x0008, 0x0010) if right else (0x0002, 0x0004)
+    for _ in range(2 if double else 1):
+        _user32.mouse_event(down, 0, 0, 0, 0)
+        _user32.mouse_event(up, 0, 0, 0, 0)
+        time.sleep(0.05)
+
+
 def _glide(x: int, y: int) -> None:
     """Fly the pointer and Pilot's cursor to (x, y) on a short arc: 250-450 ms."""
     from ultron.cursor_render import flight
 
-    pt = (ctypes.c_long * 2)()
-    _user32.GetCursorPos(pt)
-    p0 = (pt[0], pt[1])
+    p0 = _pointer()
     ms = 250 + min(200, math.dist(p0, (x, y)) / 5)
     CURSOR["state"] = "flying"
     steps = 30
     for i in range(1, steps + 1):
         px, py = flight(p0, (x, y), i / steps)
         CURSOR.update(x=px, y=py)
-        _user32.SetCursorPos(int(px), int(py))
+        _move(int(px), int(py))
         time.sleep(ms / 1000 / steps)
 
 
 def click_at(x: int, y: int, *, double: bool = False, right: bool = False) -> None:
     """Move the real mouse to screen point (x, y) and click."""
-    down, up = (0x0008, 0x0010) if right else (0x0002, 0x0004)
     if GLIDE:
         _glide(int(x), int(y))
         if HALT():  # Esc while the pointer was flying there
             return
         CURSOR.update(x=x, y=y, state="click", click_t=time.time())
-    _user32.SetCursorPos(int(x), int(y))
+    _move(int(x), int(y))
     time.sleep(0.05)
-    for _ in range(2 if double else 1):
-        _user32.mouse_event(down, 0, 0, 0, 0)
-        _user32.mouse_event(up, 0, 0, 0, 0)
-        time.sleep(0.05)
+    _click(int(x), int(y), double, right)
 
 
 def scroll(x: int, y: int, direction: str, steps: int) -> None:
@@ -418,9 +458,7 @@ def drag(start: tuple[int, int], end: tuple[int, int]) -> None:
         _user32.mouse_event(0x0004, 0, 0, 0, 0)
 
 
-def type_text(text: str, newline: str = "enter") -> None:
-    """Type any Unicode text with real key events (no clipboard involved).
-    *newline* is the key a line break becomes: shift+enter where Enter would send."""
+def _type_char(ch: str) -> None:
 
     class KEYBDINPUT(ctypes.Structure):
         _fields_ = [
@@ -437,6 +475,14 @@ def type_text(text: str, newline: str = "enter") -> None:
     class INPUT(ctypes.Structure):
         _fields_ = [("type", w.DWORD), ("u", _U)]
 
+    for flags in (0x0004, 0x0004 | 0x0002):  # KEYEVENTF_UNICODE (+ KEYUP)
+        inp = INPUT(type=1, u=_U(ki=KEYBDINPUT(0, ord(ch), flags, 0, None)))
+        _user32.SendInput(1, ctypes.byref(inp), ctypes.sizeof(INPUT))
+
+
+def type_text(text: str, newline: str = "enter") -> None:
+    """Type any Unicode text with real key events (no clipboard involved).
+    *newline* is the key a line break becomes: shift+enter where Enter would send."""
     for ch in text:
         if HALT():
             return
@@ -445,14 +491,35 @@ def type_text(text: str, newline: str = "enter") -> None:
         if ch == "\n":
             press(newline)
             continue
-        for flags in (0x0004, 0x0004 | 0x0002):  # KEYEVENTF_UNICODE (+ KEYUP)
-            inp = INPUT(type=1, u=_U(ki=KEYBDINPUT(0, ord(ch), flags, 0, None)))
-            _user32.SendInput(1, ctypes.byref(inp), ctypes.sizeof(INPUT))
+        _type_char(ch)
         # Windows 11 Notepad reads these late: at 5 ms letters repeated and went missing
         time.sleep(0.02)
 
 
 # -- UI Automation -----------------------------------------------------------------
+
+
+def _auto() -> Any:
+    """The uiautomation package, or mac_desktop's stand-in for it."""
+    if _MAC:
+        from ultron.server.mac_desktop import uiautomation
+    else:
+        import uiautomation
+    return uiautomation
+
+
+def _focused(_win: Any) -> Any:
+    """The control that gets the keys."""
+    return _auto().GetFocusedControl()
+
+
+def _screen_size() -> tuple[int, int]:
+    return _user32.GetSystemMetrics(0), _user32.GetSystemMetrics(1)
+
+
+def _cant_look() -> str:
+    """Why a picture of the screen isn't possible (macOS asks the user first)."""
+    return ""
 
 
 def _edge_or_stand_in() -> str:
@@ -465,7 +532,7 @@ def _edge_or_stand_in() -> str:
 
 def _window(app: str) -> Any:
     """Top-level window for *app* (process or title match), or the active one."""
-    import uiautomation as auto
+    auto = _auto()
 
     want = (app or "").lower().strip().removesuffix(".exe")
     if not want or want in {"active", "current", "this"}:
@@ -527,7 +594,7 @@ def switch_to_tab(site: str) -> bool:
     name = site.lower().removeprefix("www.").split(".")[0]
     if len(name) < 3:
         return False
-    import uiautomation as auto
+    auto = _auto()
 
     for hwnd in _windows(_BROWSERS):
         win = auto.ControlFromHandle(hwnd)
@@ -779,7 +846,7 @@ def _snapshot(win: Any, fresh: bool = False, unnamed: bool = False) -> list[_El]
 def _texts(win: Any, limit: int = 15) -> list[str]:
     """Short text the window shows (Calculator's "Display is 42", a dialog's message):
     the controls list only has things to click, so results would be invisible."""
-    import uiautomation as auto
+    auto = _auto()
 
     if (
         win.ClassName == "Chrome_WidgetWin_1"
@@ -799,6 +866,46 @@ def _texts(win: Any, limit: int = 15) -> list[str]:
         ):
             out.append(name)
     return out
+
+
+if _MAC:  # the same names, through the Mac's Accessibility system
+    from ultron.server.mac_desktop import (  # noqa: F811
+        _cant_look,
+        _click,
+        _find_hwnd,
+        _focused,
+        _move,
+        _pointer,
+        _screen_size,
+        _snapshot,
+        _texts,
+        _type_char,
+        _window,
+        _windows,
+        focus,
+    )
+    from ultron.server.mac_desktop import drag as _mac_drag
+    from ultron.server.mac_desktop import press as _mac_press
+    from ultron.server.mac_desktop import wheel as _mac_wheel
+
+    def press(combo: str) -> None:  # noqa: F811
+        """Press a Mac key combo, unless Pilot's stop switch is on."""
+        if not HALT():
+            _mac_press(combo)
+
+    def scroll(x: int, y: int, direction: str, steps: int) -> None:  # noqa: F811
+        """Turn the wheel at screen point (x, y), one Windows notch per step."""
+        _move(int(x), int(y))
+        time.sleep(0.05)
+        for _ in range(steps):
+            if HALT():
+                return
+            _mac_wheel(direction)
+            time.sleep(0.05)
+
+    def drag(start: tuple[int, int], end: tuple[int, int]) -> None:  # noqa: F811
+        """Hold the left button from *start* to *end*. The button is always let go."""
+        _mac_drag(start, end, HALT)
 
 
 def _elements(win: Any, limit: int = 120) -> list[_El]:
@@ -895,7 +1002,11 @@ def _picture(win: Any) -> tuple[Any, tuple[int, int, int, int]] | None:
     from PIL import ImageGrab
 
     r = win.BoundingRectangle
-    x, y, width, height = (_user32.GetSystemMetrics(i) for i in (76, 77, 78, 79))
+    x, y, width, height = (
+        (0, 0, *_screen_size())
+        if _MAC  # ponytail: main display only on a Mac
+        else (_user32.GetSystemMetrics(i) for i in (76, 77, 78, 79))  # every monitor
+    )
     box = (
         max(r.left, x),
         max(r.top, y),
@@ -928,6 +1039,8 @@ def _spot(
     """Where to act for *target*: (x, y, what is written there). Anything that
     is not a tuple says why not, and goes back to the model as it is.
     Written words first (read on this PC), then the numbered picture."""
+    if why := _cant_look():  # a Mac asks the user before any picture of the screen
+        return why
     lines, left, top = read or _read(win)
     lines = lines or []
     hits = screen_text.find(lines, target)
@@ -1061,7 +1174,7 @@ def _dialogs(win: Any) -> set[str]:
 
 def shown_name(app: str, n: Any) -> str:
     """The name of item #n as last listed for *app* (for logs and tests)."""
-    import uiautomation as auto
+    auto = _auto()
 
     with auto.UIAutomationInitializerInThread():
         win = _window(app)
@@ -1098,9 +1211,7 @@ def _enter_sends(win: Any) -> str:
     It doesn't in Calculator, a list, a search box or Notepad.
     ponytail: name-based, so a send box named "Search…" or an app with no visible
     Send button slips through; a page's focused body can ask once needlessly."""
-    import uiautomation as auto
-
-    f = auto.GetFocusedControl()
+    f = _focused(win)
     if f is None or f.ControlTypeName not in ("EditControl", "DocumentControl"):
         return ""
     name = (f.Name or "").strip()
@@ -1124,7 +1235,7 @@ def _enter_sends(win: Any) -> str:
 
 
 def run(name: str, args: dict[str, Any], said: str) -> Any:
-    import uiautomation as auto
+    auto = _auto()
 
     with auto.UIAutomationInitializerInThread():
         app = str(args.get("app", "") or "")
@@ -1137,7 +1248,7 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
                     "action": "keys",
                     "args": {"keys": combo, "app": app},
                 }
-            if combo in _SUBMIT_KEYS:
+            if _canonical(combo) in _SUBMIT_KEYS:
                 win = _window(app)
                 why = _enter_sends(win) if win is not None else ""
                 if why:
@@ -1223,8 +1334,8 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
                 aim(ctrl)
                 click_at(ctrl.x, ctrl.y)
             elif not focus(win.NativeWindowHandle):
-                return f"Windows wouldn't let me focus {win.Name}."
-            focused = auto.GetFocusedControl()
+                return f"I couldn't bring {win.Name} to the front."
+            focused = _focused(win)
             if focused is not None and getattr(focused, "IsPassword", False):
                 return "The focused field is a password field, so I won't type into it."
             if GLIDE and not field and focused is not None:  # Pilot: fly to the field
@@ -1244,7 +1355,9 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
             items = _snapshot(win, fresh=True)
             if any(e.password for e in items):
                 return "A password field is on screen, so I won't type. Please type it yourself."
-            if not any(e.type in _TEXT_BOXES for e in items):
+            # ponytail: a Mac always reports a password box (AXSecureTextField) in
+            # items, and the OCR below is Windows-only, so it runs on Windows alone
+            if not _MAC and not any(e.type in _TEXT_BOXES for e in items):
                 # no text boxes to ask Windows about: read the labels instead
                 lines = _read(win)[0]
                 if lines is None or screen_text.asks_for_secret(lines):
@@ -1262,13 +1375,13 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
 
 
 def execute(action: str, args: dict[str, Any]) -> str:
-    import uiautomation as auto
+    auto = _auto()
 
     with auto.UIAutomationInitializerInThread():
         win = _window(args.get("app", ""))
         if action == "keys":
             if win is not None and not focus(win.NativeWindowHandle):
-                return f"Windows wouldn't let me focus {win.Name}."
+                return f"I couldn't bring {win.Name} to the front."
             press(args["keys"])
             return f"Pressed {args['keys']}" + (
                 f" in {win.Name}." if win is not None else "."

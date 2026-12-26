@@ -25,6 +25,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import threading
 import time
 import webbrowser
@@ -475,6 +476,9 @@ def read_screen(question: str) -> str:
     return (r.json().get("message", {}).get("content") or "").strip()
 
 
+_MAC = sys.platform == "darwin"
+
+
 # -- media / input -------------------------------------------------------------------
 _VK = {
     "play_pause": 0xB3,
@@ -487,7 +491,36 @@ _VK = {
 }
 
 
+def _mac(script: str) -> None:
+    """Run a fixed AppleScript line (never built from what a model wrote)."""
+    subprocess.run(["osascript", "-e", script], check=True, timeout=15)
+
+
+# The Mac's media keys (NX_KEYTYPE_*); volume goes through AppleScript.
+_MAC_KEYS = {0xB3: 16, 0xB0: 17, 0xB1: 18, 0xB2: 16}
+_MAC_VOLUME = {
+    0xAD: "set volume output muted not (output muted of (get volume settings))",
+    0xAE: "set volume output volume (output volume of (get volume settings) - {n})",
+    0xAF: "set volume output volume (output volume of (get volume settings) + {n})",
+}
+
+
+def _mac_tap(vk: int, times: int) -> None:
+    if vk in _MAC_VOLUME:  # a Windows volume key moves 2%
+        return _mac(_MAC_VOLUME[vk].replace("{n}", str(2 * times)))
+    import AppKit
+    import Quartz
+
+    for state in (0xA, 0xB):  # key down, key up, as the keyboard itself sends them
+        event = AppKit.NSEvent.otherEventWithType_location_modifierFlags_timestamp_windowNumber_context_subtype_data1_data2_(  # noqa: E501
+            14, (0, 0), state << 8, 0, 0, None, 8, _MAC_KEYS[vk] << 16 | state << 8, -1
+        )
+        Quartz.CGEventPost(Quartz.kCGHIDEventTap, event.CGEvent())
+
+
 def _tap(vk: int, times: int = 1) -> None:
+    if _MAC:
+        return _mac_tap(vk, times)
     for _ in range(times):
         ctypes.windll.user32.keybd_event(vk, 0, 0, 0)
         ctypes.windll.user32.keybd_event(vk, 0, 2, 0)
@@ -595,12 +628,16 @@ def _show(p: Path) -> str:
 
 def _clipboard() -> str:
     r = subprocess.run(
-        [
+        ["pbpaste", "-Prefer", "txt"]
+        if _MAC
+        else [
             "powershell",
             "-NoProfile",
             "-Command",
             "[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-Clipboard -Raw",
         ],
+        # a Mac app started at login has no locale, and pbpaste then drops accents
+        env={**os.environ, "LC_CTYPE": "UTF-8"} if _MAC else None,
         capture_output=True,
         text=True,
         encoding="utf-8",
@@ -769,6 +806,9 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
             return f"Done: {action.replace('_', ' ')}."
         return f"Unknown media action {action}."
 
+    if name == "set_brightness" and _MAC:
+        return "I can't change the brightness on a Mac yet; use its brightness keys."
+
     if name == "set_brightness":
         level = max(0, min(int(args.get("level") or 0), 100))
         r = subprocess.run(
@@ -852,6 +892,12 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
         return _untrusted("the clipboard", text or "(the clipboard has no text)")
 
     if name == "lock_pc":
+        if _MAC:
+            subprocess.run(["pmset", "displaysleepnow"], check=True, timeout=15)
+            return (
+                "Screen off. It's locked if your Mac asks for the password right after "
+                "the screen turns off (System Settings, Lock Screen)."
+            )
         ctypes.windll.user32.LockWorkStation()
         return "PC locked."
 
@@ -886,6 +932,14 @@ def execute(action: str, args: dict[str, Any]) -> str:
         shutil.move(str(src), str(dest))
         return f"Moved {src.name} to {args['to']}."
     if action == "power":
+        mac = {
+            "sleep": ["pmset", "sleepnow"],
+            "restart": ["osascript", "-e", 'tell app "System Events" to restart'],
+            "shut down": ["osascript", "-e", 'tell app "System Events" to shut down'],
+        }
+        if _MAC:
+            subprocess.Popen(mac[args["action"]])
+            return f"Okay, {args['action']} now."
         cmd = {
             "sleep": ["rundll32.exe", "powrprof.dll,SetSuspendState", "0,1,0"],
             "restart": ["shutdown", "/r", "/t", "5"],

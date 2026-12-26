@@ -49,6 +49,12 @@ class Icon:
     title = ""
 
 
+def _drawn(app) -> None:  # noqa: ANN001
+    """On a Mac only the widget's loop draws the menu bar (sync_tray, main thread)."""
+    if ultron_desktop.IS_MAC:
+        app._retitle()
+
+
 def test_every_mode_the_server_reports_has_a_line(app):
     for mode in ultron_desktop.UltronApp.MODES:
         assert mode in MODES
@@ -90,6 +96,7 @@ def test_the_mode_is_read_from_the_server(app, monkeypatch):
 
     monkeypatch.setattr(ultron_desktop.httpx, "get", get)
     app._read_mode()
+    _drawn(app)
 
     assert seen == [f"{ultron_desktop.API}/v1/ultron/brain"]
     assert app.mode == "local"
@@ -116,6 +123,7 @@ def test_a_mode_change_retitles_without_a_state_change(app, monkeypatch):
     app.state = "thinking"
     app._retitle()
     app._read_mode()
+    _drawn(app)
 
     assert app.icon.title.endswith("· cloud")
     assert "Ultron: thinking" in app.icon.title
