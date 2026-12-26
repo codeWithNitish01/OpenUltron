@@ -71,6 +71,14 @@ export const memoryNote = (): string => {
 // --------------------------------------------------------------------- facts
 export type Want = { kind: 'weather' | 'news' | 'web'; query: string };
 
+// Is a place open, and when: holidays change it, and the AI can't know (issue #367).
+const HOURS = [
+  /\b(?:opening|closing|holiday|business|store) (?:hours|times?)\b/iu,
+  /\bthe hours (?:of|for|at)\b|^what are [\p{L}'’&. -]{2,60} hours\b/iu,
+  /\b(?:is|are|will) .{2,60} (?:open|closed) (?:today|tonight|tomorrow|now|late|this|on|at|for|over|until|till)\b/iu,
+  /\b(?:when|what time|how late) (?:does|do|is|are|will) .{2,60} (?:open|close|closed)\b/iu,
+];
+
 /** What has to be looked up for this question, or null when the AI can answer from what it knows. */
 export function wants(said: string): Want | null {
   const text = said.trim().replace(/^(?:(?:hey|ok|okay)\s+)?(?:ultron[\s,.!]+)?(?:(?:please|can you|could you)\s+)*/i, '').replace(/[\s.!?]+$/, '');
@@ -88,6 +96,7 @@ export function wants(said: string): Want | null {
   // Things that change: what the AI learned long ago would be wrong.
   if (words(text).length >= 3 && /\b(?:latest|currently|current (?:price|president|prime minister|ceo|champion|version|score)|right now|today'?s|price of|who won|live score|score of|release date|stock price|exchange rate)\b/i.test(text) && !/\b(?:my|your|you)\b/i.test(text))
     return { kind: 'web', query: text };
+  if (HOURS.some((r) => r.test(text)) && !/\b(?:my|your|you)\b/i.test(text)) return { kind: 'web', query: text };
   return null;
 }
 
