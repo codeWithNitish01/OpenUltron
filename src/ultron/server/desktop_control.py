@@ -1019,9 +1019,12 @@ def _picture(win: Any) -> tuple[Any, tuple[int, int, int, int]] | None:
     CURSOR["hidden"] = True  # Pilot's cursor must not be in the picture
     time.sleep(0.3)
     try:
-        return ImageGrab.grab(bbox=box, all_screens=True).convert("RGB"), box
+        img = ImageGrab.grab(bbox=box, all_screens=True).convert("RGB")
     finally:
         CURSOR["hidden"] = False
+    size = (box[2] - box[0], box[3] - box[1])
+    # a Retina screen gives two pixels a point, and clicks are counted in points
+    return (img if img.size == size else img.resize(size)), box
 
 
 def _read(win: Any) -> tuple[list[list[list]] | None, int, int]:
@@ -1356,7 +1359,7 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
             if any(e.password for e in items):
                 return "A password field is on screen, so I won't type. Please type it yourself."
             # ponytail: a Mac always reports a password box (AXSecureTextField) in
-            # items, and the OCR below is Windows-only, so it runs on Windows alone
+            # items, so only Windows has to read the labels
             if not _MAC and not any(e.type in _TEXT_BOXES for e in items):
                 # no text boxes to ask Windows about: read the labels instead
                 lines = _read(win)[0]

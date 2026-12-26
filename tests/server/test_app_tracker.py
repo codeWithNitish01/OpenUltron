@@ -1,4 +1,4 @@
-"""App usage totals (the sampler itself is Windows-only; the sums are not)."""
+"""App usage totals (what the sampler sees on a Mac: test_mac_screen_text)."""
 
 from datetime import date
 

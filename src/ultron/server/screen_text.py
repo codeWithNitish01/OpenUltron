@@ -1,4 +1,4 @@
-"""Find words on a screenshot with Windows' own OCR (nothing leaves the PC)."""
+"""Find words on a screenshot with the system's own OCR (nothing leaves the PC)."""
 
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 from typing import Any
@@ -23,8 +24,54 @@ _SECRET = re.compile(
 )
 
 
+def _mac_ocr(img: Any) -> list[list[list]] | None:
+    """The same with macOS' Vision framework."""
+    import io
+
+    try:
+        import objc
+        import Vision
+        from Foundation import NSData
+    except ImportError:
+        return None
+    buf = io.BytesIO()
+    img.save(buf, "png")
+    lines = []
+    with objc.autorelease_pool():
+        data = NSData.dataWithBytes_length_(buf.getvalue(), len(buf.getvalue()))
+        request = Vision.VNRecognizeTextRequest.alloc().init()
+        request.setUsesLanguageCorrection_(False)  # button names aren't sentences
+        request.setAutomaticallyDetectsLanguage_(True)
+        handler = Vision.VNImageRequestHandler.alloc().initWithData_options_(data, None)
+        ok, _error = handler.performRequests_error_([request], None)
+        if not ok:
+            return None
+        for seen in request.results() or []:
+            best = seen.topCandidates_(1)[0]
+            text, words = str(best.string()), []
+            for m in re.finditer(r"\S+", text):
+                # Vision counts in UTF-16 units: an emoji before the word is two
+                start = len(text[: m.start()].encode("utf-16-le")) // 2
+                length = len(m[0].encode("utf-16-le")) // 2
+                box, _error = best.boundingBoxForRange_error_((start, length), None)
+                if box is None:
+                    continue
+                b = box.boundingBox()  # 0..1, from the bottom left
+                width, height = b.size.width, b.size.height
+                x, y = b.origin.x, 1 - b.origin.y - height
+                words.append(
+                    [m[0], x * img.width, y * img.height]
+                    + [width * img.width, height * img.height]
+                )
+            if words:
+                lines.append(words)
+    return sorted(lines, key=lambda ws: (ws[0][2], ws[0][1]))  # top to bottom
+
+
 def ocr(img: Any, scale: int = 2) -> list[list[list]] | None:
     """Lines of [word, x, y, width, height] in *img* pixels; None if OCR can't run."""
+    if sys.platform == "darwin":
+        return _mac_ocr(img)
     # small UI text reads better enlarged
     scale = max(1, min(scale, _MAX_SIDE // max(img.width, img.height)))
     with tempfile.TemporaryDirectory() as tmp:

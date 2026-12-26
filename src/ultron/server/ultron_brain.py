@@ -253,7 +253,7 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "app_usage",
-            "description": "How long the user used each app on their Windows PC (minutes per app) and which app is open now.",
+            "description": "How long the user used each app on their computer (minutes per app) and which app is open now.",
             "parameters": {
                 "type": "object",
                 "properties": {
