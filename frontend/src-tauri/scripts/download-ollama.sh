@@ -131,9 +131,13 @@ case "$ARCHIVE_TYPE" in
             PYTHON_BIN="$(command -v python3 || command -v python)"
             "$PYTHON_BIN" -m zipfile -e "$ARCHIVE_FILE" "$OLLAMA_TMP_DIR"
         elif command -v powershell.exe >/dev/null 2>&1 && command -v cygpath >/dev/null 2>&1; then
-            WIN_ARCHIVE="$(cygpath -w "$ARCHIVE_FILE")"
+            # Expand-Archive needs a .zip extension; the temp download has none.
+            ZIP_FILE="$OLLAMA_TMP_DIR/ollama-archive.zip"
+            cp "$ARCHIVE_FILE" "$ZIP_FILE"
+            WIN_ARCHIVE="$(cygpath -w "$ZIP_FILE")"
             WIN_TMP="$(cygpath -w "$OLLAMA_TMP_DIR")"
             powershell.exe -NoProfile -Command "Expand-Archive -LiteralPath '$WIN_ARCHIVE' -DestinationPath '$WIN_TMP' -Force"
+            rm -f "$ZIP_FILE"
         else
             echo "No zip extractor found: install unzip or python" >&2
             exit 1

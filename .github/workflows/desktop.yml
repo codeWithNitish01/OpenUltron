@@ -420,9 +420,10 @@ jobs:
         uses: actions/cache@v6
         with:
           path: frontend/src-tauri/binaries/ollama-*
+          # No restore-keys: download-ollama.sh exits early when a sidecar
+          # exists, so restoring an entry from another tag or an older script
+          # would silently bundle the stale binary.
           key: ollama-${{ matrix.platform }}-${{ steps.ollama-release.outputs.tag }}-${{ hashFiles('frontend/src-tauri/scripts/download-ollama.sh') }}
-          restore-keys: |
-            ollama-${{ matrix.platform }}-${{ steps.ollama-release.outputs.tag }}-
 
       - name: Download Ollama sidecar
         shell: bash
