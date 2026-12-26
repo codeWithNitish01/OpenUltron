@@ -173,6 +173,8 @@ browser = [
     # Windows UI Automation: lets Ultron find and really click buttons in any
     # desktop app (and the browser's own prompts), not just inside web pages.
     "uiautomation>=2.0.20; sys_platform == 'win32'",
+    # Reads the words on a Mac's screen (Windows has its own OCR built in).
+    "pyobjc-framework-Vision>=11.0; sys_platform == 'darwin'",
 ]
 # Background Ultron desktop app: tray icon, offline "hey Ultron" wake word,
 # screenshots for local screen reading, calendar feed, natural voice.

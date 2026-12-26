@@ -215,6 +215,20 @@ def _apps() -> list[tuple[int, str]]:
     return list(seen.items())
 
 
+def front_app(idle_limit: float) -> str | None:
+    """The app in front, Ultron's own included; None if the screen is locked or nobody
+    touched the keyboard or mouse for *idle_limit* seconds. Needs no permission."""
+    with objc.autorelease_pool():  # called every few seconds from a plain thread
+        session = Quartz.CGSessionCopyCurrentDictionary() or {}
+        idle = Quartz.CGEventSourceSecondsSinceLastEventType(
+            Quartz.kCGEventSourceStateHIDSystemState, Quartz.kCGAnyInputEventType
+        )
+        if session.get("CGSSessionScreenIsLocked") or idle > idle_limit:
+            return None
+        apps = _apps()
+        return (apps[0][1] or None) if apps else None
+
+
 def _process(pid: int) -> str:
     """The program's own name, the same in every system language ("Calculator")."""
     try:

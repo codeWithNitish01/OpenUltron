@@ -1,4 +1,4 @@
-"""Windows app-usage tracker for Ultron ("what apps did I use today?").
+"""App-usage tracker for Ultron on Windows and macOS ("what apps did I use today?").
 
 Every 5 s, records which app is in the foreground, unless the user has been
 idle for 2+ minutes. Only app names are stored (never window titles: they can
@@ -87,6 +87,11 @@ def _db() -> sqlite3.Connection:
 
 def _foreground_app() -> str | None:
     """Friendly name of the foreground app, or None if idle/locked/unknown."""
+    if sys.platform == "darwin":
+        from ultron.server.mac_desktop import front_app
+
+        return front_app(IDLE_LIMIT_S)
+
     import ctypes
     import ctypes.wintypes as w
 
@@ -135,11 +140,16 @@ def _loop() -> None:
 
 
 def start() -> None:
-    """Start the background sampler once (Windows only)."""
+    """Start the background sampler once (Windows and macOS)."""
     global _started
     with _lock:
-        if _started or sys.platform != "win32":
+        if _started or sys.platform not in ("win32", "darwin"):
             return
+        if sys.platform == "darwin":
+            try:
+                import ultron.server.mac_desktop  # noqa: F401
+            except ImportError:  # installed without the desktop extras
+                return
         _started = True
     threading.Thread(target=_loop, name="ultron-app-tracker", daemon=True).start()
 
