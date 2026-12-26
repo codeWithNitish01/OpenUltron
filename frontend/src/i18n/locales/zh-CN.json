@@ -1,0 +1,161 @@
+{
+  "common": {
+    "save": "保存",
+    "saved": "已保存",
+    "cancel": "取消",
+    "close": "关闭",
+    "remove": "移除",
+    "retry": "重试",
+    "export": "导出",
+    "import": "导入",
+    "clear": "清空",
+    "clearConfirm": "再点一次确认",
+    "checking": "检查中…",
+    "connected": "已连接",
+    "disconnected": "未连接",
+    "notConfigured": "未配置",
+    "available": "可用",
+    "unavailable": "不可用",
+    "language": "语言",
+    "uiLanguage": "界面语言",
+    "documentation": "文档",
+    "projectSite": "项目网站"
+  },
+  "appearance": {
+    "title": "外观",
+    "ultronLook": "Ultron 外观",
+    "ultronLookDesc": "球体,或人形 3D 全息(Sentinel 模式)。显示在 Ultron 窗口中。",
+    "theme": "主题",
+    "themeDesc": "选择 Ultron 的外观",
+    "fontSize": "字体大小",
+    "timeZone": "时区",
+    "timeZoneDesc": "回答中的日期和时间使用此时区。当前:{{zone}}({{offset}})",
+    "automatic": "自动({{zone}})",
+    "light": "浅色",
+    "dark": "深色",
+    "system": "跟随系统",
+    "orb": "球体",
+    "humanoid": "人形",
+    "small": "小",
+    "default": "默认",
+    "large": "大"
+  },
+  "connection": {
+    "title": "连接",
+    "serverStatus": "服务器状态",
+    "notConnected": "未连接",
+    "apiUrl": "API 地址",
+    "apiUrlDesc": "后端运行在不同端口或主机时设置",
+    "apiKey": "API 密钥",
+    "apiKeyDesc": "仅当服务器启动时设置了 API 密钥才需要"
+  },
+  "inference": {
+    "title": "推理源",
+    "source": "来源",
+    "sourceDesc": "应用在哪里运行模型。重启后生效。",
+    "serverUrl": "服务器地址",
+    "serverUrlExample": "例如 LM Studio:http://localhost:1234/v1",
+    "model": "模型",
+    "modelDesc": "你的端点提供的模型 ID",
+    "serverType": "服务器类型",
+    "serverTypeDesc": "OpenAI 兼容引擎",
+    "apiKeyOptional": "API 密钥(可选)",
+    "apiKeyOptionalDesc": "仅当你的服务器需要时才填",
+    "customServer": "自定义 OpenAI 兼容服务器",
+    "bundledOllama": "内置 Ollama(默认)",
+    "saveSource": "保存推理源",
+    "savedRestart": "已保存——重启应用后生效。",
+    "failedToSave": "保存失败。"
+  },
+  "models": {
+    "title": "模型",
+    "localOllama": "本地模型 (Ollama)",
+    "localOllamaDesc": "可用于本地推理的模型",
+    "cloudProviders": "云服务商",
+    "cloudProvidersDesc": "绿点表示已配置 API 密钥",
+    "noModels": "未加载模型",
+    "pullHint": "在终端运行 {{command}} 来添加更多模型"
+  },
+  "apiKeys": {
+    "title": "API 密钥",
+    "openai": "OpenAI",
+    "openaiDesc": "GPT-4、GPT-3.5 等",
+    "anthropic": "Anthropic",
+    "anthropicDesc": "Claude 模型",
+    "google": "Google",
+    "googleDesc": "Gemini 模型",
+    "openrouter": "OpenRouter",
+    "openrouterDesc": "多服务商路由",
+    "atlasCloud": "Atlas Cloud",
+    "atlasCloudDesc": "通过 Atlas Cloud 路由的模型",
+    "savedSecure": "已存入安全存储",
+    "savedByServer": "已由本地服务器保存",
+    "failedToSaveKey": "保存 API 密钥失败",
+    "failedToRemoveKey": "移除 API 密钥失败"
+  },
+  "tools": {
+    "title": "工具",
+    "webSearch": "网页搜索",
+    "webSearchDesc": "网页搜索工具的 Tavily 密钥"
+  },
+  "memory": {
+    "title": "记忆",
+    "status": "记忆状态",
+    "useContext": "使用记忆上下文",
+    "useContextDesc": "自动将相关记忆注入对话",
+    "backend": "记忆后端",
+    "backendDesc": "使用哪个检索引擎",
+    "resultsToInject": "注入结果数",
+    "minRelevance": "最小相关度",
+    "maxContextTokens": "最大上下文 token 数",
+    "checking": "正在检查记忆后端…",
+    "notConfigured": "记忆未配置",
+    "entries": "{{backend}} 后端 —— {{entries}} 条记录",
+    "entriesCount": "{{entries}} 条记录"
+  },
+  "modelDefaults": {
+    "title": "模型默认值",
+    "temperature": "温度",
+    "maxTokens": "最大 token 数"
+  },
+  "speech": {
+    "title": "语音",
+    "speechToText": "语音转文字",
+    "speechToTextDesc": "启用麦克风输入进行语音听写",
+    "textToSpeech": "文字转语音",
+    "textToSpeechDesc": "在助手回复上显示朗读按钮",
+    "speakAutomatically": "自动朗读回复",
+    "speakAutomaticallyDesc": "每条助手回复完成后立即朗读",
+    "voice": "语音",
+    "voiceDesc": "用于语音回复的后端和音色",
+    "backendStatus": "后端状态",
+    "backendStatusDesc": "需要 Whisper、Deepgram 或其他语音后端",
+    "setupHint": "先配置一个语音后端才能使用语音输入。详见{{docs}}。"
+  },
+  "data": {
+    "title": "数据",
+    "conversations": "对话",
+    "conversationsStored": "{{count}} 条本地存储",
+    "clearAll": "清空所有数据",
+    "clearAllDesc": "永久删除所有对话"
+  },
+  "updates": {
+    "title": "更新",
+    "autoUpdate": "自动更新",
+    "autoUpdateDesc": "每 30 分钟自动检查新的桌面版本",
+    "checkUpdates": "检查更新",
+    "checkUpdatesDesc": "立即手动检查新版本",
+    "updateAvailable": "有新版本——见上方横幅",
+    "alreadyUpToDate": "已是最新",
+    "checkNow": "立即检查"
+  },
+  "about": {
+    "title": "关于",
+    "tagline": "设备端 AI 的编程抽象。",
+    "partOf": "隶属于 Intelligence Per Watt,斯坦福 SAIL 的一个研究项目。"
+  },
+  "settings": {
+    "title": "设置",
+    "subtitle": "应用偏好——外观、模型默认值、键盘快捷键和数据管理。"
+  }
+}
