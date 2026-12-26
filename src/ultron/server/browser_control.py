@@ -17,6 +17,8 @@ from __future__ import annotations
 import os
 import queue
 import re
+import shutil
+import sys
 import threading
 from pathlib import Path
 from typing import Any, Callable
@@ -26,9 +28,24 @@ from ultron.core.paths import get_config_dir
 
 PROFILE_DIR = get_config_dir() / "ultron-edge-profile"
 
+# Commands of the Chromium-family browsers on Linux, the first installed one is used.
+LINUX_BROWSERS = (
+    "microsoft-edge-stable",
+    "microsoft-edge",
+    "chromium",
+    "chromium-browser",
+    "google-chrome-stable",
+    "google-chrome",
+    "brave-browser",
+    "brave",
+)
+
 
 def _browser_binary() -> dict[str, str]:
-    """Edge if installed, else Brave (same engine). Ultron keeps its own profile."""
+    """Edge if installed, else another browser with its engine. Ultron keeps its own profile."""
+    if sys.platform.startswith("linux"):
+        exe = next(filter(None, map(shutil.which, LINUX_BROWSERS)), None)
+        return {"executable_path": exe} if exe else {"channel": "msedge"}
     roots = [
         root
         for key in ("ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA")
