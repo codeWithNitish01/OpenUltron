@@ -50,3 +50,10 @@ fnmatch-regex = "0.2"
 url = "2"
 rig-core = "0.31"
 schemars = "1"
+
+# Cargo strips release builds by default. On macOS that leaves the symbol string table
+# off its 8-byte alignment, and macOS 27 refuses to load the result ("mis-aligned
+# LINKEDIT string pool"), so `import openjarvis_rust` failed and the desktop app
+# stopped at startup.
+[profile.release]
+strip = false
