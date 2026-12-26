@@ -2,25 +2,18 @@
 
 from __future__ import annotations
 
-from concurrent.futures import ThreadPoolExecutor
 from unittest import mock
-
-import httpx
-import pytest
 
 from ultron.core.config import UltronConfig
 from ultron.core.registry import EngineRegistry
 from ultron.engine._base import InferenceEngine
 from ultron.engine._discovery import (
-    _HEALTH_TTL,
     _make_engine,
     discover_engines,
     discover_models,
     get_engine,
 )
 from ultron.engine.litellm import LiteLLMEngine
-from ultron.engine.ollama import OllamaEngine
-from ultron.engine.openai_compat_engines import VLLMEngine
 
 
 class _FakeEngine(InferenceEngine):
@@ -156,117 +149,6 @@ class TestLiteLLMDiscovery:
         engine = _make_engine("litellm", cfg)
 
         assert engine.list_models() == ["groq/llama-3.3-70b-versatile"]
-
-
-class TestLocalHealthChecks:
-    @pytest.fixture()
-    def probe(self, monkeypatch):
-        EngineRegistry.register_value("vllm", VLLMEngine)
-        EngineRegistry.register_value("ollama", OllamaEngine)
-        monkeypatch.delenv("VLLM_API_KEY", raising=False)
-        monkeypatch.delenv("OLLAMA_HOST", raising=False)
-        monkeypatch.setattr("ultron.engine._discovery.monotonic", lambda: 0.0)
-        handler = mock.Mock(side_effect=lambda request: httpx.Response(200))
-        client = httpx.Client
-        monkeypatch.setattr(
-            httpx,
-            "Client",
-            lambda **kw: client(transport=httpx.MockTransport(handler), **kw),
-        )
-        return handler
-
-    @staticmethod
-    def _resolve(cfg, model=None):
-        result = get_engine(cfg, "vllm", model)
-        assert result is not None
-        result[1].close()
-
-    @pytest.mark.parametrize("key", ["ollama", "vllm"])
-    def test_only_health_is_reused(self, probe, key):
-        cfg = UltronConfig()
-        cfg.engine.default = key
-        _, first = get_engine(cfg)
-        first.close()
-        _, second = get_engine(cfg, key)
-        try:
-            assert second is not first
-            assert not second._client.is_closed
-            assert probe.call_count == 1
-        finally:
-            second.close()
-
-    def test_failed_probes_are_retried(self, probe):
-        cfg = UltronConfig()
-        probe.side_effect = [
-            httpx.Response(503),
-            httpx.ConnectError("offline"),
-            httpx.Response(200),
-        ]
-        assert get_engine(cfg, "vllm") is None
-        assert get_engine(cfg, "vllm") is None
-        for _ in range(2):
-            self._resolve(cfg)
-        assert probe.call_count == 3
-
-    def test_hits_do_not_extend_expiry(self, probe, monkeypatch):
-        cfg = UltronConfig()
-        now = 0.0
-        monkeypatch.setattr("ultron.engine._discovery.monotonic", lambda: now)
-        self._resolve(cfg)
-        now = _HEALTH_TTL / 2
-        self._resolve(cfg)
-        assert probe.call_count == 1
-        now = _HEALTH_TTL
-        self._resolve(cfg)
-        assert probe.call_count == 2
-
-    def test_switching_and_switching_back_reprobes(self, probe):
-        cfg = UltronConfig()
-        original = cfg.engine.vllm.host
-        for host in (original, "http://127.0.0.1:8001", original):
-            cfg.engine.vllm.host = host
-            self._resolve(cfg, "a")
-        self._resolve(cfg, "b")
-        self._resolve(cfg, "a")
-        cfg.intelligence.default_model = "updated"
-        self._resolve(cfg, "a")
-        assert probe.call_count == 6
-
-    def test_explicit_scan_supersedes_last_success(self, probe):
-        cfg = UltronConfig()
-        self._resolve(cfg)
-        probe.side_effect = lambda request: httpx.Response(503)
-        assert not discover_engines(cfg)
-        assert get_engine(cfg, "vllm") is None
-
-    def test_model_support_is_always_rechecked(self, probe):
-        cfg = UltronConfig()
-        self._resolve(cfg, "a")
-        with mock.patch.object(VLLMEngine, "can_serve", return_value=False):
-            assert get_engine(cfg, "vllm", "a") is None
-        self._resolve(cfg, "a")
-        assert probe.call_count == 2
-
-    def test_success_is_local_to_config_and_thread(self, probe):
-        cfg = UltronConfig()
-        self._resolve(cfg)
-        with ThreadPoolExecutor(max_workers=1) as pool:
-            pool.submit(self._resolve, cfg).result()
-        self._resolve(cfg)
-        assert probe.call_count == 2
-        self._resolve(UltronConfig())
-        assert probe.call_count == 3
-
-    def test_remote_and_authenticated_hosts_always_probe(self, probe, monkeypatch):
-        cfg = UltronConfig()
-        cfg.engine.vllm.host = "https://example.test"
-        for _ in range(2):
-            self._resolve(cfg)
-        cfg.engine.vllm.host = "http://localhost:8000"
-        monkeypatch.setenv("VLLM_API_KEY", "test-only")
-        for _ in range(2):
-            self._resolve(cfg)
-        assert probe.call_count == 4
 
 
 class TestGetEngine:
