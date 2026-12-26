@@ -44,7 +44,8 @@ object PilotRules {
     fun silent(code: Int): String = when (code) {
         429, 402 -> "My AI's limit is used up for now. Try again later, or add another free key in Settings, AI and keys."
         401, 403 -> "My AI key wasn't accepted. Please check it in Settings, AI and keys."
-        else -> "None of my AIs answered. Try again in a moment."
+        0 -> "None of my AIs answered. Try again in a moment." // no answer in time, or an empty one
+        else -> "None of my AIs answered (error $code). Try again in a moment."
     }
 
     private val RESULT = Regex("""(?:=|\b(?:is|equals|shows?))\s*(-?\d[\d,.]*)""", RegexOption.IGNORE_CASE)
@@ -173,6 +174,9 @@ press enter"""
         RegexOption.IGNORE_CASE,
     )
 
+    // "Try 2 months for ₹0", "Start free trial": they sign you up, and it costs money later.
+    private val TRIAL = Regex("""\bfree trial\b|^\s*(try|get|start)\b.{0,25}(\bfree\b|\btrial\b|[₹$€£]\s?\d)""", RegexOption.IGNORE_CASE)
+
     // "Like Asha's post", "Comment on Asha's post": the post is the photo, not the act of posting.
     private val THEIR_POST = Regex("""\S+['’]s (post|update)\b""", RegexOption.IGNORE_CASE)
 
@@ -181,7 +185,7 @@ press enter"""
      * drafted: something is written on this screen, so "Comment" would publish it and not just open the box.
      */
     fun risky(label: String, codeName: String, drafted: Boolean = false): Boolean =
-        (label.isBlank() && codeName.isBlank()) || RISKY.containsMatchIn(label.replace(THEIR_POST, "")) || RISKY.containsMatchIn(words(codeName)) ||
+        (label.isBlank() && codeName.isBlank()) || RISKY.containsMatchIn(label.replace(THEIR_POST, "")) || RISKY.containsMatchIn(words(codeName)) || TRIAL.containsMatchIn(label) ||
             (drafted && Regex("""\bcomment\b""", RegexOption.IGNORE_CASE).containsMatchIn("$label ${words(codeName)}"))
 
     /** Enter sends in a chat, but only searches in a search box. */
@@ -211,4 +215,7 @@ press enter"""
     }
 
     fun typable(text: String): Boolean = !CARD.containsMatchIn(text)
+
+    /** A box for a code, PIN or password, by its words or its code name. */
+    fun secretField(label: String, codeName: String): Boolean = SECRET.containsMatchIn("$label ${words(codeName)}")
 }

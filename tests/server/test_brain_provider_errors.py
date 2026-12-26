@@ -38,6 +38,8 @@ def cloud(monkeypatch):
             if request.url.path.endswith("/api/chat"):
                 if isinstance(local, int):
                     return httpx.Response(local)
+                if isinstance(local, Exception):
+                    raise local
                 if local is None:
                     raise httpx.ConnectError("no local model")
                 line = json.dumps({"message": {"content": local}, "done": True})
@@ -138,6 +140,49 @@ def test_a_busy_provider_is_asked_again_when_nothing_else_answers(
     assert cloud.slept == [1, 2]
 
 
+def test_a_local_model_that_runs_out_of_time_counts_as_no_answer(cloud):
+    slow = httpx.ReadTimeout("timed out")
+    sent = cloud([503, {"content": "Hi."}], local=slow)  # busy: asked again
+    assert "Hi." in _ask() and len(sent) == 2
+    cloud([429], local=slow)
+    assert "usage limit" in _ask()
+    cloud([httpx.ReadTimeout("timed out")], local=slow)
+    assert "can't reach my AI brain" in _ask()
+
+
+def test_the_local_model_says_it_was_too_slow(monkeypatch):
+    def slow(*a, **kw):
+        raise httpx.ReadTimeout("timed out")
+
+    monkeypatch.setattr(ultron_brain.httpx, "post", slow)
+    monkeypatch.setattr(ultron_brain.httpx, "stream", slow)
+    with pytest.raises(ultron_brain._NoBrain, match="took too long"):
+        ultron_brain._local([])
+    with pytest.raises(ultron_brain._NoBrain, match="took too long"):
+        list(ultron_brain._local_stream([]))
+
+
+def test_a_local_answer_cut_off_halfway_is_not_started_again(monkeypatch):
+    class _Half(httpx.SyncByteStream):
+        def __iter__(self):
+            yield json.dumps({"message": {"content": "Half"}}).encode() + b"\n"
+            raise httpx.ReadTimeout("timed out")
+
+    client = httpx.Client(
+        transport=httpx.MockTransport(lambda r: httpx.Response(200, stream=_Half()))
+    )
+    monkeypatch.setattr(
+        ultron_brain.httpx,
+        "stream",
+        lambda m, u, timeout=None, **kw: client.stream(m, u, **kw),
+    )
+    said = []
+    with pytest.raises(httpx.ReadTimeout):
+        for text in ultron_brain._local_stream([]):
+            said.append(text)
+    assert said == ["Half"]
+
+
 def test_a_working_local_model_answers_without_waiting(cloud):
     sent = cloud([503], local="Hello from here.")
     assert _ask() == "Hello from here."
@@ -177,7 +222,8 @@ def test_omniroute_is_never_retried_here(cloud, key):
         ([400], "k", "can't reach my AI brain"),
     ],
 )
-def test_without_a_brain_it_says_why(cloud, replies, key, said):
+def test_without_a_brain_it_says_why(cloud, monkeypatch, replies, key, said):
+    monkeypatch.setenv("ULTRON_PROVIDER", "custom")
     sent = cloud(list(replies), key=key)
     assert said in _ask() and len(sent) == len(replies)  # only a busy one is retried
 
@@ -256,3 +302,42 @@ def test_shut_down_and_sleep_are_offered_as_different_choices():
     action = tools["power"]["parameters"]["properties"]["action"]
     assert action["enum"] == ["sleep", "restart", "shut down"]
     assert "never 'sleep'" in tools["power"]["description"]
+
+
+def test_the_reason_names_the_provider(monkeypatch):
+    """The user must know which provider hit its limit, not just 'my AI provider'.
+
+    The name only: the sentence is spoken, and ULTRON_API_BASE can carry a login.
+    """
+    monkeypatch.setenv("ULTRON_PROVIDER", "custom")
+    monkeypatch.setenv("ULTRON_API_BASE", "https://user:hunter2@api.moonshot.ai/v1")
+    said = ultron_brain._why_no_brain(RuntimeError("x"), {"Authorization": "Bearer k"})
+    assert "custom provider" in said
+    assert "api.moonshot.ai" not in said
+    assert "hunter2" not in said
+
+    monkeypatch.setenv("ULTRON_PROVIDER", "nvidia")
+    monkeypatch.delenv("ULTRON_API_BASE", raising=False)
+    said = ultron_brain._why_no_brain(RuntimeError("x"), {"Authorization": "Bearer k"})
+    assert "nvidia" in said
+
+    monkeypatch.setenv("ULTRON_PROVIDER", "")
+    said = ultron_brain._why_no_brain(RuntimeError("x"), {})
+    assert "OmniRoute" in said
+
+
+def test_omniroute_missing_or_empty_says_what_to_do(monkeypatch):
+    """Seen with a new OmniRoute (400, no such model) and with none at all (#293)."""
+    monkeypatch.delenv("ULTRON_PROVIDER", raising=False)
+    request = httpx.Request("POST", "http://127.0.0.1:20128/v1/chat/completions")
+    empty = httpx.HTTPStatusError(
+        "400", request=request, response=httpx.Response(400, request=request)
+    )
+    off = httpx.ConnectError("refused", request=request)
+    assert "no AI set up" in ultron_brain._why_no_brain(empty, {})
+    assert "isn't running" in ultron_brain._why_no_brain(off, {})
+    assert "--setup" in ultron_brain._why_no_brain(off, {})
+
+    monkeypatch.setenv("ULTRON_PROVIDER", "nvidia")
+    said = ultron_brain._why_no_brain(off, {"Authorization": "Bearer k"})
+    assert "OmniRoute" not in said
