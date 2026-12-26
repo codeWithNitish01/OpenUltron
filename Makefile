@@ -1,4 +1,4 @@
-.PHONY: setup build test lint format
+.PHONY: setup build test lint format build-doctor
 
 # Mirrors .github/workflows/ci.yml so `make test` matches CI locally.
 
@@ -17,3 +17,6 @@ lint:
 
 format:
 	uv run ruff format src/ tests/
+
+build-doctor:
+	bash scripts/build-doctor.sh
