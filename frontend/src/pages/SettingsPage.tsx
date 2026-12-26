@@ -29,6 +29,10 @@ import {
   getInferenceSource,
   setInferenceSource,
   getCloudKeyStatus,
+  fetchCloudFallback,
+  setCloudFallback,
+  fetchLocalModels,
+  setLocalModel,
   saveCloudKey,
   fetchToolCredentialStatus,
   saveToolCredentials,
@@ -41,24 +45,117 @@ import { isAutoUpdateDisabled, setAutoUpdateDisabled } from '../components/Deskt
 
 const CLOUD_KEY_STATUS_CHANGED = 'openjarvis-cloud-key-status-changed';
 
-function OllamaModelList() {
-  const [models, setModels] = useState<Array<{ name: string; size: number }>>([]);
+// A prompt that the offline model could not answer is text that has not left the PC yet.
+// Sending it to the cloud is a privacy decision, so the switch starts off, says what it
+// does in one line, and says nothing reassuring it cannot keep.
+function CloudFallbackSwitch() {
+  const [allow, setAllow] = useState(false);
+  const [loaded, setLoaded] = useState(false);
+  const [note, setNote] = useState('');
+
   useEffect(() => {
-    fetch('http://localhost:11434/api/tags')
-      .then(r => r.json())
-      .then(data => setModels((data.models || []).map((m: any) => ({ name: m.name, size: m.size }))))
-      .catch(() => setModels([]));
+    fetchCloudFallback()
+      .then(setAllow)
+      .catch(() => setAllow(false))
+      .finally(() => setLoaded(true));
   }, []);
-  if (models.length === 0) return <span className="text-xs" style={{ color: 'var(--color-text-tertiary)' }}>No models loaded</span>;
+
+  const toggle = async (next: boolean) => {
+    setNote('');
+    try {
+      setAllow(await setCloudFallback(next));
+    } catch {
+      setNote('Could not save that. The switch stays as it was.');
+    }
+  };
+
   return (
-    <div className="flex flex-wrap gap-1">
-      {models.map(m => (
-        <span key={m.name} className="flex items-center gap-1 px-2 py-0.5 rounded text-[10px]"
-          style={{ background: 'var(--color-bg-tertiary)', color: 'var(--color-text)' }}>
-          <span style={{ width: 6, height: 6, borderRadius: '50%', background: 'var(--color-success)', display: 'inline-block' }} />
-          {m.name} ({(m.size / 1e9).toFixed(1)} GB)
+    <div className="flex flex-col items-end gap-1">
+      <label className="flex items-center gap-2 cursor-pointer">
+        <input
+          type="checkbox"
+          aria-label="Try cloud if local fails"
+          checked={allow}
+          disabled={!loaded}
+          onChange={e => void toggle(e.target.checked)}
+        />
+        <span className="text-xs" style={{ color: 'var(--color-text)' }}>
+          {allow ? 'On — prompt may go to the cloud' : 'Off — nothing leaves this PC'}
         </span>
-      ))}
+      </label>
+      {note && <span className="text-[11px]" style={{ color: 'var(--color-text-tertiary)' }}>{note}</span>}
+    </div>
+  );
+}
+
+// The model that answers when the cloud can't is a real choice, not a build-time constant:
+// an install that has pulled three models should not be stuck with whichever one the
+// installer happened to pick. Only names Ollama reports are accepted, server-side, because
+// a typed name is usually a typo and the failure would only show up offline.
+function LocalModelPicker() {
+  const [models, setModels] = useState<string[]>([]);
+  const [selected, setSelected] = useState('');
+  const [ollama, setOllama] = useState<'ok' | 'unreachable' | 'loading'>('loading');
+  const [note, setNote] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  const load = useCallback(async () => {
+    try {
+      const state = await fetchLocalModels();
+      setModels(state.models);
+      setSelected(state.selected);
+      setOllama(state.ollama);
+    } catch {
+      setOllama('unreachable');
+    }
+  }, []);
+
+  useEffect(() => { void load(); }, [load]);
+
+  const choose = async (name: string) => {
+    setSaving(true);
+    setNote('');
+    try {
+      setSelected(await setLocalModel(name));
+      setNote(`Offline replies will use ${name}.`);
+    } catch (err) {
+      setNote(err instanceof Error ? err.message : 'Could not save that model.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  if (ollama === 'loading') {
+    return <span className="text-xs" style={{ color: 'var(--color-text-tertiary)' }}>Checking Ollama…</span>;
+  }
+  if (ollama === 'unreachable') {
+    return (
+      <span className="text-xs" style={{ color: 'var(--color-text-tertiary)' }}>
+        Ollama isn&apos;t running, so the offline model can&apos;t be chosen yet.
+      </span>
+    );
+  }
+  if (models.length === 0) {
+    return (
+      <span className="text-xs" style={{ color: 'var(--color-text-tertiary)' }}>
+        Ollama is running but has no models. Run <code className="px-1 py-0.5 rounded text-[11px]" style={{ background: 'var(--color-bg-tertiary)' }}>ollama pull qwen3.5:2b</code> first.
+      </span>
+    );
+  }
+  return (
+    <div className="flex flex-col items-end gap-1">
+      <select
+        aria-label="Offline model"
+        value={selected}
+        disabled={saving}
+        onChange={e => void choose(e.target.value)}
+        className="text-xs px-2 py-1 rounded-lg outline-none cursor-pointer"
+        style={{ background: 'var(--color-bg-tertiary)', color: 'var(--color-text)', border: '1px solid var(--color-border)' }}
+      >
+        {models.map(name => <option key={name} value={name}>{name}</option>)}
+        {!models.includes(selected) && <option value={selected}>{selected} (not installed)</option>}
+      </select>
+      {note && <span className="text-[11px]" style={{ color: 'var(--color-text-tertiary)' }}>{note}</span>}
     </div>
   );
 }
@@ -670,12 +767,15 @@ export function SettingsPage() {
 
           {/* Models */}
           <Section title="Models">
-            <SettingRow label="Local models (Ollama)" description="Models available for local inference">
-              <OllamaModelList />
+            <SettingRow label="Offline model (Ollama)" description="Answers when the cloud is unreachable">
+              <LocalModelPicker />
             </SettingRow>
             <div className="text-xs mt-2 px-1" style={{ color: 'var(--color-text-tertiary)' }}>
               Run <code className="px-1 py-0.5 rounded text-[11px]" style={{ background: 'var(--color-bg-tertiary)' }}>ollama pull &lt;model-name&gt;</code> in your terminal to add more models
             </div>
+            <SettingRow label="Try cloud if local fails" description="When the offline model can't answer, send that one prompt to the cloud">
+              <CloudFallbackSwitch />
+            </SettingRow>
             <SettingRow label="Cloud providers" description="Green dot means API key is configured">
               <div className="flex flex-wrap gap-3">
                 <CloudProviderStatus label="OpenAI" keyName="OPENAI_API_KEY" />
