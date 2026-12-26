@@ -39,6 +39,7 @@ def _run_app(
             if set_done_in_widget:
                 self._app.done = True
 
+    monkeypatch.setattr(ultron_desktop, "_MAC", False)  # the Mac has its own widget
     monkeypatch.setitem(sys.modules, "pystray", types.SimpleNamespace(Icon=_FakeIcon))
     monkeypatch.setattr(ultron_desktop.threading, "Thread", _FakeThread)
     monkeypatch.setattr(ultron_desktop, "Widget", _FakeWidget)

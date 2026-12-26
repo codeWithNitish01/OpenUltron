@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { useAppStore, type ThemeMode } from '../lib/store';
 import { authHeaders } from '../lib/api';
+import { hub } from '../lib/phone';
 import { deviceTimeZone, listTimeZones, resolveTimeZone, utcOffsetLabel } from '../lib/timezone';
 import {
   checkHealth,
@@ -293,14 +294,14 @@ export function SettingsPage() {
   const updateSettings = useAppStore((s) => s.updateSettings);
   const [avatar, setAvatar] = useState('orb');
   useEffect(() => {
-    fetch('/v1/ultron/presence', { headers: authHeaders() })
+    fetch(hub() + '/v1/ultron/presence', { headers: authHeaders() })
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => d?.look && setAvatar(d.look))
       .catch(() => {});
   }, []);
   const switchAvatar = (look: string) => {
     setAvatar(look);
-    fetch(`/v1/ultron/sentinel?on=${look === 'humanoid'}`, { method: 'POST', headers: authHeaders() }).catch(() => {});
+    fetch(`${hub()}/v1/ultron/sentinel?on=${look === 'humanoid'}`, { method: 'POST', headers: authHeaders() }).catch(() => {});
     showSaved();
   };
   const conversations = useAppStore((s) => s.conversations);

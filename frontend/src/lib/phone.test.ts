@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { cameraCommand, askedLook, isBlack, lookCommand, shownLook, withImage } from './phone';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { cameraCommand, askedLook, hub, isBlack, lookCommand, shownLook, withImage } from './phone';
 
 describe('cameraCommand', () => {
   it.each([
@@ -97,4 +97,25 @@ it('draws the orb until the humanoid can be seen, and in the camera view', () =>
   expect(shownLook('humanoid', true, false)).toBe('humanoid');
   expect(shownLook('humanoid', true, true)).toBe('orb');
   expect(shownLook('orb', true, false)).toBe('orb');
+});
+
+describe('hub', () => {
+  const as = (userAgent: string, app: boolean) => {
+    vi.stubGlobal('navigator', { userAgent });
+    vi.stubGlobal('window', app ? { __TAURI_INTERNALS__: {} } : {});
+  };
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('stays same-origin in a browser', () => {
+    as('Macintosh', false);
+    expect(hub()).toBe('');
+  });
+  it('is the local server in the desktop app, whose own pages answer every other path', () => {
+    as('Macintosh', true);
+    expect(hub()).toBe('http://127.0.0.1:8000');
+  });
+  it('is not this phone when no PC is linked', () => {
+    as('Android', true);
+    expect(hub()).toBe('');
+  });
 });

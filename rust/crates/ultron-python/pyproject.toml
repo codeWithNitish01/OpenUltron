@@ -8,5 +8,15 @@ version = "0.1.0"
 description = "Rust extension module for Ultron"
 requires-python = ">=3.10"
 
+# uv keeps the built extension until one of these changes. By default it only looks
+# at this file, so a fix in the workspace's build settings never reached anyone.
+[tool.uv]
+cache-keys = [
+    { file = "pyproject.toml" },
+    { file = "Cargo.toml" },
+    { file = "../../Cargo.toml" },
+    { file = "../../Cargo.lock" },
+]
+
 [tool.maturin]
 manifest-path = "Cargo.toml"

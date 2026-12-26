@@ -7,11 +7,12 @@
  * user's own key, speaks with Android's voice, and queues chat lines to upload
  * to the PC's history on the next sync.
  *
- * On the PC (browser HUD or desktop app) none of this applies: hub() is '' and
- * every call stays same-origin, exactly as before.
+ * On the PC none of this applies. In a browser hub() is '', so calls stay same-origin.
+ * The installed desktop app serves its own pages, not the API, so there hub() is the
+ * local server's address.
  */
 import { invoke } from '@tauri-apps/api/core';
-import { authHeaders, isTauri } from './api';
+import { authHeaders, getBase, isTauri } from './api';
 import { copyPcKeys, type Paid, type Provider } from './brain';
 import { parseTailnetAddress } from './qr';
 import { getLinkSecrets, LINK_SECRET_KEYS, saveLinkSecrets, useVault, type LinkSecrets } from './vault';
@@ -82,8 +83,12 @@ export function saveLink(l: PhoneLink): void {
 let synced = false;
 export const isSynced = (): boolean => !onPhone() || synced;
 
-/** Prefix for Ultron API calls: '' on the PC, the PC's address on a synced phone. */
-export const hub = (): string => (onPhone() && synced ? loadLink().address : '');
+/** Prefix for Ultron API calls: '' in a browser, the local server's address in the
+ *  desktop app, the PC's address on a synced phone. */
+export const hub = (): string => {
+  if (onPhone()) return synced ? loadLink().address : '';
+  return isTauri() ? getBase() : '';
+};
 
 /** Is the PC reachable right now? Updates hub(). On sync, uploads queued chat. */
 export async function checkLink(): Promise<boolean> {

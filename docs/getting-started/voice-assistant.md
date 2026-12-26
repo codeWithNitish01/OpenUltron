@@ -17,7 +17,7 @@ This guide provides the official, self-contained setup path for running OpenUltr
 
 | Component | Requirement | Notes |
 |---|---|---|
-| OS | Windows 10/11 (full orb + PC tools), macOS, or Linux | Server, CLI, and browser HUD run on all three OSes |
+| OS | Windows 10/11 or macOS (full orb + PC tools), or Linux | Server, CLI, and browser HUD run on all three OSes |
 | Python | 3.11 – 3.13 | Python 3.14 is unsupported (`requires-python = ">=3.11,<3.14"`) |
 | `uv` | Latest | Python package and virtual-environment manager |
 | Node.js | 22.22+ | Required for the HUD frontend (and optional OmniRoute) |
@@ -130,6 +130,9 @@ curl -fsS http://127.0.0.1:8000/health
   ```
 
   Or double-click `Start Ultron.cmd` in the repository root.
+
+- **macOS desktop orb + menu bar icon + HUD**: double-click `Start Ultron.command`
+  in the repository root, then allow the [permissions it needs](macos.md#desktop-app-orb-voice-and-pilot).
 
 - **Any OS (API server + browser HUD)**:
 

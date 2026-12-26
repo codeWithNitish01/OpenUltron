@@ -556,7 +556,8 @@ def start(monkeypatch, tmp_path):
 def test_main_starts_ultron(start, printed):
     assert launcher.main([]) == 0
     assert start["app_starts"] == 1
-    assert printed[-2].startswith("[OK] Ultron is running")
+    # On a Mac, the permissions still missing are listed after it.
+    assert any(line.startswith("[OK] Ultron is running") for line in printed)
 
 
 def test_main_with_no_start_only_checks(start):

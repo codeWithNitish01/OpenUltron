@@ -2,8 +2,9 @@
 and always listening for "Ultron".
 
 Run:  .venv\\Scripts\\pythonw.exe -m ultron.ultron_desktop   (Windows)
-      .venv/bin/python -m ultron.ultron_desktop            (Linux)
-(the tray menu can also make it start at login).
+      .venv/bin/python -m ultron.ultron_desktop            (macOS, Linux)
+(the tray menu can also make it start at login). On a Mac the menu bar icon, orb,
+window and offline voice are in ultron_mac.
 
 Privacy by design:
 - Microphone audio never leaves this PC. The wake word (openWakeWord) and
@@ -41,6 +42,7 @@ import numpy as np
 
 from ultron import first_run, voice_id
 from ultron.core.paths import get_config_dir
+from ultron.first_run import SETUP_HINT
 from ultron.server.browser_control import LINUX_BROWSERS
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -60,6 +62,10 @@ AUTOSTART = (
     / "autostart"
     / "ultron.desktop"
 )  # Linux: the freedesktop login-autostart entry
+
+_MAC = sys.platform == "darwin"
+if _MAC:
+    from ultron import ultron_mac
 
 log = logging.getLogger("ultron.desktop")
 
@@ -117,7 +123,9 @@ def load_env() -> None:
         "UV_NO_SYNC": "1",
     }.items():
         os.environ.setdefault(k, v)
-    os.environ["PATH"] += os.pathsep + r"C:\Program Files\eSpeak NG"
+    os.environ["PATH"] += os.pathsep + (
+        ultron_mac.extra_path() if _MAC else r"C:\Program Files\eSpeak NG"
+    )
     try:
         for line in KEYS.read_text(encoding="utf-8-sig").splitlines():
             line = line.strip()
@@ -291,9 +299,10 @@ def ensure_services() -> list[str]:
         if omni is None:
             log.warning(
                 "OmniRoute isn't installed and no ULTRON_PROVIDER is set, so Ultron "
-                "answers from the local model only. Run 'Start Ultron.cmd --setup' "
+                "answers from the local model only. Run '%s' "
                 "to pick a cloud provider, or install OmniRoute "
-                "(npm install -g omniroute)."
+                "(npm install -g omniroute).",
+                SETUP_HINT,
             )
             problems.append("No cloud brain set up: answering from the local model")
             want_omni = False
@@ -367,6 +376,9 @@ def stop_server() -> None:
     import psutil
 
     port = int(API.rsplit(":", 1)[1])
+    if _MAC:
+        ultron_mac.stop_listener(port)
+        return
     for c in psutil.net_connections("tcp"):
         if c.laddr and c.laddr.port == port and c.status == "LISTEN" and c.pid:
             try:
@@ -395,6 +407,9 @@ def stop_services() -> None:
 
 
 def set_autostart(on: bool) -> None:
+    if _MAC:
+        ultron_mac.set_autostart(on, ROOT)
+        return
     if not IS_WIN:
         if on:
             AUTOSTART.parent.mkdir(parents=True, exist_ok=True)
@@ -421,6 +436,8 @@ def set_autostart(on: bool) -> None:
 
 
 def autostart_on() -> bool:
+    if _MAC:
+        return ultron_mac.autostart_on()
     if not IS_WIN:
         return AUTOSTART.is_file()
     import winreg
@@ -521,6 +538,9 @@ class Mouth:
         sd.stop()
         if self._sapi is not None:
             try:
+                if _MAC:
+                    self._sapi.stop()
+                    return
                 self._sapi.Speak("", 3)  # SVSFlagsAsync | SVSFPurgeBeforeSpeak
             except Exception:
                 pass
@@ -539,6 +559,10 @@ class Mouth:
         return ultron_voice.synth(text, self.s.get("voice") or None)
 
     def _local(self, text: str, gen: int) -> None:
+        if _MAC:
+            self._sapi = self._sapi or ultron_mac.Say()
+            self._sapi.speak(text, lambda: gen == self.gen)
+        return
         if not IS_WIN:
             espeak = shutil.which("espeak-ng") or shutil.which("espeak")
             if not espeak:
@@ -693,7 +717,7 @@ def _mic_api() -> int:
     """The audio API whose mics are listed: MME on Windows, PortAudio's default elsewhere."""
     import sounddevice as sd
 
-    if not IS_WIN:
+    if not IS_WIN:  # a Mac has only Core Audio
         return sd.default.hostapi
     return next(i for i, h in enumerate(sd.query_hostapis()) if h["name"] == "MME")
 
@@ -963,6 +987,8 @@ _HUD_PROC: list[subprocess.Popen] = []  # Linux: the HUD's own browser instance
 
 def _hud_window() -> int:
     """The open HUD app window (Edge, titled just "Ultron"), or 0."""
+    if _MAC:
+        return int(ultron_mac.HUD.open)
     if not IS_WIN:
         return 0
     from ctypes import wintypes
@@ -987,6 +1013,8 @@ _HUD_LAUNCH_LOCK = threading.Lock()
 
 def _focus_hud() -> bool:
     """Bring an existing HUD window to the front, returning True if one was found."""
+    if _MAC:
+        return ultron_mac.focus_hud()
     hwnd = _hud_window()
     if not hwnd:
         return False
@@ -1050,7 +1078,9 @@ def open_hud() -> None:
                 time.sleep(1)
             if _focus_hud():
                 return
-            if EDGE:  # fixed exe paths, arg lists, no shell (semgrep false positive)
+            if _MAC:
+                ultron_mac.show_hud(url)
+            elif EDGE:  # fixed exe paths, arg lists, no shell (semgrep false positive)
                 args = [str(EDGE), f"--app={url}", "--window-size=1280,820"]
                 if not IS_WIN:  # own profile = own process, so we can tell it is open
                     args.append(f"--user-data-dir={HOME_DIR / 'hud-browser'}")
@@ -1080,6 +1110,9 @@ _HUD_RECT: list[int] = []  # where the HUD window was before it floated
 def float_hud(on: bool) -> None:
     """Vision mode while Ultron works on the PC: shrink the HUD window to a small camera
     that stays on top of every app (drag it by its title bar), then put it back."""
+    if _MAC:
+        ultron_mac.float_hud(on)
+        return
     if not IS_WIN:  # shortcut: Wayland can't pin or move another app's window
         return
     from ctypes import wintypes
@@ -1562,7 +1595,7 @@ class UltronApp:
                 checked=lambda _i: bool(self.s.get("ollama_autostart", False)),
             ),
             Item(
-                "Pilot mode (I drive the PC)",
+                f"Pilot mode (I drive the {'Mac' if _MAC else 'PC'})",
                 lambda *_: self._set_pilot(not self.pilot),
                 checked=lambda _i: bool(self.pilot),
             ),
@@ -1604,7 +1637,7 @@ class UltronApp:
         icon.stop()
 
     def notify(self, text: str) -> None:
-        """A Windows notification from the tray icon (best effort)."""
+        """A system notification from the tray icon (best effort)."""
         try:
             self.icon.notify(text, "Ultron")
         except Exception:
@@ -1640,8 +1673,8 @@ class UltronApp:
 
         # Linux: open Tk before the tray starts. Tk holds the GIL while it connects to X,
         # and pystray grabs the whole X server for a moment: together they deadlock.
-        widget = None if IS_WIN else Widget(self)
-        self.icon = pystray.Icon(
+        widget = None if IS_WIN or _MAC else Widget(self)
+        self.icon = (ultron_mac.Icon if _MAC else pystray.Icon)(
             "ultron",
             self._image(self.COLORS["starting"]),
             "Ultron: starting up",
@@ -1649,7 +1682,7 @@ class UltronApp:
         )
         threading.Thread(target=self._boot, daemon=True, name="ultron-boot").start()
         self.icon.run_detached()  # tray runs in the background; the widget needs the main thread
-        (widget or Widget(self)).run()
+        (widget or (ultron_mac.Widget if _MAC else Widget)(self)).run()
         if self.done:
             # Daemon threads still hold native PortAudio/ctranslate2/COM state; Py_FinalizeEx
             # crashes with 0xc0000374 on Windows, causing watchdog() to restart after Quit.
@@ -1712,6 +1745,15 @@ def main() -> None:
         watchdog()
         return
     # One copy only (a second one would answer every question twice).
+    if _MAC:
+        lock = HOME_DIR / "desktop.lock"
+        if not ultron_mac.claim(lock):
+            if "--open" in sys.argv:
+                ultron_mac.ask_running_copy_to_open(lock)
+            return
+        ultron_mac.prepare()
+        run_app()
+        return
     if already_running():
         if "--open" in sys.argv:  # already running: the shortcut just opens the window
             open_hud()
@@ -1721,6 +1763,10 @@ def main() -> None:
         ctypes.windll.shcore.SetProcessDpiAwareness(2)
     except Exception:
         pass
+    run_app()
+
+
+def run_app() -> None:
     load_env()
     open_hud()  # always show the window with the orb, also after a restart
     try:

@@ -75,6 +75,7 @@ def test_open_hud_deduplicates_rapid_clicks(monkeypatch: pytest.MonkeyPatch) -> 
     gate = threading.Event()
     calls: list[list[str]] = []
 
+    monkeypatch.setattr(ultron_desktop, "_MAC", False)  # the Mac opens no browser
     monkeypatch.setattr(ultron_desktop, "_hud_window", lambda: 0)
     monkeypatch.setattr(ultron_desktop, "EDGE", Path("msedge.exe"))
     monkeypatch.setattr(ultron_desktop, "_is_hud", lambda p: gate.wait(2) and p == 5173)
@@ -103,6 +104,7 @@ def test_open_hud_rechecks_window_before_launching_edge(
         focus_count += 1
         return next(focus_checks, True)
 
+    monkeypatch.setattr(ultron_desktop, "_MAC", False)
     monkeypatch.setattr(ultron_desktop, "_focus_hud", fake_focus)
     monkeypatch.setattr(ultron_desktop, "EDGE", Path("msedge.exe"))
     monkeypatch.setattr(ultron_desktop, "_is_hud", lambda p: p == 5173)
