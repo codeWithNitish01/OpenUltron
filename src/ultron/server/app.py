@@ -24,6 +24,9 @@ from ultron.server.comparison import comparison_router
 from ultron.server.connectors_router import create_connectors_router
 from ultron.server.dashboard import dashboard_router
 from ultron.server.digest_routes import create_digest_router
+from ultron.server.ledger_routes import (
+    configure_ledger_routes,
+)
 from ultron.server.research_router import router as research_router
 from ultron.server.routes import router
 from ultron.server.upload_router import router as upload_router
@@ -482,6 +485,7 @@ def create_app(
     app.include_router(upload_router)
     app.include_router(research_router)
     app.include_router(analytics_router)
+    configure_ledger_routes(app, _cfg)
     from ultron import ultron_voice
     from ultron.server import app_tracker, assistant_tools
     from ultron.server.ultron_brain import ultron_router
