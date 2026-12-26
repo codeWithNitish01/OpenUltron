@@ -9,12 +9,6 @@
   #stage { position: fixed; inset: 0; display: grid; place-items: center; opacity: 0; transition: opacity .6s; }
   canvas { display: block; background: #030102; }
 </style>
-<script type="importmap">
-{ "imports": {
-    "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
-    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
-} }
-</script>
 </head>
 <body>
 <div id="stage"><canvas id="c"></canvas></div>
@@ -1186,6 +1180,8 @@ async function loadDefaultBust() {
   } catch (e) { console.warn('Sentinel: head scan unavailable, using the procedural bust.', e); }
   setBust([buildHead(), buildNeck(), buildTorso()]);
   st.bust = 'procedural';
+  // Offline at start (airplane mode, a dropped connection): swap in the scan once back online.
+  addEventListener('online', () => { if (st.bust === 'procedural') loadDefaultBust(); }, { once: true });
 }
 
 rnd = mulberry32(5);
