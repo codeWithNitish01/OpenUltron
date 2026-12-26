@@ -1022,8 +1022,15 @@ def _why_no_brain(exc: Exception, headers: dict[str, str]) -> str:
             f"OmniRoute, which connects me to an AI, {problem}. To pick an AI with a "
             "free key instead, close me and run Start Ultron.cmd --setup."
         )
+    why = ""
+    if status:
+        why = f" It answered with error {status}."
+    elif isinstance(exc, _UNREACHABLE):
+        why = " Check your internet connection."
+    elif isinstance(exc, httpx.TimeoutException):
+        why = " It took too long to answer."
     return (
-        f"I can't reach my AI brain ({who}) right now. Details are in "
+        f"I can't reach my AI brain ({who}) right now.{why} Details are in "
         "desktop-services.log."
     )
 

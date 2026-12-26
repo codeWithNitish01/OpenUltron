@@ -154,7 +154,7 @@ export async function fetchHistory(limit = 30): Promise<HistoryEntry[]> {
   if (!isSynced()) return readQueue().slice(-limit);
   try {
     const r = await fetch(`${hub()}/v1/ultron/history?limit=${limit}`, { headers: authHeaders() });
-    return r.ok ? ((await r.json()).entries as HistoryEntry[]) : [];
+    return r.ok ? (((await r.json()).entries as HistoryEntry[] | undefined) ?? []) : [];
   } catch {
     return [];
   }
