@@ -131,8 +131,9 @@ def test_forget(said):
     + ["no elimine nada", "no puedes borrar eso", "se me olvidó la cita"],
 )
 def test_a_negated_forget_never_forgets(said):
-    assert assistant_tools.run("forget", {"fact": "dirección"}, said) == (
-        assistant_tools.REFUSED["forget"]
+    assert (
+        assistant_tools.run("forget", {"fact": "dirección"}, said)
+        == (assistant_tools.REFUSED["forget"])
     )
 
 
@@ -165,8 +166,9 @@ def test_remind(said):
     + ["no ponga una alarma", "no olvides que soy alérgico", "¿sonó la alarma?"],
 )
 def test_a_negated_or_cancelled_reminder_sets_none(said):
-    assert assistant_tools.run("set_reminder", {"text": "x"}, said) == (
-        assistant_tools.REFUSED["remind"]
+    assert (
+        assistant_tools.run("set_reminder", {"text": "x"}, said)
+        == (assistant_tools.REFUSED["remind"])
     )
 
 
