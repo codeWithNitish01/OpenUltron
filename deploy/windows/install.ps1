@@ -586,7 +586,8 @@ if (Test-Path (Join-Path $frontendDir 'package.json')) {
     Write-Warn2 "frontend/package.json not found - skipping frontend build."
 }
 
-# 9b. Desktop and Start Menu shortcuts
+# ---------------------------------------------------------------------------
+# 9c. Desktop and Start Menu shortcuts
 # ---------------------------------------------------------------------------
 
 # The launcher itself writes them (`ultron.launcher --shortcut`) through
