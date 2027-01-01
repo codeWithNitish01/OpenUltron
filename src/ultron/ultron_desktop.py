@@ -13,6 +13,8 @@ Privacy by design:
   nearby conversation isn't transcribed and sent to the cloud.
 - "Private voice" in the tray speaks with the offline Windows voice (espeak-ng on
   Linux), so reply text isn't sent to Microsoft's online neural voice either.
+- Transcript content is never written to desktop.log (length/word count
+  only), including pre-wake bursts and non-owner speech.
 - The mic pauses while the HUD page is listening (no double answers), and
   "Listening" in the tray turns it off completely.
 """
@@ -771,7 +773,11 @@ class Ears:
             without_timestamps=True,
         )
         heard = " ".join(seg.text for seg in segs)
-        log.info("Burst: %r", heard.strip()[:80])
+        # Pre-wake ambient speech: never log the words, only their shape.
+        # The transcript exists to check for the wake word, not to persist
+        # bystanders' conversation in desktop.log.
+        stripped = heard.strip()
+        log.info("Burst: %d chars, %d words", len(stripped), len(stripped.split()))
         return heard
 
     def run(self) -> None:
@@ -916,7 +922,14 @@ class Ears:
         )
         text = " ".join(seg.text for seg in segs).strip()
         text = _WAKE_PREFIX.sub("", text).strip()
-        log.info("Heard: %s", text[:200])
+        # Shape only, never the words: commands can carry secrets, and this
+        # line is also reached for non-owner speech in follow-up/barge-in.
+        log.info(
+            "Heard: %d chars, %d words (wake_word=%s)",
+            len(text),
+            len(text.split()),
+            wake_word,
+        )
         if not text or _HALLUCINATION.match(text):
             if wake_word:
                 self.app.mouth.say("Yes, sir?")
