@@ -392,6 +392,17 @@ fn project_root_near_executable(exe: &std::path::Path) -> Option<std::path::Path
     None
 }
 
+/// Bring the main window back from hidden/minimized and focus it. A bare
+/// `set_focus()` on a hidden window does nothing visible, so relaunching
+/// while hidden looked like the app never started (#340).
+fn reveal_main_window(app: &tauri::AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.show();
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+    }
+}
+
 // ---------------------------------------------------------------------------
 // BackendManager — owns the Ollama + Ultron server child processes
 // ---------------------------------------------------------------------------
@@ -405,6 +416,24 @@ impl ChildHandle {
     /// child, and killing uv outright left that server running for good: the next
     /// launch attached to it and ran old code. So the whole process group is told.
     async fn kill(&mut self) {
+        // Windows has no process groups to signal, and killing `uv` alone
+        // leaves its Python child holding the port after Quit (#340).
+        // `taskkill /T` walks the tree while `uv` is still alive to anchor
+        // it: first without /F so the server can shut down cleanly, then
+        // forced if it is still running after the grace period.
+        #[cfg(windows)]
+        if let Some(pid) = self.child.id() {
+            taskkill_tree(pid, false).await;
+            if tokio::time::timeout(Duration::from_secs(4), self.child.wait())
+                .await
+                .is_ok()
+            {
+                // uv is gone; force anything it left behind too.
+                taskkill_tree(pid, true).await;
+                return;
+            }
+            taskkill_tree(pid, true).await;
+        }
         #[cfg(unix)]
         if let Some(pid) = self.child.id() {
             signal_group(pid, "-TERM").await;
@@ -420,6 +449,30 @@ impl ChildHandle {
         }
         let _ = self.child.kill().await;
     }
+}
+
+/// Arguments for killing `pid` and every process below it; `force` adds /F.
+/// Kept pure (and compiled under `test` on every platform) so the tree-kill
+/// flags are covered even where the Windows path itself cannot run.
+#[cfg(any(windows, test))]
+fn taskkill_args(pid: u32, force: bool) -> Vec<String> {
+    let mut args = vec!["/PID".to_string(), pid.to_string(), "/T".to_string()];
+    if force {
+        args.push("/F".to_string());
+    }
+    args
+}
+
+/// Kill `pid` and every process below it (`taskkill /T`); `force` adds /F.
+#[cfg(windows)]
+async fn taskkill_tree(pid: u32, force: bool) {
+    let mut cmd = tokio::process::Command::new("taskkill");
+    cmd.args(taskkill_args(pid, force));
+    let _ = cmd
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .await;
 }
 
 /// Signal every process in the group `pid` leads (see `spawn_owned_child`).
@@ -1998,7 +2051,10 @@ async fn fetch_models(api_url: String) -> Result<serde_json::Value, String> {
 }
 
 #[tauri::command]
-async fn run_ultron_command(args: Vec<String>) -> Result<String, String> {
+async fn run_ultron_command(
+    backend: tauri::State<'_, SharedBackend>,
+    args: Vec<String>,
+) -> Result<String, String> {
     let uv_bin = resolve_bin("uv");
 
     let mut cmd_args = vec!["run".to_string(), "ultron".to_string()];
@@ -2020,6 +2076,7 @@ async fn run_ultron_command(args: Vec<String>) -> Result<String, String> {
     if !is_serve {
         // Short-lived command (e.g. `stop`, `status`): wait for it and return
         // its captured output.
+        cmd.kill_on_drop(true);
         let output = cmd
             .output()
             .await
@@ -2034,19 +2091,48 @@ async fn run_ultron_command(args: Vec<String>) -> Result<String, String> {
     // `ultron serve` is a long-running server that never exits. The old code
     // used `.output()`, which waits for the process to exit and so hung this
     // command forever — the "Start" button never resolved (#531). Spawn it
-    // detached instead, drain stderr (a full 4 KB Windows pipe can otherwise
-    // stall the child mid-startup, #309), and poll /health for readiness.
-    cmd.stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::piped());
-    let mut child = cmd
-        .spawn()
-        .map_err(|e| format!("Failed to launch ultron serve: {}", e))?;
-
-    let tail: StderrTail = Arc::new(Mutex::new(Vec::new()));
-    if let Some(stderr) = child.stderr.take() {
-        spawn_ultron_stderr_drainer(stderr, tail.clone());
+    // instead, drain stderr (a full 4 KB Windows pipe can otherwise stall
+    // the child mid-startup, #309), and poll /health for readiness. The
+    // child is registered in BackendManager like the boot-path server, so
+    // `stop_all` on Quit can actually stop it; discarding the Child here
+    // orphaned it with the port still held (#340).
+    let already_managed = backend.lock().await.ultron.is_some();
+    if !already_managed {
+        cmd.stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::piped());
+        let mut child = spawn_owned_child(&mut cmd)
+            .map_err(|e| format!("Failed to launch ultron serve: {}", e))?;
+        let stderr_handle = child.stderr.take();
+        let tail = {
+            let mut mgr = backend.lock().await;
+            // A boot may have registered its own server while we spawned;
+            // never replace a live handle (that would orphan its child).
+            if mgr.ultron.is_some() {
+                // Kill the duplicate we just spawned and poll the managed
+                // server's health below instead.
+                drop(mgr);
+                ChildHandle { child }.kill().await;
+                return poll_ultron_health(&backend, true).await;
+            }
+            let tail = mgr.ultron_stderr_tail.clone();
+            mgr.ultron = Some(ChildHandle { child });
+            tail
+        };
+        if let Some(stderr) = stderr_handle {
+            spawn_ultron_stderr_drainer(stderr, tail);
+        }
     }
 
+    poll_ultron_health(&backend, already_managed).await
+}
+
+/// Poll /health until the managed `ultron serve` answers, exits, or times
+/// out. `already_managed` servers belong to the boot path, so a timeout
+/// leaves them alone; one started by `run_ultron_command` is stopped.
+async fn poll_ultron_health(
+    backend: &SharedBackend,
+    already_managed: bool,
+) -> Result<String, String> {
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(2))
         .build()
@@ -2057,18 +2143,35 @@ async fn run_ultron_command(args: Vec<String>) -> Result<String, String> {
     loop {
         // Surface an early crash (bad venv, missing Rust ext, etc.) right away
         // instead of waiting out the full readiness timeout.
-        if let Ok(Some(status)) = child.try_wait() {
-            let stderr = String::from_utf8_lossy(tail.lock().await.as_slice()).into_owned();
+        let exited = {
+            let mut mgr = backend.lock().await;
+            match mgr.ultron.as_mut() {
+                Some(handle) => match handle.child.try_wait() {
+                    Ok(Some(status)) => {
+                        mgr.ultron = None;
+                        Some(status.code())
+                    }
+                    _ => None,
+                },
+                // stop_all took it while we were polling.
+                None if !already_managed => {
+                    return Err("ultron serve was stopped before becoming healthy.".into());
+                }
+                None => None,
+            }
+        };
+        if let Some(code) = exited {
+            let stderr = read_ultron_stderr_tail(backend).await;
             return Err(format!(
                 "ultron serve exited (code {:?}) before becoming healthy:\n{}",
-                status.code(),
+                code,
                 stderr.trim()
             ));
         }
         if let Ok(resp) = client.get(&url).send().await {
             if resp.status().is_success() {
-                // Leave the server running (the Child is detached on drop —
-                // kill_on_drop defaults to false); `stop` tears it down.
+                // Leave the server running under BackendManager; Quit and
+                // `stop_backend` tear it down via `stop_all`.
                 return Ok(format!(
                     "ultron serve is ready on http://127.0.0.1:{}",
                     ULTRON_PORT
@@ -2076,6 +2179,15 @@ async fn run_ultron_command(args: Vec<String>) -> Result<String, String> {
             }
         }
         if tokio::time::Instant::now() >= deadline {
+            // Do not leave an unhealthy server we started running unseen;
+            // a pre-existing managed server is the boot path's to stop.
+            if !already_managed {
+                let mut mgr = backend.lock().await;
+                if let Some(mut handle) = mgr.ultron.take() {
+                    drop(mgr);
+                    handle.kill().await;
+                }
+            }
             return Err(format!(
                 "ultron serve did not become healthy on port {} within 120s.",
                 ULTRON_PORT
@@ -3398,9 +3510,9 @@ pub fn run() {
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            if let Some(window) = app.get_webview_window("main") {
-                let _ = window.set_focus();
-            }
+            // Relaunching while hidden/minimized must bring the window back,
+            // not just focus an invisible one (#340).
+            reveal_main_window(app);
         }))
         .setup(move |app| {
             // System tray
@@ -3425,11 +3537,19 @@ pub fn run() {
                 .on_menu_event(move |app, event| match event.id().as_ref() {
                     "show" => {
                         if let Some(window) = app.get_webview_window("main") {
-                            if window.is_visible().unwrap_or(false) {
+                            let minimized = window.is_minimized().unwrap_or(false);
+                            if window.is_visible().unwrap_or(false) && !minimized {
+                                // On Linux the tray icon needs a
+                                // StatusNotifier/AppIndicator host; without
+                                // one, hiding leaves no tray and no window
+                                // (#340). Minimize instead so the taskbar/
+                                // dock entry remains a way back.
+                                #[cfg(target_os = "linux")]
+                                let _ = window.minimize();
+                                #[cfg(not(target_os = "linux"))]
                                 let _ = window.hide();
                             } else {
-                                let _ = window.show();
-                                let _ = window.set_focus();
+                                reveal_main_window(app);
                             }
                         }
                     }
@@ -3507,14 +3627,42 @@ pub fn run() {
         ])
         .build(tauri::generate_context!())
         .expect("error while building OpenUltron Desktop")
-        .run(move |_app, event| {
-            // Exit, not ExitRequested: macOS's own Quit (Cmd+Q) only sends Exit. And
-            // wait for it, or the app is gone before the server has been stopped.
-            if let tauri::RunEvent::Exit = event {
+        .run(move |app, event| {
+            // Stop the backend before the process goes away, or `uv` and its
+            // Python child outlive the app with no tray/window and the port
+            // still held (#340). ExitRequested is held with prevent_exit
+            // until stop_all has run to completion; the second request (from
+            // the app.exit below) is let through by the once-guard. A
+            // relaunch (updater) must not be turned into a plain quit, so it
+            // stops the backend synchronously without preventing the exit.
+            // Exit is the fallback for macOS Cmd+Q, which only sends Exit.
+            use std::sync::atomic::{AtomicBool, Ordering};
+            static SHUTDOWN_STARTED: AtomicBool = AtomicBool::new(false);
+            let stop_backend = |backend: &SharedBackend| {
                 let b = backend.clone();
                 tauri::async_runtime::block_on(async move {
                     b.lock().await.stop_all().await;
                 });
+            };
+            match event {
+                tauri::RunEvent::ExitRequested { code, api } => {
+                    if SHUTDOWN_STARTED.swap(true, Ordering::SeqCst) {
+                        return;
+                    }
+                    if code == Some(tauri::RESTART_EXIT_CODE) {
+                        stop_backend(&backend);
+                        return;
+                    }
+                    api.prevent_exit();
+                    stop_backend(&backend);
+                    app.exit(code.unwrap_or(0));
+                }
+                tauri::RunEvent::Exit => {
+                    if !SHUTDOWN_STARTED.swap(true, Ordering::SeqCst) {
+                        stop_backend(&backend);
+                    }
+                }
+                _ => {}
             }
         });
 }
@@ -4528,5 +4676,19 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(300)).await;
             assert!(!alive(&grandchild));
         });
+    }
+
+    /// The Windows quit path must kill the whole tree (`uv` plus the Python
+    /// server below it), gracefully first and forced only as the fallback.
+    #[test]
+    fn taskkill_targets_the_whole_tree() {
+        assert_eq!(
+            super::taskkill_args(1234, false),
+            vec!["/PID", "1234", "/T"]
+        );
+        assert_eq!(
+            super::taskkill_args(1234, true),
+            vec!["/PID", "1234", "/T", "/F"]
+        );
     }
 }
