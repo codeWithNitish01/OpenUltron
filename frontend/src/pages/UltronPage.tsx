@@ -10,6 +10,7 @@ import { isAccentHex, isGreyish, readableAccent } from '../lib/accent';
 import { awake, giveUp, playOut } from '../lib/awake';
 import { isHindi, replyIn, replyLanguage } from '../lib/language';
 import { isBargeIn, isPastEcho, shouldBargeIn, STOP_WORDS } from '../lib/echo';
+import { loopKey, withoutLoop } from '../lib/repeat';
 import { afterReply, backoff, BANNER, isDown, type Refusal } from '../lib/refusal';
 import { checkNoAudio, checkOwnerPcm, ignoredNote, isIgnoredNote, type Verdict } from '../lib/voiceCheck';
 import { SupportBill } from '../components/SupportBill';
@@ -227,21 +228,21 @@ function systemPrompt(s: Settings, brief = false): string {
 
 function cleanForSpeech(text: string, creator = ''): string {
   const by = creator ? `created by ${creator}` : 'created by my creator';
-  return text
+  return withoutLoop(text
     .replace(/<think>[\s\S]*?(<\/think>|$)/g, '')
     // ponytail: Nemotron ignores persona prompts (verified against NVIDIA's API
     // directly), so rename it in the output. Swap models if this ever leaks.
     .replace(/\b(a |an )?(large )?language model (called |named )?Nemotron\b/gi, 'Ultron')
     .replace(/\bNemotron\b/gi, 'Ultron')
     .replace(/\b(a |an )?(large )?language model\b/gi, 'an Artificial Intelligence')
-    .replace(/\b(trained|created|made|developed|built) by (the )?(researchers |team )?(from |at )?NVIDIA( researchers| team)?/gi, by)
+    .replace(/\b(trained|created|made|developed|built) by (the )?(researchers |team )?(from |at )?NVIDIA(?:'s|’s)?( researchers| team)?/gi, by)
     // Creator name is applied here, on this PC only; the cloud model never sees it.
     .replace(/\b(created |made |built )?by (your|my|the user's) creator\b/gi, by)
     .replace(/\bbuilt on Ultron\b/gi, by)
     .replace(/[*_#`>~]/g, '')
     .replace(/\[(.*?)\]\(.*?\)/g, '$1')
     .replace(/\s+/g, ' ')
-    .trim();
+    .trim());
 }
 
 /** Yields content deltas (and the serving model) from an OpenAI-style SSE stream. */
@@ -1202,9 +1203,15 @@ export function UltronPage() {
       let playing: Promise<void> = Promise.resolve();
       // Phone away from the PC: no PC voice, so Android's own (playBrowser -> native).
       const engine = isSynced() ? s.engine : 'browser';
+      const said = new Set<string>(); // sentences already voiced in this reply (#606)
       const speak = (sentence: string) => {
         const clean = cleanForSpeech(sentence, s.creator);
         if (!/[a-z0-9\u0900-\u097f]/i.test(clean)) return; // Hindi-only sentences are speech too
+        // cleanForSpeech only sees one streamed sentence at a time, so a loop
+        // across sentences is caught here, before it is voiced again.
+        const key = loopKey(clean);
+        if (key.length >= 20 && said.has(key)) return;
+        said.add(key);
         const audio =
           engine === 'kokoro'
             ? synthesizeSpeech(clean, { voiceId: s.kokoroVoice, speed: s.rate, signal: abort.signal }).catch(() => null)
