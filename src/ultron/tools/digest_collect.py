@@ -425,7 +425,11 @@ class DigestCollectTool(BaseTool):
     """Collect recent data from multiple connectors for digest synthesis."""
 
     tool_id = "digest_collect"
-    is_local = True
+    # Aggregates third-party content (email, Slack, RSS, Hacker News, ...)
+    # whose authors are not the user. Non-local so ToolExecutor
+    # injection-scans/wraps the output before the model sees it (and
+    # boundary-scans the outbound arguments).
+    is_local = False
 
     @property
     def spec(self) -> ToolSpec:
