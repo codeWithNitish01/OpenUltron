@@ -216,3 +216,21 @@ class TestBuildChannelKwargs:
         cfg = ChannelConfig()
         kwargs = build_channel_kwargs(cfg, "telegram")
         assert "allowed_chat_ids" not in kwargs
+
+
+    def test_discord_forwards_allowed_user_ids(self):
+        from ultron.system._channel_kwargs import build_channel_kwargs
+
+        cfg = ChannelConfig()
+        cfg.discord.bot_token = "tok"
+        cfg.discord.allowed_user_ids = "111, 222"
+        kwargs = build_channel_kwargs(cfg, "discord")
+        assert kwargs.get("bot_token") == "tok"
+        assert kwargs.get("allowed_user_ids") == "111, 222"
+
+    def test_discord_omits_empty_allowed_user_ids(self):
+        from ultron.system._channel_kwargs import build_channel_kwargs
+
+        cfg = ChannelConfig()
+        kwargs = build_channel_kwargs(cfg, "discord")
+        assert "allowed_user_ids" not in kwargs

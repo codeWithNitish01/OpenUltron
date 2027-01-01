@@ -435,3 +435,62 @@ class TestWireChannelEndToEnd:
         # #516: message_reference is the inbound message id, NOT the channel id.
         assert payload["message_reference"] == {"message_id": "111122223333444455"}
         assert payload["message_reference"]["message_id"] != "987654321098765432"
+
+
+def _gateway_message(*, author_id=111, bot=False, content="hello"):
+    return SimpleNamespace(
+        author=SimpleNamespace(id=author_id, bot=bot),
+        content=content,
+        id=222,
+        channel=SimpleNamespace(id=333),
+    )
+
+
+class TestDispatchFiltering:
+    """Inbound filtering: bots, empty content, sender allowlist."""
+
+    def _channel(self, **kw):
+        ch = DiscordChannel(bot_token="tok", **kw)
+        seen = []
+        ch.on_message(seen.append)
+        return ch, seen
+
+    def test_human_message_dispatched(self):
+        ch, seen = self._channel()
+        assert ch._dispatch_message(_gateway_message()) is True
+        assert [(m.sender, m.content, m.conversation_id) for m in seen] == [
+            ("111", "hello", "333")
+        ]
+
+    def test_other_bot_ignored(self):
+        # Regression: only self was filtered, so another bot/webhook in a
+        # shared server could drive the agent (bot-to-bot reply loops).
+        ch, seen = self._channel()
+        assert ch._dispatch_message(_gateway_message(bot=True)) is False
+        assert seen == []
+
+    def test_self_ignored(self):
+        ch, seen = self._channel()
+        msg = _gateway_message()
+        assert ch._dispatch_message(msg, client_user=msg.author) is False
+        assert seen == []
+
+    def test_empty_content_ignored(self):
+        ch, seen = self._channel()
+        assert ch._dispatch_message(_gateway_message(content="  ")) is False
+        assert seen == []
+
+    def test_allowlist_blocks_unlisted_sender(self):
+        ch, seen = self._channel(allowed_user_ids="999, 888")
+        assert ch._dispatch_message(_gateway_message(author_id=111)) is False
+        assert seen == []
+
+    def test_allowlist_admits_listed_sender(self):
+        ch, seen = self._channel(allowed_user_ids=" 111 ,222")
+        assert ch._dispatch_message(_gateway_message(author_id=111)) is True
+        assert len(seen) == 1
+
+    def test_empty_allowlist_admits_any_human(self):
+        ch, seen = self._channel(allowed_user_ids="")
+        assert ch._dispatch_message(_gateway_message(author_id=424242)) is True
+        assert len(seen) == 1

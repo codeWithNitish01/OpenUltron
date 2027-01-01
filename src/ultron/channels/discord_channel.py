@@ -28,6 +28,11 @@ class DiscordChannel(BaseChannel):
     ----------
     bot_token:
         Discord bot token.  Falls back to ``DISCORD_BOT_TOKEN`` env var.
+    allowed_user_ids:
+        Comma-separated Discord user IDs allowed to interact.  Empty
+        (the default, matching Telegram's ``allowed_chat_ids``) accepts
+        any human sender; set it to restrict who can drive the agent
+        from a shared server.  Other bots are always ignored.
     bus:
         Optional event bus for publishing channel events.
     """
@@ -38,9 +43,13 @@ class DiscordChannel(BaseChannel):
         self,
         bot_token: str = "",
         *,
+        allowed_user_ids: str = "",
         bus: Optional[EventBus] = None,
     ) -> None:
         self._token = bot_token or os.environ.get("DISCORD_BOT_TOKEN", "")
+        self._allowed_user_ids = {
+            uid.strip() for uid in allowed_user_ids.split(",") if uid.strip()
+        }
         self._bus = bus
         self._handlers: List[ChannelHandler] = []
         self._status = ChannelStatus.DISCONNECTED
@@ -266,30 +275,7 @@ class DiscordChannel(BaseChannel):
 
             @client.event
             async def on_message(message):
-                if message.author == client.user:
-                    return
-                cm = ChannelMessage(
-                    channel="discord",
-                    sender=str(message.author.id),
-                    content=message.content,
-                    message_id=str(message.id),
-                    conversation_id=str(message.channel.id),
-                )
-                for handler in self._handlers:
-                    try:
-                        handler(cm)
-                    except Exception:
-                        logger.exception("Discord handler error")
-                if self._bus is not None:
-                    self._bus.publish(
-                        EventType.CHANNEL_MESSAGE_RECEIVED,
-                        {
-                            "channel": cm.channel,
-                            "sender": cm.sender,
-                            "content": cm.content,
-                            "message_id": cm.message_id,
-                        },
-                    )
+                self._dispatch_message(message, client.user)
 
             loop = asyncio.new_event_loop()
             asyncio.set_event_loop(loop)
@@ -323,6 +309,50 @@ class DiscordChannel(BaseChannel):
                 self._client = None
                 self._async_stop_event = None
                 self._loop = None
+
+    def _dispatch_message(self, message: Any, client_user: Any = None) -> bool:
+        """Dispatch one gateway message to handlers; False if filtered out.
+
+        Only self was filtered before, so any other bot (or webhook) in a
+        shared server could drive the agent -- and two Ultron bots would
+        reply to each other forever.  Attachment-only messages (empty
+        content) were likewise dispatched as empty queries.  When
+        ``allowed_user_ids`` is configured, only those senders get through,
+        in DMs and guild channels alike (sender, not channel: a shared
+        channel must not grant every member access).
+        """
+        author = message.author
+        if author == client_user or getattr(author, "bot", False):
+            return False
+        if not (message.content or "").strip():
+            return False
+        sender = str(author.id)
+        if self._allowed_user_ids and sender not in self._allowed_user_ids:
+            logger.debug("Ignoring Discord message from unlisted user %s", sender)
+            return False
+        cm = ChannelMessage(
+            channel="discord",
+            sender=sender,
+            content=message.content,
+            message_id=str(message.id),
+            conversation_id=str(message.channel.id),
+        )
+        for handler in self._handlers:
+            try:
+                handler(cm)
+            except Exception:
+                logger.exception("Discord handler error")
+        if self._bus is not None:
+            self._bus.publish(
+                EventType.CHANNEL_MESSAGE_RECEIVED,
+                {
+                    "channel": cm.channel,
+                    "sender": cm.sender,
+                    "content": cm.content,
+                    "message_id": cm.message_id,
+                },
+            )
+        return True
 
     def _publish_sent(self, channel: str, content: str, conversation_id: str) -> None:
         """Publish a CHANNEL_MESSAGE_SENT event on the bus."""
