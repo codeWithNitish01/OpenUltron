@@ -69,14 +69,30 @@ class TestLoopGuard:
         bus = EventBus(record_history=True)
         return LoopGuard(config, bus=bus), bus
 
-    def test_identical_calls_blocked(self):
-        guard, bus = self._make_guard(max_identical_calls=2)
-        v1 = guard.check_call("calc", '{"x": 1}')
-        assert not v1.blocked
-        # Rust backend uses a HashSet — blocks on the second identical call
-        v2 = guard.check_call("calc", '{"x": 1}')
-        assert v2.blocked
-        assert "identical" in v2.reason.lower()
+    @pytest.mark.parametrize("backend", ["python", "rust"])
+    def test_identical_calls_blocked(self, backend):
+        guard, _ = self._make_guard(max_identical_calls=2)
+        if backend == "python":
+            guard._rust_impl = None
+        elif guard._rust_impl is None:
+            pytest.skip("Rust extension unavailable")
+        for _ in range(2):
+            assert not guard.check_call("calc", '{"x": 1}').blocked
+        verdict = guard.check_call("calc", '{"x": 1}')
+        assert verdict.blocked
+        assert "identical" in verdict.reason.lower()
+
+    @pytest.mark.parametrize("backend", ["python", "rust"])
+    def test_poll_budget_is_per_tool(self, backend):
+        guard, _ = self._make_guard(poll_tool_budget=3)
+        if backend == "python":
+            guard._rust_impl = None
+        elif guard._rust_impl is None:
+            pytest.skip("Rust extension unavailable")
+        for tool in ("timer_poll", "sensor_poll"):
+            for i in range(3):
+                assert not guard.check_call(tool, str(i)).blocked
+            assert guard.check_call(tool, "3").blocked
 
     def test_different_args_not_blocked(self):
         guard, _ = self._make_guard(max_identical_calls=2)

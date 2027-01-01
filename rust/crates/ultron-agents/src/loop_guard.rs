@@ -1,14 +1,14 @@
 //! Loop guard — detect and prevent agent loops.
 
 use sha2::{Digest, Sha256};
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, VecDeque};
 
-#[allow(dead_code)]
 pub struct LoopGuard {
-    seen_hashes: HashSet<String>,
+    /// Call counts keyed by the SHA-256 of (tool, arguments).
+    call_counts: HashMap<String, usize>,
     recent_calls: VecDeque<String>,
+    poll_counts: HashMap<String, usize>,
     poll_budget: usize,
-    poll_count: usize,
     max_identical: usize,
     max_ping_pong: usize,
 }
@@ -16,10 +16,10 @@ pub struct LoopGuard {
 impl LoopGuard {
     pub fn new(max_identical: usize, max_ping_pong: usize, poll_budget: usize) -> Self {
         Self {
-            seen_hashes: HashSet::new(),
+            call_counts: HashMap::new(),
             recent_calls: VecDeque::new(),
+            poll_counts: HashMap::new(),
             poll_budget,
-            poll_count: 0,
             max_identical,
             max_ping_pong,
         }
@@ -29,13 +29,24 @@ impl LoopGuard {
     pub fn check(&mut self, tool_name: &str, arguments: &str) -> Option<String> {
         let hash = self.hash_call(tool_name, arguments);
 
-        // Check identical calls
-        if self.seen_hashes.contains(&hash) {
+        let count = self.call_counts.entry(hash).or_insert(0);
+        *count += 1;
+        if *count > self.max_identical {
             return Some(format!(
-                "Loop detected: identical call to '{tool_name}' with same arguments"
+                "Loop detected: identical call to '{tool_name}' repeated {count} times (max {}).",
+                self.max_identical
             ));
         }
-        self.seen_hashes.insert(hash);
+
+        // Check the per-tool poll budget.
+        let count = self.poll_counts.entry(tool_name.to_string()).or_insert(0);
+        *count += 1;
+        if *count > self.poll_budget {
+            return Some(format!(
+                "Poll budget exceeded for '{tool_name}': {count} calls made (budget: {})",
+                self.poll_budget
+            ));
+        }
 
         // Check ping-pong pattern (A-B-A-B)
         self.recent_calls.push_back(tool_name.to_string());
@@ -59,22 +70,13 @@ impl LoopGuard {
             }
         }
 
-        // Check poll budget
-        self.poll_count += 1;
-        if self.poll_count > self.poll_budget {
-            return Some(format!(
-                "Poll budget exceeded: {} calls made (budget: {})",
-                self.poll_count, self.poll_budget
-            ));
-        }
-
         None
     }
 
     pub fn reset(&mut self) {
-        self.seen_hashes.clear();
+        self.call_counts.clear();
         self.recent_calls.clear();
-        self.poll_count = 0;
+        self.poll_counts.clear();
     }
 
     fn hash_call(&self, tool_name: &str, arguments: &str) -> String {
@@ -106,8 +108,16 @@ mod tests {
     #[test]
     fn test_identical_call_detection() {
         let mut guard = LoopGuard::default();
+        // Default is max_identical = 50: calls 1..=50 are allowed, the 51st is
+        // a loop. The old assertion expected a block on the second call, which
+        // was the off-by-one bug.
         assert!(guard.check("calc", r#"{"expr":"2+2"}"#).is_none());
-        assert!(guard.check("calc", r#"{"expr":"2+2"}"#).is_some());
+        assert!(guard.check("calc", r#"{"expr":"2+2"}"#).is_none());
+        for _ in 0..48 {
+            assert!(guard.check("calc", r#"{"expr":"2+2"}"#).is_none());
+        }
+        let blocked = guard.check("calc", r#"{"expr":"2+2"}"#).expect("51st call blocked");
+        assert!(blocked.contains("repeated 51 times"));
     }
 
     #[test]
@@ -129,13 +139,38 @@ mod tests {
     }
 
     #[test]
-    fn test_poll_budget() {
+    fn test_poll_budget_is_per_tool() {
         let mut guard = LoopGuard::new(1000, 100, 3);
-        assert!(guard.check("t1", "a1").is_none());
-        assert!(guard.check("t2", "a2").is_none());
-        assert!(guard.check("t3", "a3").is_none());
-        let result = guard.check("t4", "a4");
-        assert!(result.is_some());
-        assert!(result.unwrap().contains("Poll budget"));
+        for i in 0..3 {
+            assert!(
+                guard.check("timer_poll", &format!("n={i}")).is_none(),
+                "timer_poll call {i} should be allowed"
+            );
+        }
+        assert!(guard.check("timer_poll", "n=3").is_some());
+
+        // A second polling tool must start with a clean budget.
+        for i in 0..3 {
+            assert!(
+                guard.check("sensor_poll", &format!("n={i}")).is_none(),
+                "sensor_poll call {i} should be allowed"
+            );
+        }
+        assert!(guard.check("sensor_poll", "n=3").is_some());
+    }
+
+    #[test]
+    fn test_reset_clears_both_counters() {
+        let mut guard = LoopGuard::new(2, 4, 2);
+        for _ in 0..2 {
+            assert!(guard.check("a", "1").is_none());
+        }
+        assert!(guard.check("a", "1").is_some());
+        for i in 0..2 {
+            assert!(guard.check("b", &format!("n={i}")).is_none());
+        }
+        guard.reset();
+        assert!(guard.check("a", "1").is_none());
+        assert!(guard.check("b", "n=0").is_none());
     }
 }
