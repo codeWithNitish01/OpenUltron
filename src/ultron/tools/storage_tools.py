@@ -83,6 +83,9 @@ class MemoryRetrieveTool(BaseTool):
     """MCP-exposed tool: retrieve from memory backend."""
 
     tool_id = "memory_retrieve"
+    # Retrieved chunks may be ingested third-party content (indexed
+    # downloads, synced documents), not just the user's own notes.
+    untrusted_output = True
 
     def __init__(self, backend: MemoryBackend | None = None) -> None:
         self._backend = backend
@@ -151,6 +154,9 @@ class MemorySearchTool(BaseTool):
     """MCP-exposed tool: search memory with agent-friendly formatting."""
 
     tool_id = "memory_search"
+    # Retrieved chunks may be ingested third-party content (indexed
+    # downloads, synced documents), not just the user's own notes.
+    untrusted_output = True
 
     def __init__(self, backend: MemoryBackend | None = None) -> None:
         self._backend = backend

@@ -44,6 +44,10 @@ class KnowledgeSQLTool(BaseTool):
     """Run read-only SQL against the knowledge store for aggregation queries."""
 
     tool_id = "knowledge_sql"
+    # Output is ingested third-party content (synced email/Slack/Notion,
+    # uploads) resurfaced from a local store: the query stays on-device,
+    # but the returned text is untrusted and must be injection-scanned.
+    untrusted_output = True
 
     def __init__(self, store: Optional[KnowledgeStore] = None) -> None:
         self._store = store
