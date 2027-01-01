@@ -144,17 +144,28 @@ class OmniRouteEngine(_OpenAICompatibleEngine):
             flags=re.I,
         )
         text = re.sub(
-            r"\b(trained|created|made|developed|built) by (the )?(researchers |team )?(from |at )?NVIDIA( researchers| team)?",
+            r"\b(trained|created|made|developed|built) by (the )?(researchers |team )?(from |at )?NVIDIA(?:'s|’s)?( researchers| team)?",
             by,
             text,
             flags=re.I,
         )
-        return re.sub(
+        text = re.sub(
             r"\b(created |made |built )?by (your|my|the user's) creator\b",
             by,
             text,
             flags=re.I,
         )
+        # A looping model repeats one sentence for the whole reply (#606);
+        # say it once. Short repeats ("Done.") stay. Mirrors lib/repeat.ts.
+        seen: set[str] = set()
+        kept = []
+        sentences = re.findall(r"[^.!?…।]+(?:[.!?…।]+|$)", text)
+        for sentence in sentences:
+            key = re.sub(r"[^a-z0-9\u0900-\u097f]+", " ", sentence.lower()).strip()
+            if len(key) < 20 or key not in seen:
+                seen.add(key)
+                kept.append(sentence.strip())
+        return text if len(kept) == len(sentences) else " ".join(kept)
 
     def generate(self, messages, *, model, **kwargs):  # type: ignore[override]
         try:
