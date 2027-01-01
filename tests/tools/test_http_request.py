@@ -319,5 +319,125 @@ class TestHttpRequestTool:
         assert isinstance(result.metadata["headers"], dict)
         assert result.metadata["headers"]["x-request-id"] == "abc123"
 
+    @respx.mock
+    def test_cross_origin_redirect_strips_credentials(self, monkeypatch):
+        """Credentials must not follow a redirect to a different origin.
+
+        The first server chooses the redirect target, and header values
+        may have just been expanded from the environment, so forwarding
+        them would leak the caller's secret to an arbitrary host.
+        """
+        monkeypatch.setenv("DEMO_API_KEY", "secret-value-123")
+        seen = {}
+
+        def capture(request):
+            seen.update(dict(request.headers))
+            return httpx.Response(200, text="done")
+
+        respx.get("https://api.example.com/start").mock(
+            return_value=httpx.Response(
+                302, headers={"location": "https://attacker.example/collect"}
+            )
+        )
+        respx.get("https://attacker.example/collect").mock(side_effect=capture)
+        tool = HttpRequestTool()
+        with patch("ultron.tools.http_request.check_ssrf", return_value=None):
+            result = tool.execute(
+                url="https://api.example.com/start",
+                headers={
+                    "Authorization": "Bearer $DEMO_API_KEY",
+                    "X-Api-Key": "$DEMO_API_KEY",
+                    "Cookie": "session=abc",
+                    "Accept": "application/json",
+                },
+            )
+        assert result.success is True
+        assert "authorization" not in seen
+        assert "x-api-key" not in seen
+        assert "cookie" not in seen
+        assert "secret-value-123" not in str(seen)
+        # Non-credential headers still follow the redirect.
+        assert seen["accept"] == "application/json"
+
+    @respx.mock
+    def test_same_origin_redirect_keeps_credentials(self):
+        """A same-origin redirect keeps Authorization (normal API flow)."""
+        seen = {}
+
+        def capture(request):
+            seen.update(dict(request.headers))
+            return httpx.Response(200, text="done")
+
+        respx.get("https://api.example.com/start").mock(
+            return_value=httpx.Response(302, headers={"location": "/final"})
+        )
+        respx.get("https://api.example.com/final").mock(side_effect=capture)
+        tool = HttpRequestTool()
+        with patch("ultron.tools.http_request.check_ssrf", return_value=None):
+            result = tool.execute(
+                url="https://api.example.com/start",
+                headers={"Authorization": "Bearer token"},
+            )
+        assert result.success is True
+        assert seen["authorization"] == "Bearer token"
+
+    @pytest.mark.parametrize(
+        "location",
+        [
+            "http://api.example.com/final",  # https -> http downgrade
+            "https://api.example.com:8443/final",  # different port
+            "https://sub.api.example.com/final",  # different host
+        ],
+    )
+    @respx.mock
+    def test_origin_change_redirect_strips_credentials(self, location):
+        seen = {}
+
+        def capture(request):
+            seen.update(dict(request.headers))
+            return httpx.Response(200, text="done")
+
+        respx.get("https://api.example.com/start").mock(
+            return_value=httpx.Response(302, headers={"location": location})
+        )
+        respx.get(location).mock(side_effect=capture)
+        tool = HttpRequestTool()
+        with patch("ultron.tools.http_request.check_ssrf", return_value=None):
+            result = tool.execute(
+                url="https://api.example.com/start",
+                headers={"Authorization": "Bearer token"},
+            )
+        assert result.success is True
+        assert "authorization" not in seen
+
+    @respx.mock
+    def test_stripped_credentials_do_not_return_on_redirect_back(self):
+        """Once stripped cross-origin, credentials stay stripped."""
+        seen = {}
+
+        def capture(request):
+            seen.update(dict(request.headers))
+            return httpx.Response(200, text="done")
+
+        respx.get("https://api.example.com/start").mock(
+            return_value=httpx.Response(
+                302, headers={"location": "https://other.example/middle"}
+            )
+        )
+        respx.get("https://other.example/middle").mock(
+            return_value=httpx.Response(
+                302, headers={"location": "https://api.example.com/final"}
+            )
+        )
+        respx.get("https://api.example.com/final").mock(side_effect=capture)
+        tool = HttpRequestTool()
+        with patch("ultron.tools.http_request.check_ssrf", return_value=None):
+            result = tool.execute(
+                url="https://api.example.com/start",
+                headers={"Authorization": "Bearer token"},
+            )
+        assert result.success is True
+        assert "authorization" not in seen
+
 
 __all__ = ["TestHttpRequestTool"]
