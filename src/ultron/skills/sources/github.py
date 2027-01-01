@@ -23,9 +23,18 @@ class GitHubResolver(SourceResolver):
 
     name = "github"
 
-    def __init__(self, cache_root: Path, repo_url: str) -> None:
+    def __init__(
+        self,
+        cache_root: Path,
+        repo_url: str,
+        *,
+        allow_insecure_local: bool = False,
+    ) -> None:
         self._cache_root = Path(cache_root)
         self._repo_url = repo_url
+        # Transport is validated in sync() (via _sync_git_cache) so CLI
+        # callers surface it as a sync failure, not a constructor crash.
+        self.allow_insecure_local = allow_insecure_local
 
     def cache_dir(self) -> Path:
         return self._cache_root

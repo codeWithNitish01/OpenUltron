@@ -25,6 +25,11 @@ from typing import List
 import yaml
 
 from ultron.core.paths import get_config_dir
+from ultron.skills.integrity import (
+    IntegrityError,
+    compute_package_sha256,
+    verify_package_sha256,
+)
 from ultron.skills.parser import SkillParser
 from ultron.skills.security import (
     TrustTier,
@@ -52,6 +57,14 @@ class ImportResult:
     trust_tier: TrustTier = TrustTier.UNREVIEWED
     dangerous_capabilities: List[str] = field(default_factory=list)
     requires_confirmation: bool = False
+    #: sha256 of the source package as downloaded/resolved ("" if it
+    #: could not be hashed and no hash was required).
+    package_sha256: str = ""
+    #: sha256 of the installed tree (excluding the .source sidecar),
+    #: recorded in .source for later re-verification.
+    installed_sha256: str = ""
+    #: True only when an expected hash was supplied and matched.
+    integrity_verified: bool = False
 
 
 class SkillImporter:
@@ -76,6 +89,7 @@ class SkillImporter:
         with_scripts: bool = False,
         force: bool = False,
         confirm_dangerous: bool = False,
+        require_integrity: bool = False,
     ) -> ImportResult:
         """Install *resolved* into ``<target_root>/<source>/<name>/``.
 
@@ -102,6 +116,45 @@ class SkillImporter:
                 result.success = False
                 result.warnings.append(f"No SKILL.md found in {resolved.path}")
                 return result
+
+        # 0. Integrity: verify the package bytes before parsing or
+        # touching any existing install. An expected hash (from a skill
+        # index or out of band) fails closed on mismatch/malformed input;
+        # no hash means trust-on-first-use, warned about loudly unless
+        # the caller requires integrity. See ultron.skills.integrity
+        # for what a same-index hash does and does not prove.
+        expected_sha256 = (resolved.expected_sha256 or "").strip()
+        if expected_sha256:
+            try:
+                result.package_sha256 = verify_package_sha256(
+                    resolved.path, expected_sha256
+                )
+            except IntegrityError as exc:
+                result.success = False
+                result.warnings.append(
+                    f"Refusing to install: integrity check failed: {exc}"
+                )
+                return result
+            result.integrity_verified = True
+        elif require_integrity:
+            result.success = False
+            result.warnings.append(
+                "Refusing to install: no expected sha256 was provided "
+                "for this skill and require_integrity=True. Supply the "
+                "hash from the skill index (or out of band) to install."
+            )
+            return result
+        else:
+            result.warnings.append(
+                "Installing unverified skill (trust-on-first-use): no "
+                "expected sha256 was provided, so tampering with the "
+                "download or cache would not be detected. The computed "
+                "package hash is recorded in .source."
+            )
+            try:
+                result.package_sha256 = compute_package_sha256(resolved.path)
+            except IntegrityError as exc:
+                result.warnings.append(f"Could not record package sha256: {exc}")
 
         try:
             frontmatter, body = self._read_skill_md(source_md)
@@ -201,7 +254,13 @@ class SkillImporter:
                 "Skipped scripts/ directory (use with_scripts=True to import)"
             )
 
-        # 4. Write .source metadata
+        # 4. Record the installed-tree hash, then write .source metadata.
+        # The digest excludes .source itself, so verify_installed_skill()
+        # can re-check the installed bytes later.
+        try:
+            result.installed_sha256 = compute_package_sha256(target_dir)
+        except IntegrityError as exc:
+            result.warnings.append(f"Could not record installed sha256: {exc}")
         self._write_source_metadata(target_dir, resolved, result)
 
         return result
@@ -266,6 +325,10 @@ class SkillImporter:
             f"scripts_imported = {scripts_lower}\n"
             f'trust_tier = "{result.trust_tier.value}"\n'
             f"dangerous_capabilities = [{dangerous_str}]\n"
+            f'package_sha256 = "{result.package_sha256}"\n'
+            f'installed_sha256 = "{result.installed_sha256}"\n'
+            f"integrity_verified = "
+            f"{'true' if result.integrity_verified else 'false'}\n"
         )
         (target_dir / ".source").write_text(content, encoding="utf-8")
 
