@@ -370,3 +370,52 @@ def test_launcher_start_errors_when_password_env_missing():
     with pytest.raises(ConfigurationError) as ei:
         launcher.start(cfg, image="openjarvis/pearl-miner:main")
     assert "DOES_NOT_EXIST_IN_ENV" in str(ei.value)
+
+
+def test_pearl_cache_tracks_requested_revision(tmp_path, monkeypatch):
+    """Exercise a fresh SHA clone and a moving branch without network access."""
+    import subprocess
+
+    from ultron.mining import _docker
+
+    source = tmp_path / "source"
+    cache = tmp_path / "cache"
+    source.mkdir()
+
+    def git(*args):
+        return subprocess.check_output(
+            [
+                "git",
+                "-c",
+                "user.name=Test",
+                "-c",
+                "user.email=test@example.org",
+                "-c",
+                "commit.gpgsign=false",
+                *args,
+            ],
+            cwd=source,
+            text=True,
+        ).strip()
+
+    git("init", "-b", "master")
+    file = source / "version"
+    file.write_text("one")
+    git("add", "version")
+    git("commit", "-m", "one")
+    first = git("rev-parse", "HEAD")
+    file.write_text("two")
+    git("commit", "-am", "two")
+
+    monkeypatch.setattr(_docker, "PEARL_CACHE_DIR", cache)
+    monkeypatch.setattr(_docker, "PEARL_REPO", str(source))
+    monkeypatch.setattr(_docker, "PEARL_PINNED_REF", first)
+    launcher = _docker.PearlDockerLauncher(client=MagicMock())
+    assert (launcher._clone_pearl_repo() / "version").read_text() == "one"
+
+    monkeypatch.setattr(_docker, "PEARL_PINNED_REF", "master")
+    assert (launcher._clone_pearl_repo() / "version").read_text() == "two"
+    (cache / "version").write_text("local build patch")
+    file.write_text("three")
+    git("commit", "-am", "three")
+    assert (launcher._clone_pearl_repo() / "version").read_text() == "three"

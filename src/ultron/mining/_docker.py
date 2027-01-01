@@ -126,47 +126,23 @@ class PearlDockerLauncher:
         previous interrupted run can't poison the build context.
         """
         PEARL_CACHE_DIR.parent.mkdir(parents=True, exist_ok=True)
-        if PEARL_CACHE_DIR.exists() and (PEARL_CACHE_DIR / ".git").exists():
-            self._git("fetch", "origin", cwd=PEARL_CACHE_DIR)
-            # Detach to origin/<ref> when ref is a branch; for a SHA this
-            # falls through naturally because `origin/<sha>` doesn't exist
-            # but `<sha>` does — try the bare ref first, fall back to origin/.
-            try:
-                self._git("checkout", "--detach", PEARL_PINNED_REF, cwd=PEARL_CACHE_DIR)
-            except ImageAcquisitionError:
-                self._git(
-                    "checkout",
-                    "--detach",
-                    f"origin/{PEARL_PINNED_REF}",
-                    cwd=PEARL_CACHE_DIR,
-                )
+        if not (PEARL_CACHE_DIR / ".git").exists():
             self._git(
-                "submodule",
-                "update",
-                "--init",
-                "--recursive",
-                cwd=PEARL_CACHE_DIR,
+                "clone", "--no-checkout", PEARL_REPO, str(PEARL_CACHE_DIR), cwd=None
             )
-            self._git("clean", "-fdx", cwd=PEARL_CACHE_DIR)
-        else:
-            # Fresh clone. Note: --branch accepts both branches and tags but
-            # not arbitrary SHAs; for a SHA-pinned ref we'd need to clone +
-            # then check out. For v1's ``main`` default, --branch is fine.
-            self._git(
-                "clone",
-                "--branch",
-                PEARL_PINNED_REF,
-                PEARL_REPO,
-                str(PEARL_CACHE_DIR),
-                cwd=None,
-            )
-            self._git(
-                "submodule",
-                "update",
-                "--init",
-                "--recursive",
-                cwd=PEARL_CACHE_DIR,
-            )
+
+        # clone --branch rejects commit IDs. Fetch the requested revision
+        # explicitly so a stale local branch cannot shadow a remote update.
+        self._git("fetch", "origin", PEARL_PINNED_REF, cwd=PEARL_CACHE_DIR)
+        self._git("checkout", "--force", "--detach", "FETCH_HEAD", cwd=PEARL_CACHE_DIR)
+        self._git("clean", "-fdx", cwd=PEARL_CACHE_DIR)
+        self._git(
+            "submodule",
+            "update",
+            "--init",
+            "--recursive",
+            cwd=PEARL_CACHE_DIR,
+        )
         return PEARL_CACHE_DIR
 
     def _docker_build(self, repo_path: Path, tag: str) -> str:
