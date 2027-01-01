@@ -24,6 +24,9 @@ class ScanChunksTool(BaseTool):
     """Semantic grep — feeds chunks to the LM to find information BM25 misses."""
 
     tool_id = "scan_chunks"
+    # Findings are extracted from ingested third-party chunks and may quote
+    # them verbatim, so they are untrusted even though the scan is local.
+    untrusted_output = True
 
     def __init__(
         self,

@@ -145,7 +145,15 @@ class BaseTool(ABC):
     """
 
     tool_id: str
+    # ``is_local`` describes where the tool's *arguments* go: local tools
+    # never send them off-device, so the boundary guard skips them.
     is_local: bool = True
+    # ``untrusted_output`` describes where the tool's *output* came from.
+    # A tool can run entirely locally yet return third-party text -- e.g.
+    # knowledge/memory search over ingested email, Slack messages and
+    # uploaded documents. Such output must be injection-scanned and fenced
+    # exactly like a web page, without boundary-scanning the (local) query.
+    untrusted_output: bool = False
 
     @property
     @abstractmethod
@@ -224,8 +232,8 @@ class ToolExecutor:
         except Exception:
             self._session_taint = None
         self._taint_lock = threading.Lock()
-        # Scan untrusted (non-local) tool output for prompt-injection before it
-        # is handed back to the model. Off unless the scanner imports cleanly.
+        # Scan untrusted tool output for prompt-injection before it is
+        # handed back to the model. Off unless the scanner imports cleanly.
         try:
             from ultron.security.injection_scanner import InjectionScanner
 
@@ -490,14 +498,20 @@ class ToolExecutor:
                 pass
 
         # Prompt-injection defense: content returned by NON-LOCAL tools is
-        # untrusted (web pages, emails, API responses). Scan it, and on a
-        # HIGH/CRITICAL hit fence it with an explicit marker so the model
-        # treats it as data, not instructions. Local tool output is trusted.
+        # untrusted (web pages, emails, API responses), and so is output a
+        # local tool merely resurfaces from ingested third-party content
+        # (``untrusted_output``: knowledge/memory search over synced email,
+        # Slack, uploads). Scan it, and on a HIGH/CRITICAL hit fence it with
+        # an explicit marker so the model treats it as data, not
+        # instructions. Other local tool output is trusted.
         if (
             self._injection_scanner is not None
             and result.success
             and result.content
-            and not getattr(tool, "is_local", True)
+            and (
+                not getattr(tool, "is_local", True)
+                or getattr(tool, "untrusted_output", False)
+            )
         ):
             try:
                 scan = self._injection_scanner.scan(str(result.content))

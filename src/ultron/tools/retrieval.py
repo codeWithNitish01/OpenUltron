@@ -16,6 +16,9 @@ class RetrievalTool(BaseTool):
     """Search the memory backend and return formatted context."""
 
     tool_id = "retrieval"
+    # Retrieved chunks may be ingested third-party content (indexed
+    # downloads, synced documents), not just the user's own notes.
+    untrusted_output = True
 
     def __init__(
         self,

@@ -28,6 +28,10 @@ class KnowledgeSearchTool(BaseTool):
     """
 
     tool_id = "knowledge_search"
+    # Output is ingested third-party content (synced email/Slack/Notion,
+    # uploads) resurfaced from a local store: the query stays on-device,
+    # but the returned text is untrusted and must be injection-scanned.
+    untrusted_output = True
 
     def __init__(
         self,
