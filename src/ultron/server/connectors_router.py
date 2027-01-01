@@ -749,6 +749,7 @@ def create_connectors_router():
         from urllib.parse import urlencode
 
         from ultron.connectors.oauth import (
+            create_pending_oauth_flow,
             get_client_credentials,
             get_provider_for_connector,
         )
@@ -774,13 +775,27 @@ def create_connectors_router():
         base_url = str(request.base_url).rstrip("/")
         callback_url = f"{base_url}/v1/connectors/{connector_id}/oauth/callback"
 
+        # Mint a single-use, expiring ``state`` (plus PKCE where the
+        # provider supports it) and keep it server-side. The callback
+        # refuses any code that does not carry this state, so a cross-site
+        # request cannot inject someone else's authorization code and
+        # overwrite the stored connector tokens (account-linking CSRF).
+        # The callback is exempt from Origin checks -- the provider
+        # redirects the browser back cross-site -- so this is the defence.
+        state, code_challenge = create_pending_oauth_flow(
+            connector_id, provider, callback_url
+        )
         params = {
             "client_id": client_id,
             "redirect_uri": callback_url,
             "response_type": "code",
             "scope": " ".join(provider.scopes),
+            "state": state,
             **provider.extra_auth_params,
         }
+        if code_challenge:
+            params["code_challenge"] = code_challenge
+            params["code_challenge_method"] = "S256"
         auth_url = f"{provider.auth_endpoint}?{urlencode(params)}"
 
         from fastapi.responses import RedirectResponse
@@ -794,13 +809,17 @@ def create_connectors_router():
         request: Request,
         code: str = "",
         error: str = "",
+        state: str = "",
     ):
         """Handle OAuth callback from the provider."""
+        import html
+
         from fastapi.responses import HTMLResponse
 
         from ultron.connectors.oauth import (
             _CONNECTORS_DIR,
             _exchange_token,
+            consume_pending_oauth_flow,
             get_client_credentials,
             get_provider_for_connector,
             require_access_token,
@@ -812,12 +831,15 @@ def create_connectors_router():
         _reject_pending_disconnect(connector_id)
 
         if error:
+            # Burn the pending flow so its state cannot be reused after a
+            # denied/failed consent.
+            consume_pending_oauth_flow(state, connector_id)
             _style = "font-family:system-ui;text-align:center;padding:60px"
             return HTMLResponse(
                 content=(
                     f"<html><body style='{_style}'>"
                     f"<h2 style='color:#ef4444'>Authorization Failed</h2>"
-                    f"<p>{error}</p>"
+                    f"<p>{html.escape(error)}</p>"
                     "<script>setTimeout(()=>window.close(),3000)</script>"
                     "</body></html>"
                 ),
@@ -831,17 +853,35 @@ def create_connectors_router():
         if not provider:
             raise HTTPException(400, f"No OAuth provider for '{connector_id}'")
 
+        # CSRF check: only a code returning from a flow this server started
+        # (matching, unexpired, single-use ``state`` bound to this
+        # connector) may be exchanged. Anything else -- missing, forged,
+        # expired, or replayed state -- is refused before any token
+        # exchange or credential write.
+        pending = consume_pending_oauth_flow(state, connector_id)
+        if pending is None:
+            raise HTTPException(
+                400,
+                "Invalid or expired OAuth state; start the connection again",
+            )
+
         creds = get_client_credentials(provider)
         if not creds:
             raise HTTPException(400, "No client credentials configured")
 
         client_id, client_secret = creds
-        base_url = str(request.base_url).rstrip("/")
-        redirect_uri = f"{base_url}/v1/connectors/{connector_id}/oauth/callback"
+        # Use the redirect_uri bound to the flow at /oauth/start rather
+        # than re-deriving it from this request's Host header.
+        redirect_uri = pending.redirect_uri
 
         try:
             tokens = _exchange_token(
-                provider, code, client_id, client_secret, redirect_uri
+                provider,
+                code,
+                client_id,
+                client_secret,
+                redirect_uri,
+                code_verifier=pending.code_verifier,
             )
             access_token = require_access_token(tokens)
         except Exception as exc:
@@ -850,7 +890,7 @@ def create_connectors_router():
                 content=(
                     f"<html><body style='{_style}'>"
                     f"<h2 style='color:#ef4444'>Token Exchange Failed</h2>"
-                    f"<p>{exc}</p>"
+                    f"<p>{html.escape(str(exc))}</p>"
                     "</body></html>"
                 ),
                 status_code=500,
