@@ -832,6 +832,7 @@ def serve(
                 bus=bus,
                 system=None,
                 agent_manager=agent_manager,
+                config=config,
             )
         except Exception as exc:
             logger.debug("ChannelBridge init skipped: %s", exc)

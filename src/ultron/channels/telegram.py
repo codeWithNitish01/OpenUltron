@@ -30,7 +30,15 @@ class TelegramChannel(BaseChannel):
     bot_token:
         Telegram Bot API token.  Falls back to ``TELEGRAM_BOT_TOKEN`` env var.
     allowed_chat_ids:
-        Comma-separated list of chat IDs allowed to interact.
+        Comma-separated list of chat IDs allowed to interact (chat-level:
+        listing a group chat lets every member talk, as third parties).
+    owner_sender_ids:
+        Comma-separated Telegram user IDs that are the owner.  Other
+        senders are fenced/restricted downstream and cannot approve
+        pending actions.  Empty falls back to inferring the owner from
+        ``allowed_chat_ids`` (a private chat id is the user id); with
+        both empty, anyone who finds the bot is treated as the owner
+        (legacy) and a warning is logged at connect.
     parse_mode:
         Message parse mode (``Markdown``, ``HTML``, etc.).
     bus:
@@ -44,11 +52,15 @@ class TelegramChannel(BaseChannel):
         bot_token: str = "",
         *,
         allowed_chat_ids: str = "",
+        owner_sender_ids: str = "",
         parse_mode: str = "Markdown",
         bus: Optional[EventBus] = None,
     ) -> None:
         self._token = bot_token or os.environ.get("TELEGRAM_BOT_TOKEN", "")
         self._allowed_chat_ids = allowed_chat_ids
+        self._owner_sender_ids = owner_sender_ids or os.environ.get(
+            "ULTRON_TELEGRAM_OWNER_SENDER_IDS", ""
+        )
         self._parse_mode = parse_mode
         self._bus = bus
         self._handlers: List[ChannelHandler] = []
@@ -85,6 +97,16 @@ class TelegramChannel(BaseChannel):
                 )
                 return
 
+            if not self._allowed_chat_ids and not self._owner_sender_ids:
+                logger.warning(
+                    "Telegram channel has neither allowed_chat_ids nor "
+                    "owner_sender_ids configured: anyone who finds the bot "
+                    "will be treated as the owner, with full tool access "
+                    "and confirmation rights. Set [channel.telegram] "
+                    "allowed_chat_ids and owner_sender_ids (your user id) "
+                    'in config.toml, or owner_sender_ids = "*" to keep '
+                    "open access explicitly."
+                )
             if not self._token:
                 logger.warning("No Telegram bot token configured")
                 self._status = ChannelStatus.ERROR

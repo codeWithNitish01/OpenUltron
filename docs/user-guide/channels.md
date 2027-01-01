@@ -55,6 +55,41 @@ graph LR
 
 ---
 
+## Owner vs. third-party senders
+
+An allow-list (for example Telegram `allowed_chat_ids`) decides which
+*chats* may talk to Ultron. It does not decide who the *owner* is: in a
+group chat, every member can send messages. Configure the owner's
+sender id per channel so other senders are treated as untrusted third
+parties — their messages are fenced, they get chat/public-data tools
+only (no shell, file, desktop, mail, memory-write or credential tools),
+they cannot see owner memory/history, use bridge commands, or approve a
+pending send/PC action:
+
+```toml
+[channel.telegram]
+allowed_chat_ids = "111111,-100999999"  # your DM + a group chat
+owner_sender_ids = "111111"             # YOUR Telegram user id
+```
+
+The same `owner_sender_ids` field exists on every `[channel.*]`
+section (Discord/Slack user ids, WhatsApp/Signal phone numbers, email
+addresses, Matrix user ids, ...), or set
+`ULTRON_<CHANNEL>_OWNER_SENDER_IDS` (for example
+`ULTRON_DISCORD_OWNER_SENDER_IDS=111111`). Sender ids are the platform's
+stable ids, not display names.
+
+Migration: existing Telegram setups with only `allowed_chat_ids` keep
+working for the owner — a private chat's id is the user id, so a listed
+sender is recognised as the owner, including in groups — while other
+group members become third parties. If you only listed a group chat,
+add your own user id to `owner_sender_ids`. With nothing configured,
+the legacy behaviour (every sender treated as owner) is kept so
+single-user setups do not break, but a warning is logged at startup;
+set `owner_sender_ids = "*"` to keep open access explicitly.
+
+---
+
 ## Using a Channel
 
 ### Connecting

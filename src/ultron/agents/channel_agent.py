@@ -85,9 +85,11 @@ class ChannelAgent:
         agent: Any,
         *,
         max_workers: int = 2,
+        config: Any = None,
     ) -> None:
         self._channel = channel
         self._agent = agent
+        self._config = config
         self._pool = ThreadPoolExecutor(max_workers=max_workers)
         channel.on_message(self._handle_message)
 
@@ -102,6 +104,23 @@ class ChannelAgent:
 
     def _process_message(self, msg: ChannelMessage) -> None:
         """Classify, run the agent, and reply to the channel."""
+        from ultron.channels.provenance import NON_OWNER_REFUSAL, classify_sender
+
+        provenance = classify_sender(
+            msg.channel,
+            msg.sender,
+            conversation_id=msg.conversation_id,
+            config=self._config,
+        )
+        if not provenance.is_owner:
+            # This bridge has no restricted/tool-less mode to offer, so a
+            # third-party sender never reaches the (owner-tool) agent.
+            self._channel.send(
+                msg.conversation_id,
+                NON_OWNER_REFUSAL,
+                conversation_id=msg.message_id,
+            )
+            return
         query_type = classify_query(msg.content)
         session_id = msg.session_id or uuid.uuid4().hex[:16]
 

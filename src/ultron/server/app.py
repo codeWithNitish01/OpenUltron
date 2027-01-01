@@ -118,6 +118,7 @@ def _restore_sendblue_bindings(app: FastAPI) -> None:
                         bus=bus,
                         agent_manager=mgr,
                         deep_research_agent=dr_agent,
+                        config=getattr(app.state, "config", None),
                     )
 
                 logger.info(

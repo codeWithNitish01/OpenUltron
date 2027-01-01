@@ -52,6 +52,7 @@ class ChannelBridge:
         system: Any = None,
         agent_manager: Any = None,
         deep_research_agent: Any = None,
+        config: Any = None,
     ) -> None:
         self._channels = channels
         self._session_store = session_store
@@ -59,6 +60,7 @@ class ChannelBridge:
         self._system = system
         self._agent_manager = agent_manager
         self._deep_research_agent = deep_research_agent
+        self._config = config
         self._notification_timestamps: Dict[str, float] = {}
         self._subscribe_notifications()
 
@@ -121,17 +123,29 @@ class ChannelBridge:
         metadata: Optional[Dict[str, Any]] = None,
         max_length: int = _DEFAULT_MAX_LENGTH,
     ) -> str:
+        from ultron.channels.provenance import classify_sender
+
+        provenance = classify_sender(channel_type, sender_id, config=self._config)
         self._session_store.get_or_create(sender_id, channel_type)
 
-        # Command routing
+        # Command routing -- owner only: /agent pause etc. must never be
+        # available to another member of a group/workspace.
         stripped = content.strip()
         if stripped.startswith("/"):
+            if not provenance.is_owner:
+                return "Only the owner can use commands here, so I haven't done that."
             result = self._handle_command(sender_id, stripped, channel_type)
             if result is not None:
                 return result
 
         # Regular chat — route to UltronSystem.ask()
-        return self._handle_chat(sender_id, stripped, channel_type, max_length)
+        return self._handle_chat(
+            sender_id,
+            stripped,
+            channel_type,
+            max_length,
+            provenance=provenance,
+        )
 
     # --------------------------------------------------------------
     # Command parsing
@@ -238,8 +252,19 @@ class ChannelBridge:
         content: str,
         channel_type: str,
         max_length: int,
+        provenance: Any = None,
     ) -> str:
-        self._session_store.append_message(sender_id, channel_type, "user", content)
+        from ultron.channels.provenance import fence_third_party
+
+        is_owner = provenance is None or provenance.is_owner
+        self._session_store.append_message(
+            sender_id,
+            channel_type,
+            "user",
+            content
+            if is_owner
+            else fence_third_party(content, channel=channel_type, sender=sender_id),
+        )
 
         # Build context from conversation history
         session = self._session_store.get_or_create(sender_id, channel_type)
@@ -250,13 +275,16 @@ class ChannelBridge:
         context_str = "\n".join(context_lines)
 
         query = content
+        if not is_owner:
+            query = fence_third_party(content, channel=channel_type, sender=sender_id)
+            context_str = ""
         if context_str:
             query = (
                 f"Previous conversation:\n{context_str}\n\nCurrent message: {content}"
             )
 
-        # Try DeepResearchAgent first
-        if self._deep_research_agent is not None:
+        # Try DeepResearchAgent first (owner only: it carries tools)
+        if is_owner and self._deep_research_agent is not None:
             try:
                 result = self._deep_research_agent.run(content)
                 response_text = result.content or "No results found."
@@ -265,7 +293,17 @@ class ChannelBridge:
                 response_text = f"Research error: {exc}"
         elif self._system is not None:
             try:
-                result = self._system.ask(query)
+                if is_owner:
+                    result = self._system.ask(query)
+                else:
+                    # Chat-only: no agent/tools, no memory context.
+                    result = self._system.ask(
+                        query,
+                        context=False,
+                        agent="none",
+                        prior_messages=[],
+                        channel_provenance=provenance.as_dict(),
+                    )
                 response_text = result.get("content", str(result))
             except Exception:
                 logger.exception("Error in UltronSystem.ask()")

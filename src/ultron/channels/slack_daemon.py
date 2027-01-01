@@ -91,6 +91,12 @@ def run_slack_daemon(
         text = event.get("text", "")
         if not text:
             return
+        from ultron.channels.provenance import NON_OWNER_REFUSAL, classify_sender
+
+        provenance = classify_sender("slack", event.get("user", ""), config=config)
+        if not provenance.is_owner:
+            say(text=NON_OWNER_REFUSAL, thread_ts=event.get("ts", ""))
+            return
 
         ts = event.get("ts", "")
         logger.info("Slack DM: %s", text[:60])

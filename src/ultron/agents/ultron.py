@@ -24,8 +24,18 @@ class UltronAgent(BaseAgent):
 
         self._emit_turn_start(input)
         messages = messages_to_dicts(self._build_messages(input, context))
+        # Sender provenance (channels/provenance.py): a non-owner channel
+        # sender gets the brain's restricted mode -- fenced content, no
+        # owner tools/memory, and no confirmation approval.  Callers that
+        # pass no provenance are local/owner paths (legacy default).
+        provenance = {}
+        if context is not None:
+            provenance = context.metadata.get("channel_provenance") or {}
+        owner = bool(provenance.get("is_owner", True)) and bool(
+            kwargs.get("owner", True)
+        )
         # ponytail: one draft slot for the channel; Telegram is locked to one chat.
-        text, _ = reply("telegram", messages)
+        text, _ = reply("telegram", messages, owner=owner)
         from ultron.engine.openai_compat_engines import OmniRouteEngine
 
         text = OmniRouteEngine._persona(text)  # name swapped in by the channel

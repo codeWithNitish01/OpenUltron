@@ -147,6 +147,7 @@ class UltronSystem:
         system_prompt: Optional[str] = None,
         operator_id: Optional[str] = None,
         prior_messages: Optional[List[Message]] = None,
+        channel_provenance: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         return self._get_orchestrator().ask(
             query,
@@ -158,6 +159,7 @@ class UltronSystem:
             system_prompt=system_prompt,
             operator_id=operator_id,
             prior_messages=prior_messages,
+            channel_provenance=channel_provenance,
         )
 
     def _detect_agent_intent(self, query: str) -> Optional[str]:
@@ -219,6 +221,17 @@ class UltronSystem:
         _system = self  # capture for closure
 
         def _on_channel_message(cm) -> None:
+            from ultron.channels.provenance import (
+                classify_sender,
+                fence_third_party,
+            )
+
+            provenance = classify_sender(
+                cm.channel,
+                cm.sender,
+                conversation_id=cm.conversation_id,
+                config=_system.config,
+            )
             session_key = f"{cm.channel}:{cm.conversation_id}"
             session = _system.session_store.get_or_create(
                 session_key,
@@ -236,12 +249,28 @@ class UltronSystem:
 
             reply = ""
             try:
-                if _system.agent_name and _system.agent_name != "none":
+                if not provenance.is_owner and _system.agent_name != "ultron":
+                    # Third party: chat-only (no tool-using agent, no owner
+                    # history/memory), message fenced as untrusted.  The
+                    # ultron brain enforces its own restricted mode, so it
+                    # still receives the message with provenance below.
+                    result = _system.ask(
+                        fence_third_party(
+                            cm.content, channel=cm.channel, sender=cm.sender
+                        ),
+                        context=False,
+                        agent="none",
+                        prior_messages=[],
+                        channel_provenance=provenance.as_dict(),
+                    )
+                    reply = result.get("content", "")
+                elif _system.agent_name and _system.agent_name != "none":
                     result = _system.ask(
                         cm.content,
                         context=False,
                         agent=_system.agent_name,
-                        prior_messages=prior_msgs,
+                        prior_messages=prior_msgs if provenance.is_owner else [],
+                        channel_provenance=provenance.as_dict(),
                     )
                     reply = result.get("content", "")
                 else:
@@ -249,6 +278,7 @@ class UltronSystem:
                         cm.content,
                         context=False,
                         prior_messages=prior_msgs,
+                        channel_provenance=provenance.as_dict(),
                     )
                     reply = result.get("content", "")
             except Exception:
@@ -259,7 +289,11 @@ class UltronSystem:
                 _system.session_store.save_message(
                     session.session_id,
                     "user",
-                    cm.content,
+                    cm.content
+                    if provenance.is_owner
+                    else fence_third_party(
+                        cm.content, channel=cm.channel, sender=cm.sender
+                    ),
                     channel=cm.channel,
                 )
                 _system.session_store.save_message(
