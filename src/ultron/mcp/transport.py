@@ -2,14 +2,21 @@
 
 from __future__ import annotations
 
+import http.client
+import ipaddress
 import json
 import logging
 import queue
+import socket
 import subprocess
 import threading
 import time
 from abc import ABC, abstractmethod
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, List, Optional
+from urllib.parse import urlparse
+
+import httpx
 
 from ultron.mcp.protocol import MCPRequest, MCPResponse
 
@@ -256,6 +263,264 @@ class StdioTransport(MCPTransport):
             self._stderr_thread = None
 
 
+# ---------------------------------------------------------------------------
+# SSRF guard for the operator-configured MCP HTTP endpoint.
+#
+# The URL comes from MCP server config (a custom-tool endpoint), so
+# loopback/private targets are explicitly allowed -- localhost and LAN
+# servers such as Home Assistant are the documented use case. What is
+# never legitimate is a cloud-metadata / link-local target, whether it
+# is written literally in config or reached by DNS rebinding a public
+# hostname between validation and connect. Each send therefore resolves
+# once, rejects any blocked answer, and pins the TCP connection to a
+# validated IP (the pattern already used by connectors/news_rss.py),
+# keeping the configured hostname for the Host header and TLS SNI /
+# certificate verification. Redirects are not followed, so the Bearer
+# token can never be forwarded to a redirect target, and env proxies
+# are disabled so a proxy cannot become the unpinned resolver.
+# ---------------------------------------------------------------------------
+
+_MAX_MCP_RESPONSE_BYTES = 10 * 1024 * 1024
+_METADATA_HOSTS = frozenset({"metadata.google.internal", "metadata.google.com"})
+_METADATA_IPS = frozenset({"169.254.169.254", "100.100.100.200"})
+
+
+@dataclass(frozen=True)
+class _MCPEndpoint:
+    scheme: str
+    hostname: str
+    port: int
+    request_target: str
+    host_header: str
+
+
+def _embedded_ipv4(addr: ipaddress.IPv6Address) -> ipaddress.IPv4Address | None:
+    """Embedded IPv4 for mapped/NAT64/6to4 forms, else None."""
+    if addr.ipv4_mapped is not None:
+        return addr.ipv4_mapped
+    packed = addr.packed
+    if packed[:12] == bytes.fromhex("0064ff9b0000000000000000"):
+        return ipaddress.IPv4Address(packed[12:])
+    if packed[:2] == b"\x20\x02":
+        return ipaddress.IPv4Address(packed[2:6])
+    return None
+
+
+def _is_blocked_ip(addr: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    if isinstance(addr, ipaddress.IPv6Address):
+        embedded = _embedded_ipv4(addr)
+        if embedded is not None:
+            addr = embedded
+    return (
+        str(addr) in _METADATA_IPS
+        or addr.is_link_local
+        or addr.is_multicast
+        or addr.is_unspecified
+    )
+
+
+def _literal_ip(hostname: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
+    """IP literal for *hostname*, including disguised IPv4 forms.
+
+    ``inet_aton`` mirrors the C resolver, which accepts decimal/hex/
+    short-dotted forms (e.g. ``2852039166`` for 169.254.169.254) that
+    ``ipaddress`` rejects.
+    """
+    try:
+        return ipaddress.ip_address(hostname)
+    except ValueError:
+        pass
+    try:
+        packed = socket.inet_aton(hostname)
+    except OSError:
+        return None
+    addr = ipaddress.IPv4Address(packed)
+    return addr if str(addr) != hostname else None
+
+
+def _validate_mcp_url(url: str) -> _MCPEndpoint:
+    """Validate scheme/host of a configured MCP URL (no DNS here)."""
+    parsed = urlparse(url)
+    if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+        raise ValueError("MCP server URL must be an http(s) URL")
+    if parsed.username is not None or parsed.password is not None:
+        raise ValueError("MCP server URL must not contain user credentials")
+    hostname = parsed.hostname
+    if not hostname:
+        raise ValueError("MCP server URL must include a hostname")
+    if hostname.lower() in _METADATA_HOSTS:
+        raise ValueError(f"MCP server host is blocked (metadata): {hostname}")
+    try:
+        port = parsed.port or (443 if parsed.scheme == "https" else 80)
+    except ValueError as exc:
+        raise ValueError("MCP server URL contains an invalid port") from exc
+    literal = _literal_ip(hostname)
+    if literal is not None:
+        if _is_blocked_ip(literal):
+            raise ValueError(
+                f"MCP server address is blocked (metadata/link-local): {literal}"
+            )
+        connection_hostname = str(literal)
+    else:
+        try:
+            connection_hostname = hostname.encode("idna").decode("ascii")
+        except UnicodeError as exc:
+            raise ValueError("MCP server hostname is not valid IDNA") from exc
+    default_port = 443 if parsed.scheme == "https" else 80
+    displayed = (
+        f"[{connection_hostname}]"
+        if ":" in connection_hostname
+        else connection_hostname
+    )
+    host_header = displayed if port == default_port else f"{displayed}:{port}"
+    target = parsed.path or "/"
+    if parsed.query:
+        target = f"{target}?{parsed.query}"
+    return _MCPEndpoint(
+        scheme=parsed.scheme,
+        hostname=connection_hostname,
+        port=port,
+        request_target=target,
+        host_header=host_header,
+    )
+
+
+def _resolve_pinned_addresses(endpoint: _MCPEndpoint) -> tuple[str, ...]:
+    """Resolve once at send time; reject if any answer is blocked."""
+    literal = _literal_ip(endpoint.hostname)
+    if literal is not None:
+        return (str(literal),)
+    try:
+        results = socket.getaddrinfo(
+            endpoint.hostname,
+            endpoint.port,
+            socket.AF_UNSPEC,
+            socket.SOCK_STREAM,
+        )
+    except socket.gaierror as exc:
+        raise ValueError(
+            f"MCP server hostname could not be resolved: {endpoint.hostname}"
+        ) from exc
+    addresses: list[str] = []
+    for _family, _type, _proto, _canonname, sockaddr in results:
+        raw_ip = sockaddr[0].split("%", 1)[0]
+        try:
+            address = ipaddress.ip_address(raw_ip)
+        except ValueError as exc:
+            raise ValueError(f"MCP server resolved to an invalid IP: {raw_ip}") from exc
+        if _is_blocked_ip(address):
+            raise ValueError(
+                "MCP server hostname resolved to a blocked "
+                f"(metadata/link-local) address: {address}"
+            )
+        if str(address) not in addresses:
+            addresses.append(str(address))
+    if not addresses:
+        raise ValueError(
+            f"MCP server hostname returned no addresses: {endpoint.hostname}"
+        )
+    return tuple(addresses)
+
+
+class _PinnedConnectionMixin:
+    """Connect to a verified IP while retaining the URL host for HTTP/TLS."""
+
+    def __init__(
+        self,
+        host: str,
+        port: int,
+        *,
+        pinned_ip: str,
+        connect_timeout: float | None = None,
+        **kwargs: Any,
+    ) -> None:
+        self._pinned_ip = pinned_ip
+        self._connect_timeout = connect_timeout
+        super().__init__(host, port, **kwargs)
+        self._create_connection = self._create_pinned_connection
+
+    def _create_pinned_connection(self, address, timeout, source_address):
+        # Ignore address[0]: never perform a second DNS lookup. The
+        # HTTPSConnection still uses self.host for SNI/cert verification.
+        return socket.create_connection(
+            (self._pinned_ip, address[1]),
+            self._connect_timeout if self._connect_timeout is not None else timeout,
+            source_address,
+        )
+
+
+class _PinnedHTTPConnection(_PinnedConnectionMixin, http.client.HTTPConnection):
+    pass
+
+
+class _PinnedHTTPSConnection(_PinnedConnectionMixin, http.client.HTTPSConnection):
+    pass
+
+
+class _PinnedMCPTransport(httpx.BaseTransport):
+    """httpx transport that only connects to send-time-validated IPs."""
+
+    def __init__(self, *, connect_timeout: float, request_timeout: float) -> None:
+        self._connect_timeout = connect_timeout
+        self._request_timeout = request_timeout
+
+    def handle_request(self, request: httpx.Request) -> httpx.Response:
+        endpoint = _validate_mcp_url(str(request.url))
+        addresses = _resolve_pinned_addresses(endpoint)
+        headers = dict(request.headers)
+        headers["host"] = endpoint.host_header
+        # http.client does not decompress; do not invite gzip bodies
+        # that would reach the JSON parser still compressed.
+        headers["accept-encoding"] = "identity"
+        body = request.content
+        last_error: Exception | None = None
+        for address in addresses:
+            connection_cls = (
+                _PinnedHTTPSConnection
+                if endpoint.scheme == "https"
+                else _PinnedHTTPConnection
+            )
+            connection = connection_cls(
+                endpoint.hostname,
+                endpoint.port,
+                pinned_ip=address,
+                connect_timeout=self._connect_timeout,
+                timeout=self._request_timeout,
+            )
+            try:
+                connection.request(
+                    request.method,
+                    endpoint.request_target,
+                    body=body,
+                    headers=headers,
+                )
+                raw = connection.getresponse()
+                content = raw.read(_MAX_MCP_RESPONSE_BYTES + 1)
+                if len(content) > _MAX_MCP_RESPONSE_BYTES:
+                    raise ValueError(
+                        f"MCP response exceeded {_MAX_MCP_RESPONSE_BYTES} bytes"
+                    )
+                return httpx.Response(
+                    raw.status,
+                    headers=raw.getheaders(),
+                    content=content,
+                    request=request,
+                )
+            except ValueError:
+                raise
+            except TimeoutError as exc:
+                last_error = httpx.TimeoutException(str(exc), request=request)
+            except (OSError, http.client.HTTPException) as exc:
+                last_error = httpx.ConnectError(str(exc), request=request)
+            finally:
+                connection.close()
+        assert last_error is not None
+        raise last_error
+
+    def close(self) -> None:
+        pass
+
+
 class StreamableHTTPTransport(MCPTransport):
     """MCP Streamable HTTP transport (JSON-RPC over HTTP).
 
@@ -272,12 +537,17 @@ class StreamableHTTPTransport(MCPTransport):
         connect_timeout: float = 10.0,
         request_timeout: float = 60.0,
     ) -> None:
-        import httpx
-
+        _validate_mcp_url(url)
         self._url = url
         self._token = token
         self._session_id: Optional[str] = None
         self._client = httpx.Client(
+            transport=_PinnedMCPTransport(
+                connect_timeout=connect_timeout,
+                request_timeout=request_timeout,
+            ),
+            follow_redirects=False,
+            trust_env=False,
             timeout=httpx.Timeout(
                 connect=connect_timeout,
                 read=request_timeout,
@@ -291,7 +561,14 @@ class StreamableHTTPTransport(MCPTransport):
         from urllib.parse import urlparse
 
         parsed = urlparse(self._url)
-        return f"{parsed.scheme}://{parsed.netloc}"
+        host = parsed.hostname or ""
+        if ":" in host:
+            host = f"[{host}]"
+        try:
+            port = parsed.port
+        except ValueError:
+            port = None
+        return f"{parsed.scheme}://{host}" + (f":{port}" if port else "")
 
     def _build_headers(self) -> dict:
         """Build common request headers.
@@ -338,6 +615,9 @@ class StreamableHTTPTransport(MCPTransport):
                 f"MCP server at {self._safe_url()} returned HTTP "
                 f"{exc.response.status_code}"
             ) from exc
+        except ValueError as exc:
+            # Send-time SSRF validation / response-size cap.
+            raise RuntimeError(str(exc)) from exc
 
         # Track session id from the first response
         new_session_id = response.headers.get("mcp-session-id")
