@@ -2,14 +2,24 @@
 
 from __future__ import annotations
 
+import os
+
 import click
 import tomlkit
 
 from ultron.core.config import AnalyticsConfig
 
 
+def _do_not_track() -> bool:
+    """True when ``DO_NOT_TRACK`` opts out (mirrors the installer/version check)."""
+    raw = os.environ.get("DO_NOT_TRACK", "")
+    return bool(raw) and raw.strip().lower() not in ("", "0", "false", "no", "off")
+
+
 def ask_analytics_consent(host: str | None = None) -> bool:
     """Ask once per init; a deliberate Enter/Y consents, EOF/cancellation does not."""
+    if _do_not_track():
+        return False
     stream = click.get_text_stream("stdin")
     if not stream.isatty():
         return False
@@ -44,6 +54,10 @@ def ask_analytics_consent(host: str | None = None) -> bool:
 
 def apply_analytics_choice(content: str, choice: bool | None, *, prompt: bool) -> str:
     """Persist an explicit flag or terminal choice in generated/copied TOML."""
+    if _do_not_track():
+        # A standing opt-out overrides even an explicit --analytics flag,
+        # so the persisted choice can never re-enable sending later.
+        choice = False
     if choice is None:
         if not prompt or not click.get_text_stream("stdin").isatty():
             # Defaults are off. Preserve an explicitly supplied config in

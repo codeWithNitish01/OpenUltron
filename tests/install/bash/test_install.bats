@@ -6,7 +6,11 @@
 setup() {
     export OPENJARVIS_TEST_PYTHON="${OPENJARVIS_TEST_PYTHON:-$(command -v python3)}"
     export PYTHONPATH="$BATS_TEST_DIRNAME/../../../src"
-    unset OPENJARVIS_CONFIG XDG_DATA_HOME
+    unset OPENJARVIS_CONFIG XDG_DATA_HOME DO_NOT_TRACK
+    # A fork-style configured destination; the shipped build has none, and
+    # beacons must stay off without one (covered by dedicated tests below).
+    export OPENJARVIS_ANALYTICS_HOST="https://analytics.example.org"
+    export OPENJARVIS_ANALYTICS_KEY="phc_fake_test_key"
     TEST_TMPDIR=$(mktemp -d)
     export FAKE_HOME="$TEST_TMPDIR/home"
     mkdir -p "$FAKE_HOME"
@@ -365,4 +369,40 @@ IDEOF
     # uv stub logs every invocation. We should see `venv --python 3.13 ...`
     # (the upper bound of >=3.11,<3.14 is 3.14, so the highest usable is 3.13).
     grep -q '^venv --python 3.13' "$UV_STUB_LOG"
+}
+
+@test "analytics flag without a configured destination sends nothing and creates no id" {
+    unset OPENJARVIS_ANALYTICS_HOST OPENJARVIS_ANALYTICS_KEY
+    run bash "$SCRIPT" --no-bg-orchestrator --minimal --analytics
+    [ "$status" -eq 0 ]
+    ! grep -q '/i/v0/e/' "$CURL_STUB_LOG"
+    [ ! -f "$OPENJARVIS_HOME/anon_id" ]
+    assert_analytics_preference "$OPENJARVIS_HOME/config.toml" false true
+}
+
+@test "analytics flag with a plaintext destination sends nothing" {
+    export OPENJARVIS_ANALYTICS_HOST="http://analytics.example.org"
+    run bash "$SCRIPT" --no-bg-orchestrator --minimal --analytics
+    [ "$status" -eq 0 ]
+    ! grep -q '/i/v0/e/' "$CURL_STUB_LOG"
+    [ ! -f "$OPENJARVIS_HOME/anon_id" ]
+    assert_analytics_preference "$OPENJARVIS_HOME/config.toml" false true
+}
+
+@test "DO_NOT_TRACK overrides the analytics flag" {
+    export DO_NOT_TRACK=1
+    run bash "$SCRIPT" --no-bg-orchestrator --minimal --analytics
+    [ "$status" -eq 0 ]
+    ! grep -q '/i/v0/e/' "$CURL_STUB_LOG"
+    [ ! -f "$OPENJARVIS_HOME/anon_id" ]
+    assert_analytics_preference "$OPENJARVIS_HOME/config.toml" false true
+}
+
+@test "a non-UUID anon_id file is never interpolated into a beacon" {
+    mkdir -p "$OPENJARVIS_HOME"
+    printf 'x","event":"pwned' > "$OPENJARVIS_HOME/anon_id"
+    run bash "$SCRIPT" --no-bg-orchestrator --minimal --analytics
+    [ "$status" -eq 0 ]
+    ! grep -q '/i/v0/e/' "$CURL_STUB_LOG"
+    ! grep -q 'pwned' "$CURL_STUB_LOG"
 }

@@ -120,3 +120,13 @@ def test_prompt_discloses_configured_destination(monkeypatch, capsys) -> None:
     result = _analytics_consent.apply_analytics_choice(content, None, prompt=True)
     assert "https://analytics.example.org" in capsys.readouterr().err
     assert tomllib.loads(result)["analytics"]["enabled"] is False
+
+
+def test_do_not_track_overrides_terminal_and_explicit_consent(monkeypatch) -> None:
+    monkeypatch.setenv("DO_NOT_TRACK", "1")
+    stream = TerminalInput("y\n")
+    use_input(monkeypatch, stream)
+    assert _analytics_consent.ask_analytics_consent() is False
+    assert stream.tell() == 0  # never even prompts
+    result = _analytics_consent.apply_analytics_choice("", True, prompt=False)
+    assert tomllib.loads(result)["analytics"]["enabled"] is False

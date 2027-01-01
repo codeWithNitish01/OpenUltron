@@ -21,7 +21,7 @@ from ultron.cli._version_check import (
 
 @pytest.fixture(autouse=True)
 def _clean_env(monkeypatch, tmp_path):
-    for v in ("OPENJARVIS_NO_UPDATE_CHECK", "CI", "OPENJARVIS_CONFIG"):
+    for v in ("OPENJARVIS_NO_UPDATE_CHECK", "CI", "OPENJARVIS_CONFIG", "DO_NOT_TRACK"):
         monkeypatch.delenv(v, raising=False)
     # Point config + cache at empty tmp paths so tests don't see the
     # developer's real ~/.openjarvis state.
@@ -262,3 +262,21 @@ class TestCheckForUpdates:
         # Best-effort: a broken check must not break the user's command.
         check_for_updates("ask")
         mock_do.assert_called_once()
+
+
+class TestDoNotTrack:
+    @pytest.mark.parametrize("value", ["1", "true", "yes", "on"])
+    def test_do_not_track_disables_update_check(self, monkeypatch, value):
+        monkeypatch.setenv("DO_NOT_TRACK", value)
+        assert _check_disabled() is True
+
+    @pytest.mark.parametrize("value", ["", "0", "false", "no", "off"])
+    def test_do_not_track_falsy_does_not_disable(self, monkeypatch, value):
+        monkeypatch.setenv("DO_NOT_TRACK", value)
+        assert _check_disabled() is False
+
+    def test_do_not_track_short_circuits_fetch(self, monkeypatch):
+        monkeypatch.setenv("DO_NOT_TRACK", "1")
+        with patch("ultron.cli._version_check._do_check") as mock_do:
+            check_for_updates("ask")
+        mock_do.assert_not_called()
