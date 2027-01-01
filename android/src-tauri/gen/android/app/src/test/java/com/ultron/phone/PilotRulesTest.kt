@@ -80,6 +80,13 @@ class PilotRulesTest {
         assertTrue(PilotRules.typable("I'll be there at 8"))
     }
 
+    @Test fun knowsCodeAndPinBoxesThatAreNotPasswordBoxes() {
+        // PilotService.write refuses these even when Android does not mark the field isPassword.
+        for (l in listOf("Enter OTP", "Verification code", "PIN", "Passcode", "आपका ओटीपी")) assertTrue(l, PilotRules.secretField(l, ""))
+        for (c in listOf("com.chat:id/otp_input", "com.chat:id/verificationCode", "com.chat:id/pin_entry")) assertTrue(c, PilotRules.secretField("", c))
+        for (l in listOf("Message", "Search", "Email address", "Comment")) assertFalse(l, PilotRules.secretField(l, "com.chat:id/entry"))
+    }
+
     @Test fun asksEveryAiASecondTimeBeforeGivingUp() {
         val asked = mutableListOf<String>()
         fun run(answers: List<String?>): String? { asked.clear(); return PilotRules.quickest(mutableListOf("a", "b"), 5_000, { asked += "pause" }) { r -> asked += r; answers[asked.count { it != "pause" } - 1] } }
