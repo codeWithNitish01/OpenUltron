@@ -80,7 +80,10 @@ def test_clean_temp_only_deletes_old_regular_files_and_skips_hidden(
     socket_handle = None
     if os.name != "nt" and hasattr(socket, "AF_UNIX"):
         socket_handle = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        socket_handle.bind(str(socket_path))
+        # Keep the socket in the cleanup tree even when tmp_path exceeds
+        # the platform limit for Unix socket addresses.
+        monkeypatch.chdir(tmp_path)
+        socket_handle.bind(socket_path.name)
         os.utime(socket_path, (old_time, old_time))
 
     monkeypatch.setattr(pc_control, "_temp_dirs", lambda: [tmp_path])
