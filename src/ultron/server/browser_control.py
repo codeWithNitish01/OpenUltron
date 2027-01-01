@@ -25,6 +25,7 @@ from typing import Any, Callable
 from urllib.parse import urlparse
 
 from ultron.core.paths import get_config_dir
+from ultron.core.utils import host_named_by_user
 
 PROFILE_DIR = get_config_dir() / "ultron-edge-profile"
 
@@ -352,11 +353,6 @@ def _confirm_f12_prompt() -> None:
                 return
 
 
-def _named_by_user(host: str, said: str) -> bool:
-    base = host.lower().removeprefix("www.")
-    return bool(base) and (base in said.lower() or base.split(".")[0] in said.lower())
-
-
 def _locate(page: Any, text: str) -> Any:
     pat = re.compile(re.escape(text), re.I)
     for loc in (
@@ -381,9 +377,9 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
         host = urlparse(url).hostname or ""
         if urlparse(url).scheme not in ("http", "https") or not host:
             return "That isn't a web address I can open."
-        if not _named_by_user(host, said):
+        if not host_named_by_user(host, said):
             return {
-                "confirm": f"I'd like to open {host} in the Ultron browser. Say yes to open it, or cancel.",
+                "confirm": f"I'd like to open {url} in the Ultron browser. Say yes to open it, or cancel.",
                 "action": "browser_goto",
                 "args": {"url": url},
             }

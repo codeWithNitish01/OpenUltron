@@ -6,8 +6,10 @@ from ``ultron.core`` must not pull in heavy modules at package init).
 
 from __future__ import annotations
 
+import ipaddress
 import os
 import platform
+import re
 import shutil
 import signal
 import subprocess
@@ -93,6 +95,96 @@ def get_python_executable() -> str:
     command string — paths on Windows often contain spaces.
     """
     return shutil.which("python3") or shutil.which("python") or "python3"
+
+
+# Two-label public suffixes (a small, common subset of the Public Suffix
+# List): the registrable name of "bbc.co.uk" is "bbc", not "co".
+_TWO_LABEL_SUFFIXES = {
+    "ac.uk",
+    "co.in",
+    "co.jp",
+    "co.kr",
+    "co.nz",
+    "co.uk",
+    "co.za",
+    "com.au",
+    "com.br",
+    "com.cn",
+    "com.hk",
+    "com.mx",
+    "com.sg",
+    "com.tw",
+    "gov.uk",
+    "net.au",
+    "org.au",
+    "org.uk",
+}
+# Labels that turn up in ordinary sentences ("open the page"): naming one of
+# these words is not naming a site, so it never skips the confirmation.
+_NOT_A_SITE_NAME = {
+    "and",
+    "browser",
+    "check",
+    "for",
+    "link",
+    "open",
+    "page",
+    "please",
+    "search",
+    "show",
+    "site",
+    "tab",
+    "that",
+    "the",
+    "this",
+    "website",
+    "with",
+    "you",
+    "your",
+}
+# Hosts that can only be on this machine or the local network.
+_LOCAL_SUFFIXES = (".home", ".internal", ".lan", ".local", ".localhost")
+
+
+def host_named_by_user(host: str, said: str) -> bool:
+    """True only if the user's own words name *host* (the site to open).
+
+    This is the gate that lets a browser tool open a URL without asking
+    first, so it must not be fooled by a look-alike host. The old check --
+    the host's first label appearing anywhere in the sentence -- let
+    "open paypal" open ``paypal.evil.example``, "open that page" open
+    ``a.evil.example`` (the letter "a"), and "open room 127" open
+    ``127.0.0.1`` in the user's signed-in browser.
+
+    A host counts as named when the user typed the whole host, or said the
+    registrable label (``github`` for ``docs.github.com``) as a whole word.
+    IP literals, single-label hosts and local-network names never count as
+    named: opening one always asks first, with the full URL shown, so a
+    page (or a model) cannot quietly browse a local service.
+    """
+    base = host.lower().strip().rstrip(".").removeprefix("www.")
+    said = said.lower()
+    if not base or not said:
+        return False
+    labels = base.split(".")
+    try:
+        ipaddress.ip_address(base)
+        return False  # an IP literal always asks first
+    except ValueError:
+        pass
+    if len(labels) < 2 or base == "localhost" or base.endswith(_LOCAL_SUFFIXES):
+        return False
+    # The whole host, not part of a longer one ("github.com" inside
+    # "github.com.evil.example" does not name github.com, and vice versa).
+    if re.search(rf"(?<![a-z0-9.-]){re.escape(base)}(?![a-z0-9-]|\.[a-z0-9])", said):
+        return True
+    suffix = 2 if ".".join(labels[-2:]) in _TWO_LABEL_SUFFIXES else 1
+    if len(labels) <= suffix:
+        return False
+    name = labels[-suffix - 1]
+    if len(name) < 3 or name in _NOT_A_SITE_NAME or not name.isalnum():
+        return False
+    return bool(re.search(rf"(?<![a-z0-9-]){re.escape(name)}(?![a-z0-9-])", said))
 
 
 def open_browser(url: str) -> None:

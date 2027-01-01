@@ -28,7 +28,7 @@ from urllib.parse import quote_plus, urlparse
 
 import psutil
 
-from ultron.core.utils import open_path
+from ultron.core.utils import host_named_by_user, open_path
 
 _MAC = sys.platform == "darwin"
 _LINUX = sys.platform.startswith("linux")
@@ -522,13 +522,13 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
                 f"{host} is already open in the user's browser. Use desktop_elements and "
                 "desktop_click with app 'Edge' to read or click on it."
             )
-        if base.split(".")[0] in said.lower() or base in said.lower():
+        if host_named_by_user(host, said):
             webbrowser.open(url)
             _OPENED[base] = time.monotonic()
             return f"Opened {host}."
         # Not named by the user: could be injected (data exfiltration via URL).
         return {
-            "confirm": f"I'd like to open {host}. Say yes to open it, or cancel.",
+            "confirm": f"I'd like to open {url}. Say yes to open it, or cancel.",
             "action": "open_url",
             "args": {"url": url},
         }
