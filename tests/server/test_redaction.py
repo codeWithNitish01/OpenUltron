@@ -58,6 +58,49 @@ class TestPatterns:
         assert "5521" not in redact("verification code: 5521")
 
 
+class TestBareLabelledSecrets:
+    """A label spoken without "is"/":"/"=" still names a secret.
+
+    These forms reached remember() as facts ("my PIN 4821"), were stored,
+    and were then sent to the model in the system prompt, because
+    looks_secret() only matched the separated forms.
+    """
+
+    @pytest.mark.parametrize(
+        ("raw", "gone"),
+        [
+            ("my PIN 4821", "4821"),
+            ("my pin number is 4821", "4821"),
+            ("passcode 482913", "482913"),
+            ("my cvv 123", "123"),
+            ("door code 4821", "4821"),
+            ("my password hunter2", "hunter2"),
+            ("api key abc123def456", "abc123def456"),
+            ("secret abc123def456", "abc123def456"),
+            ("card 4111.1111.1111.1111", "4111.1111.1111.1111"),
+        ],
+    )
+    def test_bare_labelled_secret_is_hidden(self, raw: str, gone: str) -> None:
+        assert gone not in redact(raw)
+        assert looks_secret(raw) is True
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "password manager is on my phone",
+            "secret recipe for dal",
+            "my pin collection has 4821 stamps",
+            "the PIN for the gate is on the fridge",
+            "api key rotation happens every 90 days",
+            "version 1.2.3.4 is out",
+            "order 4111.1111.1111.1112 shipped",  # grouped like a card, not Luhn
+        ],
+    )
+    def test_ordinary_bare_labels_are_left_alone(self, text: str) -> None:
+        assert redact(text) == text
+        assert looks_secret(text) is False
+
+
 class TestBearer:
     def test_bearer_tokens(self) -> None:
         out = redact("Authorization: Bearer abc123def456ghi")
