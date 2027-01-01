@@ -24,6 +24,9 @@ class MCPToolAdapter(BaseTool):
     """
 
     tool_id = "mcp_adapter"
+    # Arguments go to an external MCP server and its reply is untrusted
+    # third-party content: boundary-scan outbound, injection-scan inbound.
+    is_local = False
 
     def __init__(self, client: MCPClient, tool_spec: ToolSpec) -> None:
         self._client = client
