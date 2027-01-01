@@ -1268,6 +1268,9 @@ class DiscordChannelConfig:
     """Per-channel config for Discord."""
 
     bot_token: str = ""
+    # Comma-separated Discord user IDs allowed to interact; empty = any
+    # human sender (other bots are always ignored).
+    allowed_user_ids: str = ""
 
 
 @dataclass(slots=True)

@@ -19,7 +19,14 @@ def _telegram(c: Any) -> Dict[str, Any]:
 
 
 def _discord(c: Any) -> Dict[str, Any]:
-    return {"bot_token": c.bot_token} if c.bot_token else {}
+    kw: Dict[str, Any] = {}
+    if c.bot_token:
+        kw["bot_token"] = c.bot_token
+    # Forward the sender allowlist; without this the allowed_user_ids
+    # setting would be silently ignored (as Telegram's once was).
+    if getattr(c, "allowed_user_ids", ""):
+        kw["allowed_user_ids"] = c.allowed_user_ids
+    return kw
 
 
 def _slack(c: Any) -> Dict[str, Any]:
