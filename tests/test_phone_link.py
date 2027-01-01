@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 
 import pytest
-from fastapi import FastAPI
+from fastapi import FastAPI, WebSocket
 from fastapi.testclient import TestClient
 
 from ultron import phone_link
@@ -358,3 +358,102 @@ def test_dedup_remembers_the_last_uploads_not_the_newest_by_time(client, tmp_pat
     f = tmp_path / "ultron_history.jsonl"
     f.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
     assert _post(client, _line("late", 1)).json() == {"added": 0}
+
+
+# -- cross-site browser requests (CSRF / cross-site WebSocket hijacking) --
+# Only /v1/ultron/* used to check Origin; the rest of the keyless localhost
+# API trusted any request addressed to this PC, so a website the user was
+# visiting could drive it with a preflight-free "simple" POST, or read the
+# agent-event WebSocket (CORS does not apply to WebSockets).
+
+EVIL = {"origin": "https://evil.example", "host": "127.0.0.1:8000"}
+
+
+@pytest.fixture
+def api(tmp_path, monkeypatch):
+    monkeypatch.setattr(phone_link, "KEY", tmp_path / "phone.key")
+    app = FastAPI()
+
+    @app.post("/v1/approvals/{action_id}/approve")
+    def approve(action_id: str):
+        return {"approved": action_id}
+
+    @app.get("/v1/models")
+    def models():
+        return {"ok": True}
+
+    @app.get("/v1/connectors/{connector_id}/oauth/callback")
+    def oauth_callback(connector_id: str):
+        return {"ok": True}
+
+    @app.post("/webhooks/twilio")
+    def webhook():
+        return {"ok": True}
+
+    @app.websocket("/v1/agents/events")
+    async def events(websocket: WebSocket):
+        await websocket.accept()
+        await websocket.send_json({"ok": True})
+        await websocket.close()
+
+    app.add_middleware(phone_link.guard_middleware)
+    return TestClient(app, raise_server_exceptions=False)
+
+
+def test_a_website_cannot_drive_the_local_api(api):
+    # Simple cross-site POSTs (form / text-plain fetch: no CORS preflight).
+    assert api.post("/v1/approvals/act1/approve", headers=EVIL).status_code == 403
+    # Sandboxed iframes and file:// pages send Origin: null.
+    null_origin = {**EVIL, "origin": "null"}
+    assert (
+        api.post("/v1/approvals/act1/approve", headers=null_origin).status_code == 403
+    )
+    # Cross-site GETs carry no Origin; Sec-Fetch-Site still marks them.
+    img = {"host": "127.0.0.1:8000", "sec-fetch-site": "cross-site"}
+    assert api.get("/v1/models", headers=img).status_code == 403
+    # WebSockets have no CORS: a foreign page must not even connect.
+    with pytest.raises(Exception):  # noqa: B017 - handshake refused (1008)
+        with api.websocket_connect("/v1/agents/events", headers=EVIL):
+            pass
+
+
+def test_ultrons_own_ui_and_non_browser_clients_still_work(api):
+    for origin in (
+        "http://localhost:5173",  # the HUD
+        "http://127.0.0.1:5182",  # the HUD after moving off a taken port
+        "http://tauri.localhost",  # the Android app's webview
+        "tauri://localhost",
+        "http://127.0.0.1:8000",  # the UI this server itself serves
+    ):
+        headers = {"origin": origin, "host": "127.0.0.1:8000"}
+        assert (
+            api.post("/v1/approvals/act1/approve", headers=headers).status_code == 200
+        ), origin
+    # No Origin at all: curl and other programs on this PC, unchanged.
+    assert (
+        api.post(
+            "/v1/approvals/act1/approve", headers={"host": "127.0.0.1:8000"}
+        ).status_code
+        == 200
+    )
+    with api.websocket_connect(
+        "/v1/agents/events",
+        headers={"origin": "http://localhost:5173", "host": "127.0.0.1:8000"},
+    ) as ws:
+        assert ws.receive_json() == {"ok": True}
+
+
+def test_pinned_frontend_origin_is_allowed(api, monkeypatch):
+    monkeypatch.setenv("OPENJARVIS_CORS_ORIGINS", "https://ui.example")
+    headers = {"origin": "https://ui.example", "host": "127.0.0.1:8000"}
+    assert api.post("/v1/approvals/act1/approve", headers=headers).status_code == 200
+
+
+def test_oauth_callback_and_webhooks_are_exempt(api):
+    # The provider redirects the browser back cross-site; the code is the proof.
+    back = {"host": "127.0.0.1:8000", "sec-fetch-site": "cross-site"}
+    assert (
+        api.get("/v1/connectors/gmail/oauth/callback", headers=back).status_code == 200
+    )
+    # Webhook senders are not browsers and verify per-channel signatures.
+    assert api.post("/webhooks/twilio", headers=EVIL).status_code == 200
