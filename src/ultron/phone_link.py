@@ -27,6 +27,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from ultron.core.paths import get_config_dir
+from ultron.security.file_utils import secure_write_text
 
 KEY = get_config_dir() / "phone.key"
 HEADER = "x-ultron-phone"
@@ -50,16 +51,35 @@ _PHONE_PREFIXES = ("/v1/ultron/", "/v1/speech/")
 _PHONE_PATHS = {"/v1/chat/completions"}
 
 
+# pair() makes a 32-character key (192 bits). Anything much shorter on disk is
+# a damaged file (an interrupted write, a truncated copy), not a real key:
+# an empty one would otherwise verify against a whitespace-only header, and a
+# short remnant would be guessable. Such a file counts as unpaired, and
+# pairing again replaces it instead of handing the remnant back forever.
+_MIN_KEY_LEN = 16
+
+
+def _stored_key() -> str | None:
+    try:
+        key = KEY.read_text(encoding="utf-8").strip()
+    except (OSError, UnicodeDecodeError):
+        return None
+    return key if len(key) >= _MIN_KEY_LEN else None
+
+
 def paired() -> bool:
-    return KEY.exists()
+    return _stored_key() is not None
 
 
 def pair() -> str:
-    """Make the pairing key if missing (idempotent) and return it."""
-    if not KEY.exists():
-        KEY.parent.mkdir(parents=True, exist_ok=True)
-        KEY.write_text(secrets.token_urlsafe(24), encoding="utf-8")
-    return KEY.read_text(encoding="utf-8").strip()
+    """Make the pairing key if missing or damaged (idempotent) and return it."""
+    if (key := _stored_key()) is not None:
+        return key
+    key = secrets.token_urlsafe(24)
+    # Atomic, owner-only: a crash mid-write must not leave the empty or
+    # truncated file _stored_key() now has to defend against.
+    secure_write_text(KEY, key, encoding="utf-8")
+    return key
 
 
 def unpair() -> None:
@@ -163,11 +183,10 @@ def _is_ultron(port: int) -> bool:
 
 
 def verify(token: str | None) -> bool:
-    if not token or not KEY.exists():
+    key = _stored_key()
+    if not token or not token.strip() or key is None:
         return False
-    return secrets.compare_digest(
-        token.strip(), KEY.read_text(encoding="utf-8").strip()
-    )
+    return secrets.compare_digest(token.strip(), key)
 
 
 def host_of(header: str | None) -> str:

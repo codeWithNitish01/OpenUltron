@@ -358,3 +358,36 @@ def test_dedup_remembers_the_last_uploads_not_the_newest_by_time(client, tmp_pat
     f = tmp_path / "ultron_history.jsonl"
     f.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
     assert _post(client, _line("late", 1)).json() == {"added": 0}
+
+
+@pytest.mark.parametrize("damaged", [b"", b"  \n", b"short", b"\xff\xfe\x00bad"])
+def test_a_damaged_pairing_key_never_verifies_and_pairing_repairs_it(
+    monkeypatch, tmp_path, damaged
+):
+    # An interrupted write or truncated copy can leave phone.key empty, short
+    # or undecodable. It must not count as paired: an empty key used to verify
+    # against a whitespace-only header, and pair() handed the remnant back.
+    import os
+    import stat
+
+    monkeypatch.setattr(phone_link, "KEY", tmp_path / "phone.key")
+    phone_link.KEY.write_bytes(damaged)
+    assert not phone_link.paired()
+    for token in (None, "", " ", "\xa0", "short"):
+        assert not phone_link.verify(token)
+
+    key = phone_link.pair()
+    assert len(key) >= 32
+    assert phone_link.paired() and phone_link.verify(key)
+    assert phone_link.pair() == key  # a healthy key is kept, not rotated
+    if os.name == "posix":
+        assert stat.S_IMODE(phone_link.KEY.stat().st_mode) == 0o600
+
+
+def test_a_healthy_pairing_key_is_kept_as_is(monkeypatch, tmp_path):
+    monkeypatch.setattr(phone_link, "KEY", tmp_path / "phone.key")
+    phone_link.KEY.write_text("x" * 32 + "\n", encoding="utf-8")
+    assert phone_link.paired()
+    assert phone_link.pair() == "x" * 32
+    assert phone_link.verify("x" * 32)
+    assert not phone_link.verify("x" * 31)
