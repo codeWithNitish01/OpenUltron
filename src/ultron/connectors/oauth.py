@@ -9,8 +9,12 @@ Provides:
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 import os
+import secrets
+import threading
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -45,6 +49,10 @@ class OAuthProvider:
     callback_host: str = "127.0.0.1"
     callback_path: str = "/callback"
     token_auth: str = "body"  # "body" or "basic"
+    # PKCE (RFC 7636, S256). Google and Spotify document support; Strava
+    # does not, so it relies on the ``state`` check alone rather than
+    # sending parameters its authorize endpoint may reject.
+    supports_pkce: bool = False
     extra_auth_params: Dict[str, str] = field(default_factory=dict)
     # Which connector IDs this provider covers (one flow → all connected)
     connector_ids: Tuple[str, ...] = ()
@@ -78,6 +86,7 @@ OAUTH_PROVIDERS: Dict[str, OAuthProvider] = {
         setup_url="https://console.cloud.google.com/apis/credentials",
         setup_hint="Create an OAuth 2.0 Client ID (Desktop app type)",
         extra_auth_params={"access_type": "offline", "prompt": "consent"},
+        supports_pkce=True,
         connector_ids=(
             "gdrive",
             "gcalendar",
@@ -115,6 +124,7 @@ OAUTH_PROVIDERS: Dict[str, OAuthProvider] = {
         setup_hint=("Create an app, add redirect URI: http://127.0.0.1:8888/callback"),
         callback_port=8888,
         token_auth="basic",
+        supports_pkce=True,
         connector_ids=("spotify",),
         credential_files=("spotify.json",),
     ),
@@ -127,6 +137,121 @@ def get_provider_for_connector(connector_id: str) -> Optional[OAuthProvider]:
         if connector_id in provider.connector_ids:
             return provider
     return None
+
+
+# ---------------------------------------------------------------------------
+# CSRF protection: ``state`` (RFC 6749 section 10.12) + PKCE (RFC 7636)
+# ---------------------------------------------------------------------------
+#
+# Without ``state``, the OAuth callback exchanges *any* authorization code
+# it is handed. Anyone who obtains a code for their own account (using the
+# victim's client_id and a loopback redirect_uri) can then point the
+# victim's browser at the callback -- a plain cross-site GET, e.g. an
+# ``<img>`` tag -- and silently overwrite the victim's stored connector
+# tokens with the attacker's account (account-linking / login CSRF). The
+# callback is necessarily exempt from Origin checks (the provider redirects
+# the browser back cross-site), so ``state`` is the defence: a
+# cryptographically random value minted when the flow starts, kept
+# server-side, bound to the connector and redirect_uri, single-use, and
+# short-lived. An attacker who never saw the authorize redirect cannot
+# guess it.
+
+OAUTH_STATE_TTL_SECONDS = 600.0
+_MAX_PENDING_OAUTH_FLOWS = 32
+
+
+@dataclass
+class PendingOAuthFlow:
+    """Server-side record of one in-flight authorize request."""
+
+    connector_id: str
+    provider_name: str
+    redirect_uri: str
+    code_verifier: Optional[str] = None
+    expires_at: float = 0.0
+
+
+_PENDING_OAUTH_FLOWS: Dict[str, PendingOAuthFlow] = {}
+_PENDING_OAUTH_LOCK = threading.Lock()
+
+
+def new_oauth_state() -> str:
+    """Return a fresh cryptographically random OAuth ``state`` value."""
+    return secrets.token_urlsafe(32)
+
+
+def generate_pkce_pair() -> Tuple[str, str]:
+    """Return ``(code_verifier, code_challenge)`` for PKCE S256."""
+    verifier = secrets.token_urlsafe(64)[:96]
+    digest = hashlib.sha256(verifier.encode("ascii")).digest()
+    challenge = base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
+    return verifier, challenge
+
+
+def _prune_pending_locked(now: float) -> None:
+    expired = [k for k, v in _PENDING_OAUTH_FLOWS.items() if v.expires_at <= now]
+    for key in expired:
+        del _PENDING_OAUTH_FLOWS[key]
+    # Bound memory even if /oauth/start is hit in a loop: evict oldest first.
+    while len(_PENDING_OAUTH_FLOWS) >= _MAX_PENDING_OAUTH_FLOWS:
+        _PENDING_OAUTH_FLOWS.pop(next(iter(_PENDING_OAUTH_FLOWS)))
+
+
+def create_pending_oauth_flow(
+    connector_id: str,
+    provider: OAuthProvider,
+    redirect_uri: str,
+    *,
+    ttl_seconds: float = OAUTH_STATE_TTL_SECONDS,
+) -> Tuple[str, Optional[str]]:
+    """Register an in-flight flow; return ``(state, code_challenge)``.
+
+    ``code_challenge`` is ``None`` for providers without PKCE support; the
+    matching verifier stays server-side in the pending record.
+    """
+    state = new_oauth_state()
+    verifier: Optional[str] = None
+    challenge: Optional[str] = None
+    if provider.supports_pkce:
+        verifier, challenge = generate_pkce_pair()
+    now = time.monotonic()
+    with _PENDING_OAUTH_LOCK:
+        _prune_pending_locked(now)
+        _PENDING_OAUTH_FLOWS[state] = PendingOAuthFlow(
+            connector_id=connector_id,
+            provider_name=provider.name,
+            redirect_uri=redirect_uri,
+            code_verifier=verifier,
+            expires_at=now + ttl_seconds,
+        )
+    return state, challenge
+
+
+def consume_pending_oauth_flow(
+    state: str, connector_id: str
+) -> Optional[PendingOAuthFlow]:
+    """Validate and consume the pending flow for *state* (single-use).
+
+    Returns the flow only if *state* matches a live record bound to
+    *connector_id*. Missing, unknown, expired, already-used, or
+    wrong-connector states all return ``None``. A matched record is removed
+    even when it has expired or is bound to another connector, so a leaked
+    state cannot be probed repeatedly. Comparison is constant-time.
+    """
+    if not state:
+        return None
+    now = time.monotonic()
+    with _PENDING_OAUTH_LOCK:
+        matched: Optional[str] = None
+        for known in _PENDING_OAUTH_FLOWS:
+            if secrets.compare_digest(known, state):
+                matched = known
+        if matched is None:
+            return None
+        flow = _PENDING_OAUTH_FLOWS.pop(matched)
+    if flow.expires_at <= now or flow.connector_id != connector_id:
+        return None
+    return flow
 
 
 # ---------------------------------------------------------------------------
@@ -194,6 +319,8 @@ def build_google_auth_url(
     client_id: str,
     redirect_uri: str = _DEFAULT_REDIRECT_URI,
     scopes: Optional[List[str]] = None,
+    state: Optional[str] = None,
+    code_challenge: Optional[str] = None,
 ) -> str:
     """Build a Google OAuth2 consent URL.
 
@@ -224,6 +351,11 @@ def build_google_auth_url(
         "access_type": "offline",
         "prompt": "consent",
     }
+    if state:
+        params["state"] = state
+    if code_challenge:
+        params["code_challenge"] = code_challenge
+        params["code_challenge_method"] = "S256"
     return f"{_GOOGLE_AUTH_ENDPOINT}?{urlencode(params)}"
 
 
@@ -355,6 +487,7 @@ def exchange_google_token(
     client_id: str,
     client_secret: str,
     redirect_uri: str = _DEFAULT_REDIRECT_URI,
+    code_verifier: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Exchange an authorization code for access + refresh tokens.
 
@@ -377,21 +510,30 @@ def exchange_google_token(
     """
     import httpx
 
+    data = {
+        "code": code,
+        "client_id": client_id,
+        "client_secret": client_secret,
+        "redirect_uri": redirect_uri,
+        "grant_type": "authorization_code",
+    }
+    if code_verifier:
+        data["code_verifier"] = code_verifier
     resp = httpx.post(
         "https://oauth2.googleapis.com/token",
-        data={
-            "code": code,
-            "client_id": client_id,
-            "client_secret": client_secret,
-            "redirect_uri": redirect_uri,
-            "grant_type": "authorization_code",
-        },
+        data=data,
         timeout=30.0,
     )
     resp.raise_for_status()
     tokens = resp.json()
     require_access_token(tokens)
     return tokens
+
+
+def _callback_state_ok(params: Dict[str, List[str]], expected_state: str) -> bool:
+    """Constant-time check of the callback ``state`` against the flow's."""
+    supplied = params.get("state", [""])[0]
+    return bool(supplied) and secrets.compare_digest(supplied, expected_state)
 
 
 def run_oauth_flow(
@@ -439,11 +581,16 @@ def run_oauth_flow(
     from http.server import BaseHTTPRequestHandler, HTTPServer
     from urllib.parse import parse_qs, urlparse
 
+    state = new_oauth_state()
+    code_verifier, code_challenge = generate_pkce_pair()
     auth_url = build_google_auth_url(
         client_id=client_id,
         redirect_uri=redirect_uri,
         scopes=scopes,
+        state=state,
+        code_challenge=code_challenge,
     )
+    expected_path = urlparse(redirect_uri).path or "/callback"
 
     # Mutable containers used by the callback handler closure.
     auth_code: List[str] = []
@@ -453,6 +600,15 @@ def run_oauth_flow(
         def do_GET(self) -> None:  # noqa: N802 — required override name
             parsed = urlparse(self.path)
             params = parse_qs(parsed.query)
+
+            # Reject anything that is not this flow's callback: wrong path
+            # or missing/mismatched state (e.g. a cross-site request trying
+            # to inject someone else's code). Keep waiting for the real
+            # redirect instead of aborting the user's flow.
+            if parsed.path != expected_path or not _callback_state_ok(params, state):
+                self.send_response(400)
+                self.end_headers()
+                return
 
             if "code" in params:
                 auth_code.append(params["code"][0])
@@ -527,6 +683,7 @@ def run_oauth_flow(
         client_id=client_id,
         client_secret=client_secret,
         redirect_uri=redirect_uri,
+        code_verifier=code_verifier,
     )
 
     # Persist tokens together with client credentials (needed for refresh)
@@ -558,10 +715,15 @@ def _wait_for_callback_code(
     port: int = 8789,
     path: str = "/callback",
     timeout: int = 120,
+    expected_state: Optional[str] = None,
 ) -> str:
     """Start a localhost HTTP server and wait for ``?code=`` on *path*.
 
     Returns the authorization code received from the OAuth redirect.
+    Requests to another path, or (when *expected_state* is given) with a
+    missing/mismatched ``state``, are refused with 400 and the wait
+    continues -- a cross-site request must not be able to inject a code
+    into, or abort, the user's in-flight flow.
     """
     from http.server import BaseHTTPRequestHandler, HTTPServer
     from urllib.parse import parse_qs, urlparse
@@ -571,7 +733,15 @@ def _wait_for_callback_code(
 
     class _Handler(BaseHTTPRequestHandler):
         def do_GET(self) -> None:  # noqa: N802
-            params = parse_qs(urlparse(self.path).query)
+            parsed = urlparse(self.path)
+            params = parse_qs(parsed.query)
+            if parsed.path != path or (
+                expected_state is not None
+                and not _callback_state_ok(params, expected_state)
+            ):
+                self.send_response(400)
+                self.end_headers()
+                return
             if "code" in params:
                 auth_code.append(params["code"][0])
                 self.send_response(200)
@@ -638,6 +808,7 @@ def _exchange_token(
     client_id: str,
     client_secret: str,
     redirect_uri: str,
+    code_verifier: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Exchange an authorization *code* for tokens using *provider* config."""
     data = {
@@ -645,6 +816,8 @@ def _exchange_token(
         "redirect_uri": redirect_uri,
         "grant_type": "authorization_code",
     }
+    if code_verifier:
+        data["code_verifier"] = code_verifier
     return _request_tokens(provider, data, client_id, client_secret)
 
 
@@ -733,14 +906,24 @@ def run_connector_oauth(
         f"{provider.callback_path}"
     )
 
-    # Build auth URL
+    # Build auth URL with a CSRF ``state`` (and PKCE where supported). The
+    # localhost callback only accepts the redirect carrying this state, so
+    # a cross-site request cannot inject someone else's code while the
+    # user is mid-flow.
+    state = new_oauth_state()
+    code_verifier: Optional[str] = None
     params: Dict[str, str] = {
         "client_id": client_id,
         "redirect_uri": redirect_uri,
         "response_type": "code",
         "scope": " ".join(provider.scopes),
+        "state": state,
         **provider.extra_auth_params,
     }
+    if provider.supports_pkce:
+        code_verifier, code_challenge = generate_pkce_pair()
+        params["code_challenge"] = code_challenge
+        params["code_challenge_method"] = "S256"
     auth_url = f"{provider.auth_endpoint}?{urlencode(params)}"
 
     # Open browser and wait for callback
@@ -749,10 +932,18 @@ def run_connector_oauth(
         host=provider.callback_host,
         port=provider.callback_port,
         path=provider.callback_path,
+        expected_state=state,
     )
 
     # Exchange code for tokens
-    tokens = _exchange_token(provider, code, client_id, client_secret, redirect_uri)
+    tokens = _exchange_token(
+        provider,
+        code,
+        client_id,
+        client_secret,
+        redirect_uri,
+        code_verifier=code_verifier,
+    )
     access_token = require_access_token(tokens)
 
     # Build payload with client credentials included (needed for refresh)
