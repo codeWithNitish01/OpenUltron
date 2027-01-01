@@ -803,6 +803,9 @@ class PilotService : AccessibilityService() {
     private fun write(item: Item, text: String): String {
         val n = item.node
         if (n.isPassword) throw Stopped("That's a password box. Please fill it in yourself.")
+        // A code/PIN box often isn't a password box to Android (no isPassword): the prompt tells the AI
+        // never to type codes, but that is not a guard. Lessons already refuse to learn such a field.
+        if (PilotRules.secretField("${item.label} ${own(n)}", codeName(n))) throw Stopped("That's a code or PIN box. Please fill it in yourself.")
         if (!PilotRules.typable(text)) throw Stopped("That looks like a card number. Please type it yourself.")
         n.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
         return if (n.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text) })) "ok" else "typing didn't work"
