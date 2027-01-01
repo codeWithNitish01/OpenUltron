@@ -62,6 +62,10 @@ class ScheduleTaskTool(BaseTool):
                 "required": ["prompt", "schedule_type", "schedule_value"],
             },
             category="scheduler",
+            # Stored prompts run unattended with owner tools, so
+            # mutating the schedule needs owner confirmation (as
+            # shell_exec does); non-interactive runs fail closed.
+            requires_confirmation=True,
         )
 
     def execute(self, **params: Any) -> ToolResult:
@@ -184,6 +188,7 @@ class PauseScheduledTaskTool(BaseTool):
                 "required": ["task_id"],
             },
             category="scheduler",
+            requires_confirmation=True,
         )
 
     def execute(self, **params: Any) -> ToolResult:
@@ -244,6 +249,7 @@ class ResumeScheduledTaskTool(BaseTool):
                 "required": ["task_id"],
             },
             category="scheduler",
+            requires_confirmation=True,
         )
 
     def execute(self, **params: Any) -> ToolResult:
@@ -304,6 +310,7 @@ class CancelScheduledTaskTool(BaseTool):
                 "required": ["task_id"],
             },
             category="scheduler",
+            requires_confirmation=True,
         )
 
     def execute(self, **params: Any) -> ToolResult:
