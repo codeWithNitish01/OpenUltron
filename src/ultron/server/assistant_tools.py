@@ -629,20 +629,44 @@ def _roots(folder: str | None) -> list[Path]:
     return [r for r in roots if r.is_dir()]
 
 
+def _resolved(p: Path) -> Path:
+    try:
+        return p.resolve()
+    except OSError:
+        return p
+
+
+def _secret_target(p: Path) -> bool:
+    # The name the user sees may be a link's: judge the file it points at too.
+    return bool(_SECRET_FILE.search(_resolved(p).name))
+
+
 def find_files(name: str = "", kind: str = "", folder: str = "") -> list[Path]:
     words = [w for w in re.split(r"\W+", (name or "").lower()) if w]
     ext = "." + kind.strip(". ").lower() if kind and kind.strip(". ") else ""
     hits: list[tuple[float, Path]] = []
     scanned = 0
-    for root in _roots(folder):
+    roots = _roots(folder)
+    # A link/junction inside a searched folder must not smuggle in files from
+    # outside it: invoice.pdf -> evil.exe would otherwise be listed as a PDF
+    # and opened (run) with no yes, and notes.txt -> id_rsa as a text file.
+    roots_real = [_resolved(r) for r in roots]
+
+    def inside(p: Path) -> bool:
+        real = _resolved(p)
+        return any(real.is_relative_to(r) for r in roots_real)
+
+    for root in roots:
         base_depth = len(root.parts)
         for dirpath, dirs, files in os.walk(root):
+            # os.walk descends into Windows junctions, so prune by target.
             dirs[:] = [
                 d
                 for d in dirs
                 if d not in _SKIP_DIRS
                 and not d.startswith(".")
                 and len(Path(dirpath).parts) - base_depth < 4
+                and inside(Path(dirpath) / d)
             ]
             for f in files:
                 scanned += 1
@@ -654,6 +678,8 @@ def find_files(name: str = "", kind: str = "", folder: str = "") -> list[Path]:
                 ):
                     continue
                 p = Path(dirpath) / f
+                if p.is_symlink() and (not inside(p) or _secret_target(p)):
+                    continue
                 try:
                     hits.append((p.stat().st_mtime, p))
                 except OSError:
@@ -921,6 +947,8 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
             p = _LAST_FILES[int(args.get("number")) - 1]
         except (TypeError, ValueError, IndexError):
             return "Use a number from the last find_files result (search first)."
+        if _secret_target(p):  # swapped for a link to a key since the search
+            return f"{p.name} points to a secret-looking file; I won't open or move it."
         if name == "move_file":
             dest = next(
                 (
@@ -937,9 +965,14 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
                 "action": "move_file",
                 "args": {"path": str(p), "to": dest},
             }
-        if p.suffix.lower() in _RISKY_EXT or (
-            os.name != "nt"
-            and os.access(p, os.X_OK)  # `open` runs any executable-bit file
+        target = _resolved(p)
+        if (
+            p.suffix.lower() in _RISKY_EXT
+            or target.suffix.lower() in _RISKY_EXT
+            or (
+                os.name != "nt"
+                and os.access(target, os.X_OK)  # `open` runs any executable-bit file
+            )
         ):
             return {
                 "confirm": f"{p.name} is a program or script; opening it runs it. Say yes to run it, or cancel.",
@@ -980,10 +1013,14 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
 def execute(action: str, args: dict[str, Any]) -> str:
     """Run an action the user approved."""
     if action == "open_file":
+        if _secret_target(Path(args["path"])):
+            return "That file points to a secret-looking file; I didn't open it."
         open_path(args["path"])  # approved by the user
         return f"Opened {Path(args['path']).name}."
     if action == "move_file":
         src = Path(args["path"])
+        if args.get("to") not in _FOLDERS or _secret_target(src):
+            return "I can only move a file into the user's own folders."
         dest = _HOME / args["to"] / src.name
         if dest.exists():
             return f"{dest.name} already exists in {args['to']}; I didn't overwrite it."
