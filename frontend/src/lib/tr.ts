@@ -10,11 +10,12 @@
  * and what the user types or says, is never translated.
  */
 import { es } from './translations/es';
+import { fr } from './translations/fr';
 
 export type Dictionary = Readonly<Record<string, string>>;
 
 /** By language code ("es"), whatever the region. */
-export const DICTIONARIES: Readonly<Record<string, Dictionary>> = { es };
+export const DICTIONARIES: Readonly<Record<string, Dictionary>> = { es, fr };
 
 let code = 'en';
 

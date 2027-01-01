@@ -4,9 +4,15 @@
   "native_name": "Français",
   "script": "",
   "tts_voice": "fr-FR-YvesNeural",
-  "send": "envoyer|publier|répondre|acheter|payer|commander|transférer|partager|commenter",
-  "delete": "supprimer|effacer|installer|désinstaller|formater|déconnexion|se déconnecter|redémarrer|éteindre|autoriser|accepter|corbeille",
-  "search": "recherche|rechercher",
-  "password": "mot de passe|code secret",
-  "checked_by": ""
+  "send": "envoyer|envoie|envoyez|publier|publie|répondre|acheter|payer|paye|paie|commander|transférer|partager|commenter",
+  "delete": "supprimer|supprime|supprimez|effacer|efface|installer|désinstaller|formater|déconnexion|se déconnecter|redémarrer|éteindre|autoriser|accepter|corbeille",
+  "search": "recherche|rechercher|cherche|chercher|cherchez",
+  "password": "mots? de passe|code secret",
+  "yes": "oui|(oui,? )?(vas|allez)[- ]y|oui,? (envoie|envoyez)|oui,? s['’]il (te|vous) pla[iî]t|c['’]est bon,? (envoie|envoyez)|je confirme|d['’]accord,? (fais|faites)[- ]le",
+  "yes_and": "",
+  "no": "non|arr[eê]tez?|annulez?|laissez? tomber|pas maintenant|surtout pas|n(e |['’])(l['’]|les? |la )?(envoie|envoyez|supprimez?|fais|faites) pas",
+  "remember": "(souviens[- ]toi|souvenez[- ]vous|(?<!je )(?<!il )(?<!elle )(?<!on )(?<!vous )(retiens|retenez|notez?)) qu(e|['’]\\w+)",
+  "forget": "(?<!['’])(?<!les )(?<!nous )(?<!vous )(oubliez?|effacez?)",
+  "remind": "(rappelle|rappelez)[- ]moi ((demain|[àa] \\d{1,2} ?(h|heures?)( ?\\d{2})?),? )*(de|d['’]\\w+)|(fais|faites)[- ]moi penser",
+  "checked_by": "CharlyDevOne"
 }
