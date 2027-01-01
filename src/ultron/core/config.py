@@ -1261,6 +1261,10 @@ class TelegramChannelConfig:
     bot_token: str = ""
     allowed_chat_ids: str = ""
     parse_mode: str = "Markdown"
+    # Sender ids that are the owner; other senders are third parties
+    # (fenced, restricted tools, no approvals). "" = legacy + warning,
+    # "*" = explicit open access. See channels/provenance.py.
+    owner_sender_ids: str = ""
 
 
 @dataclass(slots=True)
@@ -1268,6 +1272,10 @@ class DiscordChannelConfig:
     """Per-channel config for Discord."""
 
     bot_token: str = ""
+    # Sender ids that are the owner; other senders are third parties
+    # (fenced, restricted tools, no approvals). "" = legacy + warning,
+    # "*" = explicit open access. See channels/provenance.py.
+    owner_sender_ids: str = ""
 
 
 @dataclass(slots=True)
@@ -1276,6 +1284,10 @@ class SlackChannelConfig:
 
     bot_token: str = ""
     app_token: str = ""
+    # Sender ids that are the owner; other senders are third parties
+    # (fenced, restricted tools, no approvals). "" = legacy + warning,
+    # "*" = explicit open access. See channels/provenance.py.
+    owner_sender_ids: str = ""
 
 
 @dataclass(slots=True)
@@ -1285,6 +1297,10 @@ class WebhookChannelConfig:
     url: str = ""
     secret: str = ""
     method: str = "POST"
+    # Sender ids that are the owner; other senders are third parties
+    # (fenced, restricted tools, no approvals). "" = legacy + warning,
+    # "*" = explicit open access. See channels/provenance.py.
+    owner_sender_ids: str = ""
 
 
 @dataclass(slots=True)
@@ -1298,6 +1314,10 @@ class EmailChannelConfig:
     username: str = ""
     password: str = ""
     use_tls: bool = True
+    # Sender ids that are the owner; other senders are third parties
+    # (fenced, restricted tools, no approvals). "" = legacy + warning,
+    # "*" = explicit open access. See channels/provenance.py.
+    owner_sender_ids: str = ""
 
 
 @dataclass(slots=True)
@@ -1306,6 +1326,10 @@ class WhatsAppChannelConfig:
 
     access_token: str = ""
     phone_number_id: str = ""
+    # Sender ids that are the owner; other senders are third parties
+    # (fenced, restricted tools, no approvals). "" = legacy + warning,
+    # "*" = explicit open access. See channels/provenance.py.
+    owner_sender_ids: str = ""
 
 
 @dataclass(slots=True)
@@ -1314,6 +1338,10 @@ class SignalChannelConfig:
 
     api_url: str = ""
     phone_number: str = ""
+    # Sender ids that are the owner; other senders are third parties
+    # (fenced, restricted tools, no approvals). "" = legacy + warning,
+    # "*" = explicit open access. See channels/provenance.py.
+    owner_sender_ids: str = ""
 
 
 @dataclass(slots=True)
@@ -1321,6 +1349,10 @@ class GoogleChatChannelConfig:
     """Per-channel config for Google Chat webhooks."""
 
     webhook_url: str = ""
+    # Sender ids that are the owner; other senders are third parties
+    # (fenced, restricted tools, no approvals). "" = legacy + warning,
+    # "*" = explicit open access. See channels/provenance.py.
+    owner_sender_ids: str = ""
 
 
 @dataclass(slots=True)
@@ -1332,13 +1364,17 @@ class IRCChannelConfig:
     nick: str = ""
     password: str = ""
     use_tls: bool = False
+    # Sender ids that are the owner; other senders are third parties
+    # (fenced, restricted tools, no approvals). "" = legacy + warning,
+    # "*" = explicit open access. See channels/provenance.py.
+    owner_sender_ids: str = ""
 
 
 @dataclass(slots=True)
 class WebChatChannelConfig:
     """Per-channel config for in-memory webchat."""
 
-    pass
+    owner_sender_ids: str = ""
 
 
 @dataclass(slots=True)
@@ -1348,6 +1384,10 @@ class TeamsChannelConfig:
     app_id: str = ""
     app_password: str = ""
     service_url: str = ""
+    # Sender ids that are the owner; other senders are third parties
+    # (fenced, restricted tools, no approvals). "" = legacy + warning,
+    # "*" = explicit open access. See channels/provenance.py.
+    owner_sender_ids: str = ""
 
 
 @dataclass(slots=True)
@@ -1356,6 +1396,10 @@ class MatrixChannelConfig:
 
     homeserver: str = ""
     access_token: str = ""
+    # Sender ids that are the owner; other senders are third parties
+    # (fenced, restricted tools, no approvals). "" = legacy + warning,
+    # "*" = explicit open access. See channels/provenance.py.
+    owner_sender_ids: str = ""
 
 
 @dataclass(slots=True)
@@ -1364,6 +1408,10 @@ class MattermostChannelConfig:
 
     url: str = ""
     token: str = ""
+    # Sender ids that are the owner; other senders are third parties
+    # (fenced, restricted tools, no approvals). "" = legacy + warning,
+    # "*" = explicit open access. See channels/provenance.py.
+    owner_sender_ids: str = ""
 
 
 @dataclass(slots=True)
@@ -1372,6 +1420,10 @@ class FeishuChannelConfig:
 
     app_id: str = ""
     app_secret: str = ""
+    # Sender ids that are the owner; other senders are third parties
+    # (fenced, restricted tools, no approvals). "" = legacy + warning,
+    # "*" = explicit open access. See channels/provenance.py.
+    owner_sender_ids: str = ""
 
 
 @dataclass(slots=True)
@@ -1380,6 +1432,10 @@ class BlueBubblesChannelConfig:
 
     url: str = ""
     password: str = ""
+    # Sender ids that are the owner; other senders are third parties
+    # (fenced, restricted tools, no approvals). "" = legacy + warning,
+    # "*" = explicit open access. See channels/provenance.py.
+    owner_sender_ids: str = ""
 
 
 @dataclass(slots=True)
@@ -1389,6 +1445,10 @@ class WhatsAppBaileysChannelConfig:
     auth_dir: str = ""  # Defaults to ~/.openjarvis/whatsapp_auth
     assistant_name: str = "Ultron"
     assistant_has_own_number: bool = False
+    # Sender ids that are the owner; other senders are third parties
+    # (fenced, restricted tools, no approvals). "" = legacy + warning,
+    # "*" = explicit open access. See channels/provenance.py.
+    owner_sender_ids: str = ""
 
 
 @dataclass

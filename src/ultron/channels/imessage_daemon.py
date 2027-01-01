@@ -43,11 +43,12 @@ def poll_new_messages(
     try:
         rows = conn.execute(
             "SELECT m.ROWID as rowid, m.text, m.date, "
-            "c.chat_identifier "
+            "c.chat_identifier, h.id AS sender "
             "FROM message m "
             "JOIN chat_message_join cmj "
             "ON cmj.message_id = m.ROWID "
             "JOIN chat c ON c.ROWID = cmj.chat_id "
+            "LEFT JOIN handle h ON h.ROWID = m.handle_id "
             "WHERE m.ROWID > ? AND m.is_from_me = 0 "
             "AND m.text IS NOT NULL "
             "AND c.chat_identifier = ? "
@@ -115,6 +116,12 @@ def run_daemon(
     pid_path.parent.mkdir(parents=True, exist_ok=True)
     pid_path.write_text(str(os.getpid()))
 
+    try:
+        from ultron.core.config import load_config
+
+        _config = load_config()
+    except Exception:
+        _config = None
     last_rowid = _get_max_rowid(db_path)
     logger.info(
         "iMessage daemon started — monitoring %s from ROWID %d",
@@ -144,6 +151,19 @@ def run_daemon(
             text = msg["text"]
             logger.info("Received: %s", text[:100])
 
+            from ultron.channels.provenance import (
+                NON_OWNER_REFUSAL,
+                classify_sender,
+            )
+
+            provenance = classify_sender(
+                "imessage", msg.get("sender") or chat_identifier, config=_config
+            )
+            if not provenance.is_owner:
+                # Group-chat participant / unconfigured owner mismatch:
+                # never reach the tool-carrying handler.
+                send_imessage(chat_identifier, NON_OWNER_REFUSAL)
+                continue
             if handler is not None:
                 try:
                     response = handler(text)

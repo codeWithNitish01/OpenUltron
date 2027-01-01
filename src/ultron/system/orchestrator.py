@@ -30,6 +30,7 @@ class QueryOrchestrator:
         system_prompt: Optional[str] = None,
         operator_id: Optional[str] = None,
         prior_messages: Optional[List[Message]] = None,
+        channel_provenance: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         """Execute a query through the system and return a result dict."""
         s = self._system
@@ -65,7 +66,20 @@ class QueryOrchestrator:
                 logger.warning("Failed to inject memory context: %s", exc)
 
         use_agent = agent or s.agent_name
-        if not agent and use_agent != "none":
+        if (
+            channel_provenance is not None
+            and not channel_provenance.get("is_owner", True)
+            and use_agent not in ("ultron", "none")
+        ):
+            # Non-owner channel sender: generic agents ignore provenance
+            # and would run with owner tools, so force chat-only.  The
+            # ultron brain enforces its own restricted mode.
+            use_agent = "none"
+            prior_messages = []
+        non_owner = channel_provenance is not None and not channel_provenance.get(
+            "is_owner", True
+        )
+        if not agent and use_agent != "none" and not non_owner:
             detected = self._detect_agent_intent(query)
             if detected:
                 use_agent = detected
@@ -80,6 +94,7 @@ class QueryOrchestrator:
                 system_prompt=system_prompt,
                 operator_id=operator_id,
                 prior_messages=prior_messages,
+                channel_provenance=channel_provenance,
             )
 
         result = s.engine.generate(
@@ -123,6 +138,7 @@ class QueryOrchestrator:
         system_prompt=None,
         operator_id=None,
         prior_messages=None,
+        channel_provenance=None,
     ) -> Dict[str, Any]:
         """Run through an agent."""
         from ultron.agents._stubs import AgentContext
@@ -141,6 +157,8 @@ class QueryOrchestrator:
             agent_tools = self._build_tools(tool_names)
 
         ctx = AgentContext()
+        if channel_provenance is not None:
+            ctx.metadata["channel_provenance"] = channel_provenance
 
         if prior_messages:
             for msg in prior_messages:

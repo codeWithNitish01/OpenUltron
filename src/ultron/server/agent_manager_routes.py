@@ -1987,6 +1987,7 @@ def create_agent_manager_router(
                             bus=bus,
                             agent_manager=manager,
                             deep_research_agent=dr_agent,
+                            config=getattr(request.app.state, "config", None),
                         )
                         request.app.state.channel_bridge = bridge
 
