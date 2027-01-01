@@ -50,9 +50,12 @@ _CHECK_COMMANDS = {
 }
 
 # Environment opt-outs (any truthy value disables the check):
+# - ``DO_NOT_TRACK=1`` — the cross-tool opt-out (consoledonottrack.com);
+#   honoured here and at every other phone-home send site (installer
+#   beacons, analytics consent) so one setting stops all of them.
 # - ``OPENJARVIS_NO_UPDATE_CHECK=1`` — project-specific
 # - ``CI=true`` — set by every major CI provider, suppresses by default
-_OPT_OUT_ENV_VARS = ("OPENJARVIS_NO_UPDATE_CHECK",)
+_OPT_OUT_ENV_VARS = ("DO_NOT_TRACK", "OPENJARVIS_NO_UPDATE_CHECK")
 
 
 def _check_disabled() -> bool:
@@ -101,7 +104,7 @@ def _config_disabled() -> bool:
 def check_for_updates(command_name: str) -> None:
     """Print a message if a newer version is available. Best-effort, never raises.
 
-    Honors ``OPENJARVIS_NO_UPDATE_CHECK=1`` and ``CI=true`` — any
+    Honors ``DO_NOT_TRACK=1``, ``OPENJARVIS_NO_UPDATE_CHECK=1`` and ``CI=true`` — any
     truthy value (``1``, ``true``, ``yes``, ``on``) disables both the
     PyPI poll and the banner. See ``_check_disabled`` for the full list.
     """

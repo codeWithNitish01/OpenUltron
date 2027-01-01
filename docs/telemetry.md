@@ -36,6 +36,14 @@ ultron init --analytics
 # Or: ultron init --no-analytics
 ```
 
+`DO_NOT_TRACK=1` overrides every choice above — installer beacons, the
+`ultron init` prompt, and the CLI update check all stay off, even with
+`--analytics`. The Bash installer also only sends beacons when an HTTPS
+analytics destination and key are explicitly configured
+(`OPENJARVIS_ANALYTICS_HOST` / `OPENJARVIS_ANALYTICS_KEY`); this build
+ships neither, so a default install sends no beacons and creates no
+installation ID.
+
 To change your choice later:
 
 ```bash

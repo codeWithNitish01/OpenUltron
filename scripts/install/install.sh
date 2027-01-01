@@ -255,16 +255,46 @@ fi
 # random installation ID. Beacons are disabled until consent is given.
 #
 ANALYTICS_HOST="${OPENJARVIS_ANALYTICS_HOST:-}"
+ANALYTICS_HOST="${ANALYTICS_HOST%/}"
 ANALYTICS_KEY="${OPENJARVIS_ANALYTICS_KEY:-}"
 ANON_ID_FILE="$OPENJARVIS_HOME/anon_id"
 INSTALL_START_EPOCH="$(date +%s)"
 CURRENT_STAGE=""
 
+# Cross-tool opt-out (consoledonottrack.com), honoured at every phone-home
+# send site: here, the CLI version check, and analytics consent in init.
+do_not_track() {
+    case "$(printf '%s' "${DO_NOT_TRACK:-}" | tr '[:upper:]' '[:lower:]')" in
+        ""|0|false|no|off) return 1 ;;
+        *) return 0 ;;
+    esac
+}
+
+# This build ships no analytics destination. Beacons may only go to an
+# explicitly configured HTTPS endpoint with a plain-token key: never to a
+# blank/relative URL (which still created a persistent anon_id), never in
+# plaintext, and never with a key that could break out of the JSON payload.
+analytics_destination_ok() {
+    [[ "$ANALYTICS_HOST" =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?(/[^[:space:]\"\']*)?$ ]] \
+        && [[ "$ANALYTICS_KEY" =~ ^[A-Za-z0-9_-]+$ ]]
+}
+
 analytics_enabled() {
-    [[ "$ANALYTICS_ENABLED" -eq 1 ]]
+    [[ "$ANALYTICS_ENABLED" -eq 1 ]] && ! do_not_track && analytics_destination_ok
 }
 
 choose_analytics() {
+    if do_not_track; then
+        echo "Analytics are off (DO_NOT_TRACK is set)." >&2
+        ANALYTICS_CHOICE="--no-analytics"
+        return
+    fi
+    if ! analytics_destination_ok; then
+        # Nothing to consent to in this build: do not prompt, do not create
+        # an anon_id, and persist enabled=false (see persist_analytics_choice).
+        echo "Analytics are off (no HTTPS analytics destination configured)." >&2
+        return
+    fi
     # The usual curl | bash entry point occupies stdin. Read a real
     # controlling terminal instead; EOF/unattended runs never consent.
     case "$ANALYTICS_CHOICE" in
@@ -413,9 +443,16 @@ beacon() {
         return 0
     fi
 
+    # Numeric fields are interpolated into JSON unquoted; coerce anything
+    # unexpected to 0 rather than letting it alter the payload structure.
+    [[ "$elapsed_ms" =~ ^[0-9]+$ ]] || elapsed_ms=0
+    [[ "$exit_code" =~ ^[0-9]+$ ]] || exit_code=0
+
     local anon_id os arch
     anon_id="$(get_anon_id)"
-    if [[ -z "$anon_id" ]]; then
+    # A pre-existing anon_id file is untrusted input to the JSON payload:
+    # only a plain UUID may be sent (anything else could inject fields).
+    if [[ ! "$anon_id" =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$ ]]; then
         return 0
     fi
     os="$(detect_os)"
