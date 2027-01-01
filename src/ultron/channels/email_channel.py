@@ -9,6 +9,12 @@ import threading
 from email.mime.text import MIMEText
 from typing import Any, Dict, List, Optional
 
+from ultron.channels._email_inbound import (
+    LOOP_HEADER,
+    cap_body,
+    inbound_email_allowed,
+    parse_allowed_senders,
+)
 from ultron.channels._stubs import (
     BaseChannel,
     ChannelHandler,
@@ -41,6 +47,12 @@ class EmailChannel(BaseChannel):
         Email password.  Falls back to ``EMAIL_PASSWORD`` env var.
     use_tls:
         Whether to use TLS (default ``True``).
+    allowed_senders:
+        Comma-separated sender addresses whose mail may be dispatched to
+        the agent. Falls back to ``EMAIL_ALLOWED_SENDERS``. When unset,
+        only the account's own address (``username``) is trusted; ``*``
+        explicitly trusts every sender. Anyone can email an inbox, so
+        unlisted mail is left unseen for the owner and never dispatched.
     bus:
         Optional event bus for publishing channel events.
     """
@@ -57,6 +69,7 @@ class EmailChannel(BaseChannel):
         username: str = "",
         password: str = "",
         use_tls: bool = True,
+        allowed_senders: str = "",
         bus: Optional[EventBus] = None,
     ) -> None:
         self._smtp_host = smtp_host
@@ -66,6 +79,13 @@ class EmailChannel(BaseChannel):
         self._username = username or os.environ.get("EMAIL_USERNAME", "")
         self._password = password or os.environ.get("EMAIL_PASSWORD", "")
         self._use_tls = use_tls
+        self._allowed_senders = parse_allowed_senders(
+            allowed_senders or os.environ.get("EMAIL_ALLOWED_SENDERS", "")
+        )
+        self._warned_allow_any = False
+        # Message-IDs already triaged this process, so unlisted mail left
+        # unseen is not re-fetched and re-checked every poll.
+        self._seen_message_ids: set = set()
         self._bus = bus
         self._handlers: List[ChannelHandler] = []
         self._status = ChannelStatus.DISCONNECTED
@@ -127,6 +147,7 @@ class EmailChannel(BaseChannel):
             )
             if conversation_id:
                 msg["In-Reply-To"] = conversation_id
+            msg[LOOP_HEADER] = "email"
 
             if self._use_tls:
                 with smtplib.SMTP(self._smtp_host, self._smtp_port) as server:
@@ -159,12 +180,103 @@ class EmailChannel(BaseChannel):
 
     # -- internal helpers -------------------------------------------------------
 
-    def _imap_poll_loop(self) -> None:
-        """Poll IMAP INBOX for new messages."""
+    def _resolved_allowed_senders(self) -> frozenset:
+        """Explicit allowlist, else the account's own address, else anyone.
+
+        The anyone fallback only happens when ``username`` is not an email
+        address, so no owner address can be inferred; it warns once.
+        """
+        if self._allowed_senders:
+            return self._allowed_senders
+        if "@" in self._username:
+            return frozenset({self._username.strip().lower()})
+        if not self._warned_allow_any:
+            self._warned_allow_any = True
+            logger.warning(
+                "Email channel has no allowed_senders and username is not "
+                "an email address; any sender can dispatch to the agent. "
+                "Set allowed_senders / EMAIL_ALLOWED_SENDERS to restrict."
+            )
+        return frozenset({"*"})
+
+    def _dispatch_raw(self, raw: bytes) -> bool:
+        """Parse one raw message and dispatch it if the sender is trusted.
+
+        Returns True only when dispatched. Untrusted, looped-back, empty
+        and unparseable mail returns False and is left unseen.
+        """
         import email
+        import hashlib
+
+        parsed = email.message_from_bytes(raw)
+        message_id = str(parsed.get("Message-ID", "") or "").strip()
+        seen_key = message_id or hashlib.sha256(raw).hexdigest()
+        if seen_key in self._seen_message_ids:
+            return False
+        if len(self._seen_message_ids) > 10_000:
+            self._seen_message_ids.clear()
+        self._seen_message_ids.add(seen_key)
+
+        if parsed.get(LOOP_HEADER):
+            return False
+        if not inbound_email_allowed(
+            parsed.get("From", ""),
+            self._resolved_allowed_senders(),
+            auth_results=parsed.get("Authentication-Results", ""),
+        ):
+            logger.debug("Ignoring email from unlisted sender")
+            return False
+
+        body = ""
+        parts = parsed.walk() if parsed.is_multipart() else [parsed]
+        for part in parts:
+            if part.get_content_type() != "text/plain":
+                continue
+            if part.get_content_disposition() == "attachment" or part.get_filename():
+                continue
+            payload = part.get_payload(decode=True)
+            if not payload:
+                continue
+            try:
+                body = payload.decode(
+                    part.get_content_charset() or "utf-8", errors="replace"
+                )
+            except (LookupError, ValueError):
+                body = payload.decode("utf-8", errors="replace")
+            break
+        if not body.strip():
+            return False
+
+        cm = ChannelMessage(
+            channel="email",
+            sender=str(parsed.get("From", "")),
+            content=cap_body(body),
+            message_id=message_id,
+            conversation_id=str(parsed.get("In-Reply-To", "") or ""),
+        )
+        for handler in self._handlers:
+            try:
+                handler(cm)
+            except Exception:
+                logger.exception("Email handler error")
+        if self._bus is not None:
+            self._bus.publish(
+                EventType.CHANNEL_MESSAGE_RECEIVED,
+                {
+                    "channel": cm.channel,
+                    "sender": cm.sender,
+                    "content": cm.content,
+                    "message_id": cm.message_id,
+                },
+            )
+        return True
+
+    def _imap_poll_loop(self) -> None:
+        """Poll IMAP INBOX for new messages from trusted senders."""
         import imaplib
 
         while not self._stop_event.is_set():
+            imap = None
             try:
                 if self._use_tls:
                     imap = imaplib.IMAP4_SSL(
@@ -179,51 +291,29 @@ class EmailChannel(BaseChannel):
 
                 _, data = imap.search(None, "UNSEEN")
                 for num in data[0].split():
-                    _, msg_data = imap.fetch(num, "(RFC822)")
-                    if msg_data[0] is None:
-                        continue
-                    raw = msg_data[0][1]
-                    parsed = email.message_from_bytes(raw)
-                    body = ""
-                    if parsed.is_multipart():
-                        for part in parsed.walk():
-                            if part.get_content_type() == "text/plain":
-                                body = part.get_payload(decode=True).decode(
-                                    errors="replace",
-                                )
-                                break
-                    else:
-                        body = parsed.get_payload(decode=True).decode(
-                            errors="replace",
-                        )
-
-                    cm = ChannelMessage(
-                        channel="email",
-                        sender=parsed.get("From", ""),
-                        content=body,
-                        message_id=parsed.get("Message-ID", ""),
-                        conversation_id=parsed.get("In-Reply-To", ""),
-                    )
-                    for handler in self._handlers:
-                        try:
-                            handler(cm)
-                        except Exception:
-                            logger.exception("Email handler error")
-                    if self._bus is not None:
-                        self._bus.publish(
-                            EventType.CHANNEL_MESSAGE_RECEIVED,
-                            {
-                                "channel": cm.channel,
-                                "sender": cm.sender,
-                                "content": cm.content,
-                                "message_id": cm.message_id,
-                            },
-                        )
-
-                imap.close()
-                imap.logout()
+                    # Per-message isolation: one malformed/poison message
+                    # (e.g. multipart nested past the parser recursion
+                    # limit) must not abort the rest of the batch.
+                    try:
+                        # PEEK: fetching must not mark the owner's mail
+                        # seen before the sender check decides.
+                        _, msg_data = imap.fetch(num, "(BODY.PEEK[])")
+                        if not msg_data or msg_data[0] is None:
+                            continue
+                        raw = msg_data[0][1]
+                        if self._dispatch_raw(raw):
+                            imap.store(num, "+FLAGS", "\\Seen")
+                    except Exception:
+                        logger.debug("Skipping unparseable email", exc_info=True)
             except Exception:
                 logger.debug("IMAP poll error", exc_info=True)
+            finally:
+                if imap is not None:
+                    try:
+                        imap.close()
+                        imap.logout()
+                    except Exception:
+                        pass
 
             self._stop_event.wait(30.0)
 

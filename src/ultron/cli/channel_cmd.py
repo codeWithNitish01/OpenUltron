@@ -67,6 +67,8 @@ def _get_channel(
         if ec.password:
             kwargs["password"] = ec.password
         kwargs["use_tls"] = ec.use_tls
+        if getattr(ec, "allowed_senders", ""):
+            kwargs["allowed_senders"] = ec.allowed_senders
     elif key == "whatsapp":
         wac = config.channel.whatsapp
         if wac.access_token:
