@@ -25,6 +25,45 @@ _ALLOWED_METHODS = frozenset({"GET", "POST", "PUT", "DELETE", "PATCH", "HEAD"})
 # Cap redirect chains so a malicious server cannot loop us indefinitely.
 _MAX_REDIRECTS = 5
 
+# Credential-bearing headers that must never follow a redirect to a
+# different origin. The first server chooses the redirect target, so
+# forwarding these would hand the caller's credentials (which header
+# values may have just expanded from the environment, see execute())
+# to whatever host that server names. httpx's own redirect handling
+# strips Authorization cross-host, but redirects are followed manually
+# here for the SSRF re-check, so the stripping has to happen here too.
+# "host" is included because a caller-supplied Host for the original
+# origin is simply wrong for a different one.
+_SENSITIVE_REDIRECT_HEADERS = frozenset(
+    {
+        "authorization",
+        "cookie",
+        "proxy-authorization",
+        "x-api-key",
+        "api-key",
+        "apikey",
+        "x-auth-token",
+        "auth-token",
+        "x-access-token",
+        "x-amz-security-token",
+        "host",
+    }
+)
+
+
+def _origin(url: str) -> tuple[str, str, int | None] | None:
+    """Return the (scheme, hostname, effective port) origin of *url*."""
+    parsed = urllib.parse.urlparse(url)
+    if not parsed.hostname:
+        return None
+    try:
+        port = parsed.port
+    except ValueError:
+        return None
+    if port is None:
+        port = {"http": 80, "https": 443}.get(parsed.scheme.lower())
+    return (parsed.scheme.lower(), parsed.hostname.lower(), port)
+
 
 class _SSRFRedirectError(Exception):
     """Raised when a redirect target fails the SSRF check."""
@@ -220,6 +259,7 @@ class HttpRequestTool(BaseTool):
         """
         current_url = url
         current_method = method
+        current_headers = dict(headers)
         body = content
         # Use module-level ``httpx.request`` (not a private Client) so the SSRF
         # re-check seam stays patchable by callers' tests, with redirects
@@ -228,7 +268,7 @@ class HttpRequestTool(BaseTool):
             response = httpx.request(
                 current_method,
                 current_url,
-                headers=headers,
+                headers=current_headers,
                 content=body,
                 timeout=timeout,
                 follow_redirects=False,
@@ -239,10 +279,21 @@ class HttpRequestTool(BaseTool):
             if not location:
                 return response
             # Resolve relative redirects against the URL we just fetched.
-            current_url = urllib.parse.urljoin(str(response.url), location)
-            ssrf_error = check_ssrf(current_url)
+            next_url = urllib.parse.urljoin(str(response.url), location)
+            ssrf_error = check_ssrf(next_url)
             if ssrf_error:
                 raise _SSRFRedirectError(ssrf_error)
+            if _origin(next_url) != _origin(str(response.url)):
+                # Cross-origin hop (including an https -> http downgrade):
+                # drop credentials rather than leak them to the target the
+                # first server picked. Stripped headers stay stripped even
+                # if a later hop redirects back to the original origin.
+                current_headers = {
+                    name: value
+                    for name, value in current_headers.items()
+                    if name.lower() not in _SENSITIVE_REDIRECT_HEADERS
+                }
+            current_url = next_url
             # Per RFC 7231, 301/302/303 turn the method into GET and drop
             # the body (except for HEAD).
             if response.status_code in (301, 302, 303) and current_method != "HEAD":
