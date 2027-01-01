@@ -9,6 +9,12 @@ import threading
 from email.mime.text import MIMEText
 from typing import Any, Dict, List, Optional
 
+from ultron.channels._email_inbound import (
+    LOOP_HEADER,
+    cap_body,
+    inbound_email_allowed,
+    parse_allowed_senders,
+)
 from ultron.channels._stubs import (
     BaseChannel,
     ChannelHandler,
@@ -37,6 +43,12 @@ class GmailChannel(BaseChannel):
         Gmail user ID (default ``"me"`` for the authenticated user).
     poll_interval:
         Seconds between inbox polls (default 30).
+    allowed_senders:
+        Comma-separated sender addresses whose mail may be dispatched to
+        the agent. Falls back to ``GMAIL_ALLOWED_SENDERS``. When unset,
+        only the account's own address is trusted; ``*`` explicitly
+        trusts every sender. Anyone can email an inbox, so unlisted mail
+        is left unread for the owner and never dispatched.
     bus:
         Optional event bus for publishing channel events.
     """
@@ -50,6 +62,7 @@ class GmailChannel(BaseChannel):
         token_path: str = "",
         user_id: str = "me",
         poll_interval: int = 30,
+        allowed_senders: str = "",
         bus: Optional[EventBus] = None,
     ) -> None:
         self._credentials_path = credentials_path or os.environ.get(
@@ -62,6 +75,14 @@ class GmailChannel(BaseChannel):
         )
         self._user_id = user_id
         self._poll_interval = poll_interval
+        self._allowed_senders = parse_allowed_senders(
+            allowed_senders or os.environ.get("GMAIL_ALLOWED_SENDERS", "")
+        )
+        self._own_address = user_id.strip().lower() if "@" in user_id else ""
+        self._warned_allow_any = False
+        # Message IDs already triaged this process, so unlisted mail left
+        # unread is not re-fetched and re-checked every poll.
+        self._seen_message_ids: set = set()
         self._bus = bus
         self._handlers: List[ChannelHandler] = []
         self._status = ChannelStatus.DISCONNECTED
@@ -173,6 +194,7 @@ class GmailChannel(BaseChannel):
                 "subject",
                 "Message from Ultron",
             )
+            msg[LOOP_HEADER] = "gmail"
 
             raw = base64.urlsafe_b64encode(msg.as_bytes()).decode("utf-8")
             body: Dict[str, Any] = {"raw": raw}
@@ -206,8 +228,111 @@ class GmailChannel(BaseChannel):
 
     # -- internal helpers -------------------------------------------------------
 
+    def _resolved_allowed_senders(self) -> frozenset:
+        """Explicit allowlist, else the account's own address, else anyone.
+
+        The own address comes from ``user_id`` when it is an address, else
+        from the Gmail profile. The anyone fallback (profile lookup
+        failed) warns once instead of silently staying open.
+        """
+        if self._allowed_senders:
+            return self._allowed_senders
+        if not self._own_address and self._service is not None:
+            try:
+                profile = (
+                    self._service.users().getProfile(userId=self._user_id).execute()
+                )
+                address = profile.get("emailAddress", "")
+                if isinstance(address, str) and "@" in address:
+                    self._own_address = address.strip().lower()
+            except Exception:
+                logger.debug("Gmail profile lookup failed", exc_info=True)
+        if self._own_address:
+            return frozenset({self._own_address})
+        if not self._warned_allow_any:
+            self._warned_allow_any = True
+            logger.warning(
+                "Gmail channel has no allowed_senders and the account "
+                "address could not be resolved; any sender can dispatch "
+                "to the agent. Set allowed_senders / "
+                "GMAIL_ALLOWED_SENDERS to restrict."
+            )
+        return frozenset({"*"})
+
+    @staticmethod
+    def _extract_body(payload: Dict[str, Any]) -> str:
+        """First non-attachment text/plain body, depth/part-count capped.
+
+        Iterative walk: a sender can nest multipart parts arbitrarily
+        deep, and recursion on that shape is a stack-exhaustion crash.
+        """
+        stack = [(payload, 0)]
+        visited = 0
+        while stack and visited < 200:
+            part, depth = stack.pop()
+            visited += 1
+            if not isinstance(part, dict) or depth > 10:
+                continue
+            if part.get("mimeType") == "text/plain" and not part.get("filename"):
+                data = part.get("body", {}).get("data", "")
+                if data:
+                    try:
+                        return base64.urlsafe_b64decode(data).decode(
+                            "utf-8", errors="replace"
+                        )
+                    except Exception:
+                        return ""
+            # Reverse so parts are visited in document order.
+            for child in reversed(part.get("parts") or []):
+                stack.append((child, depth + 1))
+        return ""
+
+    def _dispatch_message(self, msg: Dict[str, Any]) -> bool:
+        """Dispatch one Gmail message dict if the sender is trusted."""
+        payload = msg.get("payload", {})
+        headers = {
+            h.get("name", "").lower(): h.get("value", "")
+            for h in payload.get("headers", [])
+            if isinstance(h, dict)
+        }
+        if headers.get(LOOP_HEADER.lower()):
+            return False
+        if not inbound_email_allowed(
+            headers.get("from", ""),
+            self._resolved_allowed_senders(),
+            auth_results=headers.get("authentication-results", ""),
+        ):
+            logger.debug("Ignoring Gmail message from unlisted sender")
+            return False
+        body = self._extract_body(payload)
+        if not body.strip():
+            return False
+        cm = ChannelMessage(
+            channel="gmail",
+            sender=headers.get("from", ""),
+            content=cap_body(body),
+            message_id=msg.get("id", ""),
+            conversation_id=msg.get("threadId", ""),
+        )
+        for handler in self._handlers:
+            try:
+                handler(cm)
+            except Exception:
+                logger.exception("Gmail handler error")
+        if self._bus is not None:
+            self._bus.publish(
+                EventType.CHANNEL_MESSAGE_RECEIVED,
+                {
+                    "channel": cm.channel,
+                    "sender": cm.sender,
+                    "content": cm.content,
+                    "message_id": cm.message_id,
+                },
+            )
+        return True
+
     def _poll_loop(self) -> None:
-        """Poll Gmail inbox for unread messages."""
+        """Poll Gmail inbox for unread messages from trusted senders."""
         while not self._stop_event.is_set():
             try:
                 if self._service is None:
@@ -223,66 +348,30 @@ class GmailChannel(BaseChannel):
 
                 for msg_ref in messages:
                     msg_id = msg_ref["id"]
-                    msg = (
-                        self._service.users()
-                        .messages()
-                        .get(userId=self._user_id, id=msg_id, format="full")
-                        .execute()
-                    )
-
-                    headers = {
-                        h["name"]: h["value"]
-                        for h in msg.get("payload", {}).get("headers", [])
-                    }
-
-                    # Extract body text
-                    body = ""
-                    payload = msg.get("payload", {})
-                    if payload.get("body", {}).get("data"):
-                        body = base64.urlsafe_b64decode(
-                            payload["body"]["data"],
-                        ).decode("utf-8", errors="replace")
-                    elif payload.get("parts"):
-                        for part in payload["parts"]:
-                            if part.get("mimeType") == "text/plain":
-                                data = part.get("body", {}).get("data", "")
-                                if data:
-                                    body = base64.urlsafe_b64decode(
-                                        data,
-                                    ).decode("utf-8", errors="replace")
-                                break
-
-                    cm = ChannelMessage(
-                        channel="gmail",
-                        sender=headers.get("From", ""),
-                        content=body,
-                        message_id=msg_id,
-                        conversation_id=msg.get("threadId", ""),
-                    )
-
-                    for handler in self._handlers:
-                        try:
-                            handler(cm)
-                        except Exception:
-                            logger.exception("Gmail handler error")
-
-                    if self._bus is not None:
-                        self._bus.publish(
-                            EventType.CHANNEL_MESSAGE_RECEIVED,
-                            {
-                                "channel": cm.channel,
-                                "sender": cm.sender,
-                                "content": cm.content,
-                                "message_id": cm.message_id,
-                            },
+                    if msg_id in self._seen_message_ids:
+                        continue
+                    if len(self._seen_message_ids) > 10_000:
+                        self._seen_message_ids.clear()
+                    self._seen_message_ids.add(msg_id)
+                    # Per-message isolation: one malformed message must
+                    # not block the rest of the inbox on every poll.
+                    try:
+                        msg = (
+                            self._service.users()
+                            .messages()
+                            .get(userId=self._user_id, id=msg_id, format="full")
+                            .execute()
                         )
-
-                    # Mark message as read
-                    self._service.users().messages().modify(
-                        userId=self._user_id,
-                        id=msg_id,
-                        body={"removeLabelIds": ["UNREAD"]},
-                    ).execute()
+                        if self._dispatch_message(msg):
+                            # Only dispatched mail is marked read; unlisted
+                            # mail stays unread for the owner.
+                            self._service.users().messages().modify(
+                                userId=self._user_id,
+                                id=msg_id,
+                                body={"removeLabelIds": ["UNREAD"]},
+                            ).execute()
+                    except Exception:
+                        logger.debug("Skipping Gmail message", exc_info=True)
 
             except Exception:
                 logger.debug("Gmail poll error", exc_info=True)

@@ -1298,6 +1298,9 @@ class EmailChannelConfig:
     username: str = ""
     password: str = ""
     use_tls: bool = True
+    # Sender addresses trusted to dispatch inbound mail to the agent.
+    # Empty = only the account's own address; "*" = any sender.
+    allowed_senders: str = ""
 
 
 @dataclass(slots=True)
@@ -2436,6 +2439,12 @@ default_agent = "simple"
 
 # [channel.slack]
 # bot_token = ""  # Or set SLACK_BOT_TOKEN env var
+
+# [channel.email]
+# smtp_host = ""
+# imap_host = ""
+# username = ""
+# allowed_senders = ""  # trusted inbound senders; empty = own address only
 
 # [channel.webhook]
 # url = ""

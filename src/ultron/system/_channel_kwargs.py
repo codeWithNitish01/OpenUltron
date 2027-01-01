@@ -56,6 +56,8 @@ def _email(c: Any) -> Dict[str, Any]:
         kw["username"] = c.username
     if c.password:
         kw["password"] = c.password
+    if getattr(c, "allowed_senders", ""):
+        kw["allowed_senders"] = c.allowed_senders
     return kw
 
 
