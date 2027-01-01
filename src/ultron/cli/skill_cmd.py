@@ -219,7 +219,7 @@ def _parse_source_query(query: str) -> tuple[str, str]:
     return source, name
 
 
-def _get_resolver(source: str, url: str = ""):
+def _get_resolver(source: str, url: str = "", allow_insecure_local: bool = False):
     """Return a resolver instance for the given source name."""
     if source == "hermes":
         from ultron.skills.sources.hermes import HermesResolver
@@ -241,7 +241,11 @@ def _get_resolver(source: str, url: str = ""):
             + "/"
             + url.rstrip("/").rsplit("/", 1)[-1]
         )
-        return GitHubResolver(cache_root=cache, repo_url=url)
+        return GitHubResolver(
+            cache_root=cache,
+            repo_url=url,
+            allow_insecure_local=allow_insecure_local,
+        )
     raise click.BadParameter(f"Unknown source: {source!r}")
 
 
@@ -277,7 +281,32 @@ def _sync_resolver(resolver, console: Console) -> None:
         "capabilities (shell/network-listen/filesystem-write)."
     ),
 )
-def install(query: str, with_scripts: bool, force: bool, url: str, yes_dangerous: bool):
+@click.option(
+    "--sha256",
+    default="",
+    help=(
+        "Expected package sha256 (e.g. from the skill index). Install "
+        "fails closed if the downloaded package does not match."
+    ),
+)
+@click.option(
+    "--allow-insecure-local-source",
+    is_flag=True,
+    default=False,
+    help=(
+        "Local development only: allow loopback http/file skill sources. "
+        "Non-local http sources are always refused."
+    ),
+)
+def install(
+    query: str,
+    with_scripts: bool,
+    force: bool,
+    url: str,
+    yes_dangerous: bool,
+    sha256: str,
+    allow_insecure_local_source: bool,
+):
     """Install a skill from a source.
 
     Example: ``ultron skill install hermes:apple-notes``
@@ -285,7 +314,9 @@ def install(query: str, with_scripts: bool, force: bool, url: str, yes_dangerous
     console = Console()
     source, name = _parse_source_query(query)
 
-    resolver = _get_resolver(source, url=url)
+    resolver = _get_resolver(
+        source, url=url, allow_insecure_local=allow_insecure_local_source
+    )
     try:
         _sync_resolver(resolver, console)
     except Exception as exc:
@@ -310,6 +341,8 @@ def install(query: str, with_scripts: bool, force: bool, url: str, yes_dangerous
     from ultron.skills.parser import SkillParser
     from ultron.skills.tool_translator import ToolTranslator
 
+    if sha256:
+        matches[0].expected_sha256 = sha256
     importer = SkillImporter(parser=SkillParser(), tool_translator=ToolTranslator())
     result = importer.import_skill(
         matches[0],
@@ -362,6 +395,15 @@ def install(query: str, with_scripts: bool, force: bool, url: str, yes_dangerous
         "capabilities (shell/network-listen/filesystem-write)."
     ),
 )
+@click.option(
+    "--allow-insecure-local-source",
+    is_flag=True,
+    default=False,
+    help=(
+        "Local development only: allow loopback http/file skill sources. "
+        "Non-local http sources are always refused."
+    ),
+)
 def sync(
     source: str,
     category: str,
@@ -370,6 +412,7 @@ def sync(
     with_scripts: bool,
     force: bool,
     yes_dangerous: bool,
+    allow_insecure_local_source: bool,
 ):
     """Bulk install + update from a source (or all configured sources)."""
     console = Console()
@@ -408,7 +451,11 @@ def sync(
     for src in source_configs:
         console.print(f"[cyan]Syncing {src['source']}...[/cyan]")
         try:
-            resolver = _get_resolver(src["source"], url=src["url"])
+            resolver = _get_resolver(
+                src["source"],
+                url=src["url"],
+                allow_insecure_local=allow_insecure_local_source,
+            )
             _sync_resolver(resolver, console)
         except Exception as exc:
             console.print(f"[red]Failed to sync {src['source']}: {exc}[/red]")
