@@ -13,11 +13,18 @@ Ultron points Tailscale at its own port: when you press Pair, and at each start.
 The web app has to load before it can ask for the key, so its static files are
 served without one. No API route is public, and a paired phone reaches only the
 assistant, speech and plain chat, not the rest of the desktop API.
+
+The same guard refuses cross-site browser requests to the API: addressed to
+localhost is not proof the user asked, since any website they visit can POST
+to 127.0.0.1 without a CORS preflight (and open a WebSocket, which CORS does
+not cover at all). Only Ultron's own UI origins may drive the API from a
+browser; requests with no Origin (curl, the apps) are unchanged.
 """
 
 from __future__ import annotations
 
 import json
+import os
 import re
 import secrets
 import shutil
@@ -225,12 +232,101 @@ def phone_route_allowed(path: str) -> bool:
     return path in _PHONE_PATHS or path.startswith(_PHONE_PREFIXES)
 
 
-def guard_middleware(app):  # noqa: ANN001, ANN201
+def _ui_origins() -> set[str]:
+    """Browser origins of Ultron's own UI (mirrors ultron_brain._check).
+
+    The HUD moves off 5173 when another app holds it (the desktop launcher
+    tries 5173-5182); a pinned ULTRON_HUD_PORT narrows it to that one port.
+    Deployments with their own frontend pin it via OPENJARVIS_CORS_ORIGINS /
+    ULTRON_ALLOWED_ORIGINS, the same variables CORS and _check already read.
+    """
+    pinned = os.environ.get("ULTRON_HUD_PORT", "")
+    ports = [int(pinned)] if pinned.isdigit() else range(5173, 5183)
+    origins = {
+        f"http://{host}:{port}" for host in ("127.0.0.1", "localhost") for port in ports
+    }
+    origins |= {
+        "http://localhost:3000",
+        "http://127.0.0.1:3000",
+        "tauri://localhost",
+        "http://tauri.localhost",
+        "https://tauri.localhost",
+    }
+    for var in ("OPENJARVIS_CORS_ORIGINS", "ULTRON_ALLOWED_ORIGINS"):
+        origins |= {
+            o.strip().rstrip("/")
+            for o in os.environ.get(var, "").split(",")
+            if o.strip() and o.strip() != "*"
+        }
+    return origins
+
+
+def _origin_allowed(headers, allowed_origins=()) -> bool:  # noqa: ANN001
+    """Whether a browser Origin is Ultron's own UI, not another website."""
+    origin = (headers.get("origin") or "").strip().rstrip("/")
+    if not origin:
+        return True  # no Origin: not a browser request (curl, the apps, ...)
+    if origin in _ui_origins() or origin in {
+        o.strip().rstrip("/") for o in allowed_origins if o and o.strip() != "*"
+    }:
+        return True
+    try:
+        url = urlsplit(origin)
+    except ValueError:
+        return False
+    # The UI this server itself serves (and the phone web app at this PC's
+    # ts.net address) is same-origin: its Origin names the Host it called.
+    # A DNS-rebinding page also matches its own Host, but that Host is not
+    # local, so the pairing-key check below still refuses it.
+    if url.scheme in ("http", "https") and "@" not in url.netloc:
+        if url.netloc.lower() == (headers.get("host") or "").lower():
+            return True
+    # The paired phone's web app, relayed by `tailscale serve` under a local
+    # Host; the pairing key is still required by the check below.
+    return verify(headers.get(HEADER)) and phone_origin_allowed(
+        origin,
+        headers.get("host"),
+        relayed=host_of(headers.get("host")) in LOCAL_HOSTS,
+    )
+
+
+def _cross_site_browser(scope, headers, allowed_origins=()) -> bool:  # noqa: ANN001
+    """A website the user is visiting, driving this PC's API (CSRF/CSWSH).
+
+    Only /v1/ultron/* checked Origin (ultron_brain._check); every other API
+    route trusted any request addressed to localhost, and keyless local use
+    is the default. A cross-site "simple" POST needs no CORS preflight, so
+    any page could approve a pending action or overwrite tool credentials,
+    and WebSockets have no CORS at all, so any page could also read the
+    agent-event stream. Browsers always send Origin on POSTs and WebSocket
+    handshakes, and Sec-Fetch-Site: cross-site on cross-site GETs (which
+    carry no Origin, e.g. an <img> hitting a state-changing GET).
+
+    Webhooks are exempt: they verify per-channel signatures and their
+    senders are not browsers. The OAuth callback is a cross-site navigation
+    back from the provider, so it is exempt too.
+    """
+    path = scope["path"]
+    if not (path.startswith("/v1/") or path.startswith("/api/")):
+        return False
+    if path.endswith("/oauth/callback"):
+        return False
+    if not _origin_allowed(headers, allowed_origins):
+        return True
+    return (
+        not headers.get("origin")
+        and (headers.get("sec-fetch-site") or "").lower() == "cross-site"
+    )
+
+
+def guard_middleware(app, allowed_origins=()):  # noqa: ANN001, ANN201
     """ASGI guard: a request addressed to another host needs the pairing key.
 
     Covers every route (not only /v1/ultron), so `tailscale serve` exposes only
     the web app's static files to the tailnet without the key. CORS preflights
     never reach here: CORSMiddleware sits outside and answers them itself.
+    *allowed_origins* are the deployment's configured CORS origins: a frontend
+    the operator pinned there may drive the API from a browser, others may not.
     """
 
     async def guarded(scope, receive, send):  # noqa: ANN001
@@ -238,7 +334,9 @@ def guard_middleware(app):  # noqa: ANN001, ANN201
             raw = scope["headers"]
             headers = {k.decode("latin-1"): v.decode("latin-1") for k, v in raw}
             refused = ""
-            if not is_local(headers) and not _is_shell(scope):
+            if _cross_site_browser(scope, headers, allowed_origins):
+                refused = "Origin not allowed"
+            elif not is_local(headers) and not _is_shell(scope):
                 if not verify(headers.get(HEADER)):
                     refused = "Phone not paired"
                 elif not phone_route_allowed(scope["path"]):
