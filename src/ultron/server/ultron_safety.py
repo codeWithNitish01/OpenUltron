@@ -52,6 +52,23 @@ _OTP = re.compile(
     r"([^.\n\d]{0,40}?)\b(\d{4,8})\b"
 )
 _CARD = re.compile(r"\b(?:\d[ -]?){12,18}\d\b")
+# The same labels spoken without a separator, as a fact reaches remember():
+# "my PIN 4821", "pin number is 4821", "password hunter2", "api key abc123".
+# _LABELLED needs "is"/":"/"="/" -", so these were stored in memory and then
+# sent to the model in the system prompt. Numeric labels take a digit value;
+# word labels take a credential-looking token (see _bare_labelled), so
+# "password manager" and "secret recipe" stay readable.
+_LABELLED_BARE_NUMERIC = re.compile(
+    r"(?i)\b(pin|passcode|cvv|cvc|(?:door|gate|garage|alarm|entry|access)[ -]code)"
+    r"(\s+(?:number|code))?(\s*(?:is|:|=|-)?\s*)(\d{3,8})\b"
+)
+_LABELLED_BARE = re.compile(
+    r"(?i)\b(password|passwd|pwd|secret|api[ _-]?key|access[ _-]?token|auth[ _-]?token)"
+    r"(\s+)([^\s&]+)"
+)
+# Card numbers grouped with dots ("4111.1111.1111.1111"); _CARD only allows
+# spaces and hyphens. The Luhn check in redact() still decides.
+_CARD_DOTTED = re.compile(r"\b\d{4}(?:\.\d{4}){2,3}(?:\.\d{1,4})?\b")
 
 
 def _luhn(digits: str) -> bool:
@@ -292,6 +309,17 @@ def redact(text: str) -> str:
         text,
     )
     text = _LABELLED.sub(lambda m: f"{m.group(1)}{m.group(2)}{HIDDEN}", text)
+    text = _LABELLED_BARE_NUMERIC.sub(
+        lambda m: f"{m.group(1)}{m.group(2) or ''}{m.group(3)}{HIDDEN}", text
+    )
+    text = _LABELLED_BARE.sub(
+        lambda m: (
+            f"{m.group(1)}{m.group(2)}{HIDDEN}"
+            if len(m.group(3)) >= 4 and any(ch.isdigit() for ch in m.group(3))
+            else m.group(0)
+        ),
+        text,
+    )
     text = _OTP.sub(lambda m: f"{m.group(1)}{m.group(2)}{HIDDEN}", text)
     # Authorization headers and URL query params run last: the labelled pattern
     # would otherwise eat "access_token=[hidden]" and everything after it.
@@ -302,7 +330,7 @@ def redact(text: str) -> str:
         digits = re.sub(r"\D", "", m.group(0))
         return HIDDEN if 13 <= len(digits) <= 19 and _luhn(digits) else m.group(0)
 
-    return _CARD.sub(card, text)
+    return _CARD_DOTTED.sub(card, _CARD.sub(card, text))
 
 
 def looks_secret(text: str) -> bool:
