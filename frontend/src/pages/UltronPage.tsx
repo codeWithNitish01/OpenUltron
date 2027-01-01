@@ -1508,7 +1508,7 @@ export function UltronPage() {
   const handleHeard = useCallback(
     async (raw: string) => {
       let said = raw.trim();
-      console.info('[ultron] heard:', JSON.stringify(said));
+      console.info('[ultron] heard:', said.length, 'chars'); // length only: the words may be pre-wake ambient speech
       // Always listening: speaking over Ultron interrupts it (echo of its own
       // voice was already filtered out by the recognizer).
       if (phaseRef.current === 'thinking' || phaseRef.current === 'speaking') {
@@ -2730,13 +2730,13 @@ export function UltronPage() {
             </label>
 
             <label className="jv-check">
-              <Tip text="Ultron starts listening on its own after each reply, without pressing Space or the mic button.">
+              <Tip text={`Ultron starts listening on its own after each reply, without pressing Space or the mic button.${settings.ears === 'browser' ? ' With Instant ears that speech is sent to Microsoft/Google for transcription; choose Private ears to keep it on this PC.' : ''}`}>
                 <input type="checkbox" checked={!!settings.autoListen} onChange={(e) => toggleHandsFree(e.target.checked)} />
               </Tip>
               <span>Hands-free (start listening automatically without pressing Space)</span>
             </label>
             <label className="jv-check">
-              <Tip text="Only start listening when you say “Ultron”. Follow-up questions within 30 seconds don’t need it again.">
+              <Tip text={`Only start answering when you say “Ultron”. Follow-up questions within 30 seconds don’t need it again.${settings.ears === 'browser' ? ' With Instant ears, speech is still sent to Microsoft/Google and transcribed before the wake-word check, so the wake word does not keep other speech on this PC — choose Private ears for that.' : ''}`}>
                 <input type="checkbox" checked={settings.wakeWord} onChange={(e) => update({ wakeWord: e.target.checked })} />
               </Tip>
               <span>Say “Ultron” to start (follow-ups within 30 s don’t need it)</span>

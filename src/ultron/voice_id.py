@@ -8,17 +8,26 @@ other people) are ignored.
 Model: WeSpeaker ResNet34 trained on VoxCeleb (CC BY 4.0), run with onnxruntime.
 Input is 80-band Kaldi-style log-mel filterbanks, computed here with numpy.
 Without the model or a voiceprint, everyone is let through (the feature is off).
+
+The voiceprint is a biometric: it is stored owner-only (0600 in a 0700
+directory, written atomically) and deleted by ``forget()``. It is not a
+liveness check — a recording of the owner would score as the owner, and
+clips with under ``MIN_SECONDS`` of speech pass unjudged — so it must not
+be the only gate for sensitive actions (the pending-yes path already
+refuses unjudged short clips).
 """
 
 from __future__ import annotations
 
 import logging
 import os
+import tempfile
 from functools import lru_cache
 
 import numpy as np
 
 from ultron.core.paths import get_config_dir
+from ultron.security.file_utils import secure_mkdir
 
 log = logging.getLogger("ultron.voice_id")
 DIR = get_config_dir() / "voiceid"
@@ -80,6 +89,7 @@ def ensure_model() -> bool:
     import httpx
 
     try:
+        secure_mkdir(DIR)  # 0700: the voiceprint lives beside the model
         if MODEL.exists():
             if hashlib.sha256(MODEL.read_bytes()).hexdigest() == SHA256:
                 return True
@@ -88,7 +98,6 @@ def ensure_model() -> bool:
             )
             MODEL.unlink()
 
-        DIR.mkdir(parents=True, exist_ok=True)
         tmp = MODEL.with_suffix(".part")
         r = httpx.get(URL, follow_redirects=True, timeout=120)
         r.raise_for_status()
@@ -118,24 +127,64 @@ def embed(audio: np.ndarray) -> np.ndarray:
 
 
 def enroll(clips: list[np.ndarray]) -> None:
-    """Save the owner's voiceprint: the average of a few clips of them talking."""
+    """Save the owner's voiceprint: the average of a few clips of them talking.
+
+    A voiceprint is a biometric, so it is written owner-only (0600 in a
+    0700 directory) and atomically: a temp file in the same directory is
+    fsynced then renamed over the old print. The rename also means a
+    symlinked ``owner.npy`` is replaced rather than followed.
+    """
     mean = np.mean([embed(c) for c in clips], axis=0)
-    DIR.mkdir(parents=True, exist_ok=True)
-    np.save(PRINT, mean / np.linalg.norm(mean))
+    secure_mkdir(PRINT.parent)
+    fd, tmp_name = tempfile.mkstemp(
+        prefix=f".{PRINT.name}.", suffix=".tmp", dir=str(PRINT.parent)
+    )
+    try:
+        if hasattr(os, "fchmod"):
+            os.fchmod(fd, 0o600)
+        with os.fdopen(fd, "wb") as handle:
+            np.save(handle, mean / np.linalg.norm(mean))
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp_name, PRINT)
+        os.chmod(PRINT, 0o600)
+    except Exception:
+        try:
+            os.close(fd)
+        except OSError:
+            pass
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
     _owner.cache_clear()
 
 
 def forget() -> bool:
     """Delete the voiceprint (everyone is heard again). True if there was one."""
-    had = PRINT.exists()
+    had = PRINT.exists() or PRINT.is_symlink()
     PRINT.unlink(missing_ok=True)
+    # Sweep any temp left by an interrupted enroll so no copy lingers.
+    if PRINT.parent.is_dir():
+        for leftover in PRINT.parent.glob(f".{PRINT.name}.*.tmp"):
+            leftover.unlink(missing_ok=True)
     _owner.cache_clear()
     return had
 
 
 @lru_cache(maxsize=1)
 def _owner() -> np.ndarray | None:
-    return np.load(PRINT) if PRINT.exists() else None
+    if not PRINT.exists():
+        return None
+    # Tighten a print enrolled before owner-only storage existed.
+    try:
+        secure_mkdir(PRINT.parent)
+        if PRINT.stat().st_mode & 0o077:
+            os.chmod(PRINT, 0o600)
+    except OSError:
+        pass  # best effort (e.g. Windows ACLs); never block hearing the owner
+    return np.load(PRINT)
 
 
 def active() -> bool:
