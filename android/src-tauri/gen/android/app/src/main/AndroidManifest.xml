@@ -4,6 +4,10 @@
     <!-- Ultron's ears (VoicePlugin.kt): asked for the first time you tap the core. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <!-- Screen-off & background Telugu wake/voice support -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
 
     <!-- Vision: asked for the first time you open the camera. -->
     <uses-permission android:name="android.permission.CAMERA" />
@@ -21,6 +25,8 @@
         <intent><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent>
         <!-- which app is the home screen: teaching a task starts there -->
         <intent><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.HOME" /></intent>
+        <!-- Media search for song playback -->
+        <intent><action android:name="android.intent.action.MEDIA_PLAY_FROM_SEARCH" /></intent>
     </queries>
 
     <!-- AndroidTV support -->
@@ -38,6 +44,8 @@
             android:launchMode="singleTask"
             android:label="@string/main_activity_title"
             android:name=".MainActivity"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -46,6 +54,13 @@
                 <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Background / Screen-off Telugu Voice Service -->
+        <service
+            android:name=".UltronVoiceService"
+            android:enabled="true"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
 
         <!-- Pilot: off until you switch it on in Android's Accessibility settings. Only Android can start it. -->
         <service
