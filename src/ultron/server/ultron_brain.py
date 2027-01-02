@@ -2315,6 +2315,9 @@ def reply_events(conv: str, messages: list[dict[str, Any]]):
     work grows (no tools = easy, 1-2 tool rounds = normal, 3+ = hard), and
     {"type": "tool", "name": ..., "phase": "start" | "end"} around each tool.
     """
+    original = next(
+        (m.get("content") for m in reversed(messages) if m.get("role") == "user"), ""
+    )
     messages = [
         {**m, "content": _fix_heard(m["content"])}
         if m.get("role") == "user" and isinstance(m.get("content"), str)
@@ -2334,6 +2337,22 @@ def reply_events(conv: str, messages: list[dict[str, Any]]):
         logger.info("Ignored the desktop mic: the HUD page is listening: %s", last[:80])
         return
     draft = _DRAFTS.pop(conv, None)
+    if conv in ("voice", "desktop") and isinstance(original, str):
+        from ultron.server import whatsapp_web
+
+        pending = draft and draft.get("action") == "whatsapp"
+        intent = None if pending else whatsapp_web.request(conv, original)
+        if pending or intent is not None:
+            if not desktop_control_enabled():
+                yield "Desktop control is disabled."
+            elif pending:
+                if time.time() - draft["ts"] > PENDING_SECONDS:
+                    yield "WhatsApp preview expired. Nothing sent."
+                else:
+                    yield whatsapp_web.confirm(draft, original)
+            else:
+                yield whatsapp_web.prepare(conv, intent, _DRAFTS)
+            return
     if draft and time.time() - draft.get("ts", time.time()) > PENDING_SECONDS:
         draft = None
     if draft is not None:
