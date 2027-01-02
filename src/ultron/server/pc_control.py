@@ -343,6 +343,8 @@ def _match_processes(name: str) -> list[psutil.Process]:
     from ultron.server.app_tracker import _NAMES
 
     want = name.lower().strip().removesuffix(".exe")
+    if not want:
+        return []  # "" is part of every name
     if _LINUX:
         return _linux_processes(want)
     exe_targets = {k for k, v in _NAMES.items() if want in v.lower() or want == k}
@@ -560,7 +562,10 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
         procs = _match_processes(target)
         if not procs:
             return f"{target} isn't running (or it's a protected system app I won't close)."
-        exe = procs[0].info["name"].removesuffix(".exe")
+        # "Microsoft" is Edge and Teams: name everything a yes will close
+        exe = ", ".join(
+            dict.fromkeys(p.info["name"].removesuffix(".exe") for p in procs)
+        )
         return {
             "confirm": f"I'm about to close {exe} ({len(procs)} process{'es' if len(procs) > 1 else ''}). "
             "Unsaved work there may be lost. Say yes to close it, or cancel.",
