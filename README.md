@@ -565,3 +565,7 @@ Ultron is an independent project and is not affiliated with or endorsed by the O
 ## License
 
 [Apache 2.0](LICENSE)
+
+### WhatsApp Web on Windows
+
+In the desktop or voice conversation, say “Open WhatsApp Web”, then “Open chat with Maya” and “Send a message Hello Maya”. Use an already linked Brave, Chrome or Edge profile with English controls. Keep the tab in front. Check the recipient and message in the preview. Say “yes, send it” to submit once or “cancel” to discard the preview. A changed chat, an existing draft or multiple exact matches blocks submission. If submission is uncertain, check the chat before retrying. This uses desktop control and does not require a local language model.
