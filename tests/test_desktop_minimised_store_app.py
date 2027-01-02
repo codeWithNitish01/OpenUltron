@@ -37,7 +37,10 @@ class _User32:
         buf.value = CLASSES[hwnd]
 
     def GetWindowThreadProcessId(self, hwnd, pid):
-        pid._obj.value = hwnd
+        pid._obj.value = getattr(hwnd, "value", hwnd)
+
+    def FindWindowExW(self, parent, _after, _kind, _title):
+        return 0 if parent else SHELL  # minimised: no longer inside its frame
 
 
 @pytest.mark.parametrize("cloaked, picked", [(2, FRAME), (0, SHELL)])
@@ -60,3 +63,37 @@ def test_empty_window_of_a_minimised_app_is_skipped(monkeypatch, cloaked, picked
         lambda pid: types.SimpleNamespace(name=lambda: PROGRAMS[pid]),
     )
     assert desktop_control._find_hwnd("settings", "systemsettings") == picked
+
+
+@pytest.mark.parametrize("inside", [True, False])
+@pytest.mark.parametrize("found, picked", [(33, FRAME), (44, None), (0, None)])
+def test_store_app_is_found_when_windows_translates_its_title(
+    monkeypatch, inside, found, picked
+):
+    """French Windows titles it "Calculatrice"; only its process says Calculator."""
+
+    class French(_User32):
+        def EnumWindows(self, each, _lp):
+            each(FRAME, 0)
+
+        def GetWindowTextLengthW(self, hwnd):
+            return len("Calculatrice")
+
+        def GetWindowTextW(self, hwnd, buf, n):
+            buf.value = "Calculatrice"
+
+        def FindWindowExW(self, parent, _after, _kind, title):
+            return found if bool(parent) == inside else 0
+
+    def process(pid):
+        if pid == 44:  # closed in the meantime
+            raise desktop_control.psutil.NoSuchProcess(pid)
+        name = {**PROGRAMS, 33: "CalculatorApp.exe"}[pid]
+        return types.SimpleNamespace(name=lambda: name)
+
+    monkeypatch.setattr(desktop_control, "_user32", French())
+    monkeypatch.setattr(desktop_control, "_automated", lambda pid: False)
+    monkeypatch.setattr(desktop_control, "_HWNDS", {})
+    monkeypatch.setattr(desktop_control.psutil, "Process", process)
+    assert desktop_control._find_hwnd("calculator", "calculatorapp") == picked
+    assert desktop_control.app_window("Calculator") == picked

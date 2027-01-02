@@ -46,6 +46,14 @@ def _running(app: str) -> int | None:
     return app_window(app)
 
 
+def _program_titled(app: str) -> str:
+    try:
+        from ultron.server.desktop_control import program_titled
+    except Exception:  # not on Windows
+        return ""
+    return program_titled(app)
+
+
 def _switch_to_tab(site: str) -> bool:
     try:
         from ultron.server.desktop_control import switch_to_tab
@@ -558,6 +566,11 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
     if name == "close_app":
         target = str(args.get("name", "")).strip()
         procs = _match_processes(target)
+        if not procs and (exe := _program_titled(target)):
+            # A name Windows translated. From here on it's the program, so a yes can only
+            # close the one the question names.
+            target = exe.removesuffix(".exe")
+            procs = _match_processes(target)
         if not procs:
             return f"{target} isn't running (or it's a protected system app I won't close)."
         exe = procs[0].info["name"].removesuffix(".exe")
