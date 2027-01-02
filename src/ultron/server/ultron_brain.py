@@ -1031,6 +1031,11 @@ def _chat(
     global _OMNIROUTE_DOWN_UNTIL
     url, headers, model = _endpoint(ask)
     if _skip_dead_omniroute(url, headers):
+        if _env_disabled("ULTRON_DISABLE_LOCAL_FALLBACK"):
+            _say_route(
+                "none", "OmniRoute is unavailable and local fallback is disabled"
+            )
+            raise _no_brain(httpx.ConnectError("not asked"), headers)
         _say_route("local", "cloud refused a moment ago; not asking it again yet")
         return _local(messages)
     body: dict[str, Any] = {
@@ -1070,6 +1075,9 @@ def _chat(
         if other := _spare_model(url, model, exc):
             logger.warning("%s failed (%s); asking %s", model, exc, other)
             return _chat(messages, tools, other)
+        if _env_disabled("ULTRON_DISABLE_LOCAL_FALLBACK"):
+            _say_route("none", "cloud failed and local fallback is disabled")
+            raise _no_brain(exc, headers) from exc
         _say_route("local", f"cloud failed ({exc}); {LOCAL_MODEL} without tools")
         return _local(messages)
 
@@ -1206,6 +1214,11 @@ def _chat_stream(  # -> Generator[str, None, dict]
     global _OMNIROUTE_DOWN_UNTIL
     url, headers, model_id = _endpoint(model)
     if _skip_dead_omniroute(url, headers):
+        if _env_disabled("ULTRON_DISABLE_LOCAL_FALLBACK"):
+            _say_route(
+                "none", "OmniRoute is unavailable and local fallback is disabled"
+            )
+            raise _no_brain(httpx.ConnectError("not asked"), headers)
         _say_route("local", "cloud refused a moment ago; not asking it again yet")
         try:
             return (yield from _local_stream(messages))
@@ -1332,7 +1345,9 @@ def _chat_stream(  # -> Generator[str, None, dict]
                 )
             )
         local_exc = None
-        if not local_down:
+        if _env_disabled("ULTRON_DISABLE_LOCAL_FALLBACK"):
+            _say_route("none", "cloud failed and local fallback is disabled")
+        elif not local_down:
             _say_route("local", f"cloud failed ({exc}); {LOCAL_MODEL} without tools")
             try:
                 return (yield from _local_stream(messages))
@@ -3151,7 +3166,9 @@ def route_state() -> dict[str, Any]:
     return {
         "direct": direct,
         "routed": None if direct else _omniroute_models(),
-        "local": ollama_models(LOCAL_URL),
+        "local": []
+        if _env_disabled("ULTRON_DISABLE_LOCAL_FALLBACK")
+        else ollama_models(LOCAL_URL),
     }
 
 
