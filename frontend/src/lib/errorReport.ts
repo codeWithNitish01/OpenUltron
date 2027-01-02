@@ -120,6 +120,7 @@ export function redactSecrets(text: string): string {
       // Provider-prefixed keys: Google, NVIDIA, Groq, Anthropic, OpenRouter, Stripe,
       // GitHub fine-grained PAT, Hugging Face, xAI, Cerebras, Perplexity.
       .replace(/\bAIza[0-9A-Za-z_\-]{20,}/g, '<redacted>')
+      .replace(/\bAQ\.[0-9A-Za-z_\-]{20,}/g, '<redacted>')
       .replace(/\bnvapi-[0-9A-Za-z_\-]{20,}/g, '<redacted>')
       .replace(/\bgsk_[0-9A-Za-z]{20,}/g, '<redacted>')
       .replace(/\bsk-ant-[0-9A-Za-z_\-]{20,}/g, '<redacted>')

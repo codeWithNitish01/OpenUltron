@@ -217,3 +217,28 @@ def test_the_old_window_route_is_gone() -> None:
     assert client.get("/v1/ultron/ui").status_code == 404
     assert not hasattr(b, "_ui_url")
     assert "v1/ultron/ui" not in client.get("/openapi.json").text
+
+
+def test_secret_pasted_into_model_field_is_redacted_and_flagged(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Regression test for #646: an API key in ULTRON_BRAIN_MODEL must never leak."""
+    fake_key = "AQ.FakeKey00000000000000000000000000000000"
+    monkeypatch.setenv("ULTRON_PROVIDER", "gemini")
+    monkeypatch.setattr(b, "BRAIN_MODEL", fake_key)
+    monkeypatch.setattr(b, "_wiring", lambda: ("https://example.invalid/v1", fake_key))
+
+    detail = b._explain_brain_error(_status_error(400, f"bad model {fake_key}"))
+    assert detail["cause"] == "setup"
+    assert "api key" in detail["message"].lower()
+    assert fake_key not in detail["model"]
+    assert fake_key not in detail["message"]
+    assert fake_key not in detail["error"]
+
+    app = FastAPI()
+    app.include_router(b.ultron_router)
+    client = TestClient(app)
+    r = client.get("/v1/ultron/diagnostics")
+    assert r.status_code == 200
+    assert fake_key not in r.text
+    assert r.json()["cloud_model"] == "[hidden]"

@@ -2832,6 +2832,8 @@ def _explain_brain_error(exc: Exception) -> dict[str, Any]:
     not part of the detail at all: it can carry a login, and the report's diagnostics
     section asks for the wiring explicitly."""
     _, model = _wiring()
+    safe_model = redact(model)
+    model_is_secret = safe_model != model
     provider = os.environ.get("ULTRON_PROVIDER", "").strip().lower() or "omniroute"
     status = _error_status(exc)
     cause = "error"
@@ -2840,7 +2842,15 @@ def _explain_brain_error(exc: Exception) -> dict[str, Any]:
         "and in desktop-services.log."
     )
     steps = ["uv run ultron doctor --try", "Desktop Services log: desktop-services.log"]
-    if isinstance(exc, _NoBrain):
+    if model_is_secret and status in (400, 404):
+        cause = "setup"
+        message = (
+            "It looks like an API key was pasted into the model name setting "
+            "(ULTRON_BRAIN_MODEL / ULTRON_CLOUD_MODEL). Move it to your key "
+            "setting in cloud-keys.env, set a model name, and restart me."
+        )
+        steps = [SETUP_HINT, "uv run ultron doctor"]
+    elif isinstance(exc, _NoBrain):
         cause = "setup" if exc.setup else "no-brain"
         message = str(exc)
         steps = [SETUP_HINT, "uv run ultron doctor"]
@@ -2861,7 +2871,7 @@ def _explain_brain_error(exc: Exception) -> dict[str, Any]:
     elif status == 404:
         cause = "not-found"
         message = (
-            f"My AI provider doesn't have the model I'm set to use ({model}). "
+            f"My AI provider doesn't have the model I'm set to use ({safe_model}). "
             "Check ULTRON_BRAIN_MODEL and ULTRON_API_BASE in cloud-keys.env."
         )
         steps = [SETUP_HINT, "uv run ultron doctor"]
@@ -2899,8 +2909,8 @@ def _explain_brain_error(exc: Exception) -> dict[str, Any]:
         "message": message,
         "steps": steps,
         "provider": provider,
-        "model": model,
-        "error": f"{type(exc).__name__}: {exc}"[:400],
+        "model": safe_model,
+        "error": redact(f"{type(exc).__name__}: {exc}")[:400],
     }
 
 
@@ -2909,6 +2919,7 @@ def ultron_diagnostics(request: Request) -> dict[str, Any]:
     """Plain summary of the active brain + local model wiring, for error reports."""
     _check(request)
     url, model = _wiring()
+    vision_model = os.environ.get("ULTRON_VISION_MODEL", "").strip()
     try:
         auth = _endpoint(BRAIN_MODEL)[1].get("Authorization", "").strip()
     except Exception:
@@ -2917,11 +2928,11 @@ def ultron_diagnostics(request: Request) -> dict[str, Any]:
         "provider": os.environ.get("ULTRON_PROVIDER", "").strip().lower()
         or "omniroute",
         "cloud_url": url,
-        "cloud_model": model,
+        "cloud_model": redact(model),
         "cloud_auth_set": bool(auth) and auth != "Bearer",
         "local_url": LOCAL_URL,
-        "local_model": LOCAL_MODEL,
-        "vision_model": os.environ.get("ULTRON_VISION_MODEL", "").strip() or None,
+        "local_model": redact(LOCAL_MODEL),
+        "vision_model": redact(vision_model) if vision_model else None,
         "ollama_host_env": os.environ.get("OLLAMA_HOST"),
         "version": _ultron_version(),
     }

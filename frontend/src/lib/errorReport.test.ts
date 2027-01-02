@@ -104,6 +104,7 @@ describe('redaction of real provider keys', () => {
     ['csk-', 'csk-abcdefghijklmnopqrstuvwxyz0123456789'],
     ['pplx-', 'pplx-abcdefghijklmnopqrstuvwxyz0123456789'],
     ['telegram', '123456789:AAabcdefghijklmnopqrstuvwxyz0123456'],
+    ['google-aq', 'AQ.FakeKey00000000000000000000000000000000'],
   ];
   for (const [name, secret] of SHAPES) {
     it(`redacts a ${name} key`, () => {

@@ -47,6 +47,10 @@ class TestPatterns:
                 "ghp_abcdefghijklmnopqrstuvwxyz0123",
             ),
             ("AKIAABCDEFGHIJKLMNOP", "AKIAABCDEFGHIJKLMNOP"),
+            (
+                "model AQ.FakeKey00000000000000000000000000000000",
+                "AQ.FakeKey00000000000000000000000000000000",
+            ),
         ]:
             out = redact(raw)
             assert gone not in out, out
