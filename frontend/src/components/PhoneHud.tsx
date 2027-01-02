@@ -5,7 +5,9 @@ import { ArrowUp, Camera, Crosshair, GraduationCap, MessageSquareText, Mic, Orbi
 import { MAIN, type Chats } from '../lib/chats';
 import { onNativePhone } from '../lib/phone';
 import { allowPilot } from '../lib/pilot';
+import type { Shared } from '../lib/share';
 import { lessons, unlearn, type Lesson } from '../lib/teach';
+import { ShareCard } from './PhoneShare';
 
 /**
  * The phone's face: one living core, one line of large text, one glass dock in thumb
@@ -118,6 +120,8 @@ export function PhoneHud(p: Parameters<typeof ChatBar>[0] & {
   onCore: () => void;
   onDraft: (s: string) => void;
   onAsk: (s: string) => void;
+  shared: Shared | null; // from another app's Share menu
+  onShared: (s: null) => void;
 }) {
   const { phase, log } = p;
   const native = onNativePhone(); // Pilot, lessons and the humanoid need the Android app
@@ -188,6 +192,8 @@ export function PhoneHud(p: Parameters<typeof ChatBar>[0] & {
         </section>
       )}
 
+      {p.shared && !p.vision && <ShareCard shared={p.shared} talked={talked} onAsk={p.onAsk} onClose={() => p.onShared(null)} />}
+
       {p.confirm && !p.vision && (
         <div className="ph-confirm">
           <button className="on" onClick={() => p.onAsk('Send it')}>Send it</button>
@@ -195,7 +201,7 @@ export function PhoneHud(p: Parameters<typeof ChatBar>[0] & {
         </div>
       )}
 
-      {!talked && !p.vision && (
+      {!talked && !p.vision && !p.shared && (
         <div className="ph-ideas">
           <button onClick={p.onVision}><Camera size={16} aria-hidden /> Ask about what you see</button>
           {native && <button onClick={p.onPilot}><Crosshair size={16} aria-hidden /> Pilot: I use your phone for you</button>}

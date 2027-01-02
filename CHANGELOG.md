@@ -80,6 +80,9 @@ default look of your choice, answers in the language you speak, and a quicker Pi
 just "movie time". Also "when I get home, …", which waits for "I'm home". Made of
 instant commands, so they need no AI key, internet or new permission.
 
+**Share to Ultron (Android).** Share a link, text, photo or PDF from any app and pick Ultron, then tap
+"Sum it up" or ask your own question. Nothing is sent until you ask.
+
 **Phone pairing on the PC** (`src/ultron/phone_link.py`). Settings → Phone →
 **Pair my phone** makes a pairing key in `~/.openjarvis/phone.key`. Requests
 from off the PC are refused on every route unless they carry it, including ones

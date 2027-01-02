@@ -130,6 +130,17 @@ Say or type "let me teach you to turn on dark theme", open the app and do it onc
 
 It builds on [OpenPhoneUse](https://github.com/joungminsung/OpenPhoneUse) (MIT): see [CREDITS.md](CREDITS.md).
 
+## Share to Ultron
+
+"Share" in any app lists Ultron, for a link, text, a photo or a PDF. It waits on the screen with a few questions
+to tap; you can also ask your own, and ask on until you close it.
+
+- Nothing is sent until you ask. Then the phone reads the link's page itself and your AI gets its words, or the picture.
+- The phone's own AI answers, also when linked to your PC: it has no tools, so words hidden in a page can't
+  make your PC do anything.
+- Only public https pages are opened, never something on your phone, home network or Tailscale, also after a redirect.
+- Of a PDF it sees the first page, as a picture, so scans work too. Pages that want a login can't be read.
+
 ## Build
 
 Needs JDK 17, the Android SDK (platform 35, NDK 27) and Rust's Android targets.

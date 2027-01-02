@@ -70,6 +70,17 @@ fn update<R: Runtime>() -> TauriPlugin<R> {
         .build()
 }
 
+/// What you share with Ultron from other apps: a link, text, a photo or a PDF.
+fn share<R: Runtime>() -> TauriPlugin<R> {
+    Builder::new("ultronshare")
+        .setup(|_app, _api| {
+            #[cfg(target_os = "android")]
+            _api.register_android_plugin("com.ultron.phone", "SharePlugin")?;
+            Ok(())
+        })
+        .build()
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -79,6 +90,7 @@ pub fn run() {
         .plugin(command())
         .plugin(notice())
         .plugin(update())
+        .plugin(share())
         .run(tauri::generate_context!())
         .expect("error while running Ultron");
 }

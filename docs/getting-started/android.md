@@ -88,6 +88,13 @@ Tap the orb, allow the microphone and say:
 - "Turn on the flashlight."
 - "Will it rain tomorrow?"
 
+### Share something with Ultron
+
+In any app, tap **Share** and pick **Ultron**: a link, some text, a photo or a PDF. It waits on Ultron's screen with a few questions to tap, or ask your own. Nothing is sent until you ask, and the answer comes from the AI you chose on the phone.
+
+- Of a PDF, Ultron sees the first page.
+- Some pages want a login. Then Ultron says it couldn't open the page. Share a screenshot of it instead.
+
 You can also type at the bottom. Tap the orb again to interrupt an answer.
 
 To start with your voice instead of a tap, switch on **Settings > Voice and language > Say "Ultron" to start**. It works while Ultron is open.
