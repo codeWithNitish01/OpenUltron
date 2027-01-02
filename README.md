@@ -565,3 +565,7 @@ Ultron is an independent project and is not affiliated with or endorsed by the O
 ## License
 
 [Apache 2.0](LICENSE)
+
+### Disable the Ollama chat fallback
+
+Set `ULTRON_DISABLE_LOCAL_FALLBACK=1` in `~/.openjarvis/cloud-keys.env` and restart Ultron to use your configured chat provider without falling back to Ollama. Chat still tries configured cloud alternatives and reports an error if none answer. The brain status check skips Ollama discovery. Leave the setting unset for the default fallback behavior. This switch does not change speech, vision, or the models behind a custom provider endpoint.
